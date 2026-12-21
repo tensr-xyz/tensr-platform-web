@@ -2,20 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { useOrganization, Organization } from '@/hooks/api/use-organisation';
-import { useOptionalOrganizationContext } from '@/contexts/organisation-context';
-import { storedAgentVersion } from '@/lib/agent-version';
-import { updateProfile } from '@/lib/business-api';
-import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/atoms/button';
 import { Checkbox } from '@/components/atoms/checkbox';
 import { Input } from '@/components/atoms/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/atoms/select';
 import { toast } from '@/hooks/ui/use-toast';
 import { useRouter } from 'next/navigation';
 import {
@@ -31,11 +20,6 @@ export default function OrganizationSettings() {
   const router = useRouter();
   const { activeOrganization, updateOrganization, deleteOrganization, isLoading } =
     useOrganization();
-  const organisationContext = useOptionalOrganizationContext();
-  const user = useAuthStore(state => state.user);
-  const setUser = useAuthStore(state => state.setUser);
-  const isPersonal = Boolean(organisationContext?.isPersonalAccount);
-
   const [editedOrg, setEditedOrg] = useState<Organization | null>(null);
   const [isEdited, setIsEdited] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -100,30 +84,6 @@ export default function OrganizationSettings() {
   };
 
   if (!editedOrg) {
-    if (isPersonal && !isLoading) {
-      return (
-        <PersonalAgentVersion
-          version={storedAgentVersion(user?.agentVersion)}
-          disabled={!user}
-          onChange={async agentVersion => {
-            try {
-              const updated = await updateProfile({ agentVersion });
-              setUser(updated);
-              toast({
-                title: agentVersion === 'v2' ? 'Agent version is v2' : 'Agent version is v1',
-                description: 'The next assistant turn uses this version.',
-              });
-            } catch (err: any) {
-              toast({
-                title: 'Failed to update agent version',
-                description: err.message || 'An error occurred while updating your account',
-                variant: 'destructive',
-              });
-            }
-          }}
-        />
-      );
-    }
     return (
       <div className="flex items-center justify-center p-8">
         <p className="text-sm text-muted-foreground">No organization selected</p>
@@ -233,56 +193,6 @@ export default function OrganizationSettings() {
         </div>
       </section>
 
-      {editedOrg.role === 'ADMIN' ? (
-        <section className="overflow-hidden rounded-lg border border-border bg-background">
-          <div className="border-b border-border px-6 py-4">
-            <h3 className="text-base font-medium">Agent version</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Which assistant loop this organisation uses. New organisations use v2. An admin can
-              switch this organisation to v1.
-            </p>
-          </div>
-          <div className="flex items-center justify-between p-6">
-            <label htmlFor="agent-version" className="text-sm font-medium">
-              Agent version
-            </label>
-            <Select
-              value={storedAgentVersion(editedOrg.agentVersion)}
-              disabled={isLoading || !activeOrganization}
-              onValueChange={async value => {
-                if (!activeOrganization) return;
-                const agent_version = value === 'v2' ? 'v2' : 'v1';
-                try {
-                  const updated = await updateOrganization(activeOrganization.id, {
-                    agent_version,
-                  });
-                  setEditedOrg(updated);
-                  await organisationContext?.refreshCurrentOrganization();
-                  toast({
-                    title: agent_version === 'v2' ? 'Agent version is v2' : 'Agent version is v1',
-                    description: 'The next assistant turn uses this version.',
-                  });
-                } catch (err: any) {
-                  toast({
-                    title: 'Failed to update agent version',
-                    description: err.message || 'An error occurred while updating the organization',
-                    variant: 'destructive',
-                  });
-                }
-              }}
-            >
-              <SelectTrigger id="agent-version" className="h-9 w-auto min-w-24 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="v1">v1</SelectItem>
-                <SelectItem value="v2">v2</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </section>
-      ) : null}
-
       <section className="overflow-hidden rounded-lg border border-border bg-background">
         <div className="border-b border-border px-6 py-4">
           <h3 className="text-base font-medium text-red-600">Danger zone</h3>
@@ -330,56 +240,6 @@ export default function OrganizationSettings() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function PersonalAgentVersion({
-  version,
-  disabled,
-  onChange,
-}: {
-  version: 'v1' | 'v2';
-  disabled: boolean;
-  onChange: (version: 'v1' | 'v2') => Promise<void>;
-}) {
-  return (
-    <div className="space-y-6">
-      <div className="text-center">
-        <h2 className="text-lg font-medium tracking-tight">Organisation</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Agent version for your personal workspace
-        </p>
-      </div>
-      <section className="overflow-hidden rounded-lg border border-border bg-background">
-        <div className="border-b border-border px-6 py-4">
-          <h3 className="text-base font-medium">Agent version</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Which assistant loop your personal workspace uses.
-          </p>
-        </div>
-        <div className="flex items-center justify-between p-6">
-          <label htmlFor="agent-version" className="text-sm font-medium">
-            Agent version
-          </label>
-          <Select
-            value={version}
-            disabled={disabled}
-            onValueChange={value => {
-              const next = value === 'v2' ? 'v2' : 'v1';
-              void onChange(next);
-            }}
-          >
-            <SelectTrigger id="agent-version" className="h-9 w-auto min-w-24 text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="v1">v1</SelectItem>
-              <SelectItem value="v2">v2</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </section>
     </div>
   );
 }

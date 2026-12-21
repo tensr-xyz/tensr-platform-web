@@ -24,8 +24,8 @@ describe('buildTensrProxyTargetUrl', () => {
 
   it('prefixes /api on a custom API host so chat does not 404 at /assistant', () => {
     const custom = 'https://api.tensr.example';
-    expect(buildTensrProxyTargetUrl(['assistant', 'agent-loop', 'stream'], '', custom)).toBe(
-      `${custom}/api/assistant/agent-loop/stream`
+    expect(buildTensrProxyTargetUrl(['assistant', 'agent-loop-v2', 'stream'], '', custom)).toBe(
+      `${custom}/api/assistant/agent-loop-v2/stream`
     );
   });
 });
@@ -33,10 +33,10 @@ describe('buildTensrProxyTargetUrl', () => {
 describe('buildAssistantStreamTargetUrl', () => {
   const FN_URL = 'https://abc123.lambda-url.us-east-1.on.aws/';
 
-  it('sends the agent-loop stream to the Function URL', () => {
-    expect(buildAssistantStreamTargetUrl(['assistant', 'agent-loop', 'stream'], '', FN_URL)).toBe(
-      'https://abc123.lambda-url.us-east-1.on.aws/api/assistant/agent-loop/stream'
-    );
+  it('does not send the removed v1 stream to the Function URL', () => {
+    expect(
+      buildAssistantStreamTargetUrl(['assistant', 'agent-loop', 'stream'], '', FN_URL)
+    ).toBeNull();
   });
 
   it('sends the v2 agent-loop stream to the Function URL', () => {

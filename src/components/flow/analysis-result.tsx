@@ -63,8 +63,6 @@ import { useOutputStyle } from '@/hooks/use-output-style';
 import {
   getOutputStyle,
   isItalicHeader,
-  leadWithoutRestatedFigures,
-  withoutDanglingTail,
   reportedWriteUp,
   restyleColumnHeaders,
   restylePValueCells,
@@ -428,10 +426,7 @@ export function AnalysisResult({
   const reported = shownTables.length
     ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: places })
     : '';
-  // The write-up carries the statistic and the means, so the lead keeps only what it says in words.
-  const shownLead = withoutDanglingTail(
-    reported && !headline ? leadWithoutRestatedFigures(bodyLead || '') : bodyLead || ''
-  );
+  const shownLead = bodyLead || '';
   return (
     <div className="analysis-result" ref={card}>
       <ExplainThisPanel

@@ -1,11 +1,7 @@
 'use client';
 
-import { chosenOutputStyle, saveProjectOutputStyle } from '@/lib/output-preferences';
-import {
-  outputStyleSwitchedNote,
-  parseOutputStyleQualifier,
-  parseOutputStyleRequest,
-} from '@/lib/output-styles';
+import { chosenOutputStyle } from '@/lib/output-preferences';
+import { displayFooter, displayLead, displayTitle } from '@/lib/api-result-copy';
 import Link from 'next/link';
 import { MessageSquare } from 'lucide-react';
 import {
@@ -55,11 +51,7 @@ import {
   publishLiveChatRun,
   subscribeLiveChatRun,
 } from '@/components/flow/chat-live-run';
-import {
-  answerIsAskerWriteRefusal,
-  answerIsNotInData,
-  stripNotInDataLead,
-} from '@/components/flow/asker-answer';
+import { answerIsAskerWriteRefusal, answerIsNotInData } from '@/components/flow/asker-answer';
 import { AskerAnswerActions } from '@/components/flow/asker-answer-actions';
 import { clarificationOffersAskerModeSwitch } from '@/components/flow/asker-mode-switch';
 import { FlowComposer, readChatAttachments } from '@/components/flow/chat-composer';
@@ -79,11 +71,6 @@ import {
 } from '@/components/flow/standout-stats-panel';
 import {
   answerTables,
-  answerWithoutBase,
-  answerWithoutTables,
-  withoutResultTokens,
-  withoutStrayEnding,
-  outputBaseClause,
   analysisFailureMessage,
   analysisProgressMessage,
   pendingAnalysisKind,
@@ -105,9 +92,6 @@ import {
   outputKind,
   outputRunIds,
   outputStat,
-  outputTakeaway,
-  outputTitle,
-  resultLead,
   guardUserText,
   isDeferredResultProse,
   titledWithQuestion,
@@ -158,7 +142,6 @@ import {
   questionWithoutOptionsLine,
   serverDecidedNextSteps,
   turnOffersNextSteps,
-  resolveNumberedNextStep,
   summarizeChatSteps,
   type NumberedNextStep,
 } from '@/lib/chat-turn-parity';
@@ -167,13 +150,6 @@ import { TableCheckDialog } from '@/components/flow/table-check-dialog';
 import { refusedAttachmentNote } from '@/lib/accepted-upload-types';
 import { DATASET_VERSION_RESTORED_NOTE } from '@/lib/dataset-version-undo';
 import { keepFirstSessionTitle, sortSessionsByRecency } from '@/components/flow/chat-sessions';
-import {
-  POWERPOINT_UPDATE_NOT_YET,
-  asksPowerpointUpdateInPlace,
-  documentFromPins,
-  parseReportReshapeRequest,
-  reportDocumentForApi,
-} from '@/lib/report-document';
 
 export type AgentChatSession = {
   session_id: string;
@@ -774,8 +750,7 @@ export function useAgentThread({
 
   const sendText = useCallback(
     async (rawText: string, nextMode: Mode = modeRef.current) => {
-      const resolved = resolveNumberedNextStep(rawText, nextStepsRef.current);
-      const text = resolved || rawText;
+      const text = rawText;
       if (!text.trim() || sendingRef.current || approvingRef.current) return false;
       if (askOnlyRef.current) nextMode = 'ask';
       // TEN-241: a finished turn that left running=true (early return / stream race)
@@ -828,11 +803,7 @@ export function useAgentThread({
       const refusedNote = refusedAttachmentNote(
         attachErrorRef.current ? [attachErrorRef.current] : []
       );
-      // An analysis ask that names a style ("... in APA 7 style") sets the project style, so the
-      // result prints in it. The model gets the ask without the style words.
-      const styleQualified = parseOutputStyleQualifier(text);
-      const askText = styleQualified ? styleQualified.rest : text;
-      const agentText = refusedNote ? `${askText}\n\n${refusedNote}` : askText;
+      const agentText = refusedNote ? `${text}\n\n${refusedNote}` : text;
       const turnRecipeId = recipeRef.current;
       recipeRef.current = null;
       setRecipePickState(null);
@@ -891,173 +862,7 @@ export function useAgentThread({
           ? 1
           : 0);
       const recover = () => loadSavedTurn(text, nextMode, alreadyAnswered);
-      const styleAsk = parseOutputStyleRequest(text);
-      const updateDeckAsk = asksPowerpointUpdateInPlace(text);
-      const reshapeAsk = updateDeckAsk ? null : parseReportReshapeRequest(text);
-      const reshapeFileId = datasetIdRef.current;
-      const reshapePins = reportPinsRef.current;
       try {
-        // A style switch changes how results print. It never re-runs an analysis or reaches the model.
-        if (styleAsk) {
-          saveProjectOutputStyle(styleAsk, projectId || null);
-          const switched = outputStyleSwitchedNote(styleAsk);
-          shown(() => {
-            setAnswer(switched);
-            setApproving(false);
-            setPlan(null);
-            setTurn(null);
-            setSteps([]);
-            setNextSteps([]);
-            setDownloads([]);
-            setAttachments([]);
-            setStatus(null);
-          });
-          publish({
-            running: false,
-            status: null,
-            answer: switched,
-            steps: [],
-            sessionId: sessionRef.current,
-          });
-          return true;
-        }
-        // Update-in-place: chat cannot take the file — point to Report → Export.
-        if (updateDeckAsk) {
-          shown(() => {
-            setAnswer(POWERPOINT_UPDATE_NOT_YET);
-            setApproving(false);
-            setPlan(null);
-            setTurn(null);
-            setSteps([]);
-            setNextSteps([]);
-            setDownloads([]);
-            setAttachments([]);
-            setStatus(null);
-          });
-          publish({
-            running: false,
-            status: null,
-            answer: POWERPOINT_UPDATE_NOT_YET,
-            steps: [],
-            sessionId: sessionRef.current,
-          });
-          return true;
-        }
-        // Always intercept reshape asks — never fall through to the agent
-        // (which would start a headline scan). The API prefers the stored report.
-        if (reshapeAsk) {
-          if (!reshapeFileId) {
-            const needFile =
-              'Open a survey file first, then ask for a board, short, or audience version of the report.';
-            shown(() => {
-              setAnswer(needFile);
-              setApproving(false);
-              setPlan(null);
-              setTurn(null);
-              setSteps([]);
-              setNextSteps([]);
-              setDownloads([]);
-              setAttachments([]);
-              setStatus(null);
-            });
-            publish({
-              running: false,
-              status: null,
-              answer: needFile,
-              steps: [],
-              sessionId: sessionRef.current,
-            });
-            return true;
-          }
-          shown(() => setSteps(['Reshaping the report…']));
-          publish({ steps: ['Reshaping the report…'], status: 'Thinking…' });
-          try {
-            const reshapeBody: Record<string, unknown> = {
-              message: text,
-              kind: reshapeAsk.kind,
-              max_slides: reshapeAsk.maxSlides,
-              audience_label: reshapeAsk.audienceLabel,
-              include_recommendations: reshapeAsk.includeRecommendations,
-              recommendation_count: reshapeAsk.recommendationCount,
-              placement: reshapeAsk.placement,
-              persist: true,
-            };
-            if (reshapePins.length) {
-              reshapeBody.document = reportDocumentForApi(documentFromPins(reshapePins));
-            }
-            const reshaped = await flowJson<{
-              ok?: boolean;
-              note?: string;
-              variant_section?: string;
-              variant_page_ids?: string[];
-              document?: { pages?: unknown[] };
-            }>(`/datasets/${reshapeFileId}/report/reshape`, {
-              method: 'POST',
-              body: JSON.stringify(reshapeBody),
-              signal: AbortSignal.timeout(60_000),
-            });
-            if (turnToken !== turnTokenRef.current) return true;
-            const section = reshaped.variant_section || 'Board';
-            const nVariant = (reshaped.variant_page_ids || []).length;
-            const nPages = Array.isArray(reshaped.document?.pages)
-              ? reshaped.document.pages.length
-              : nVariant;
-            const kept =
-              reshaped.note ||
-              `${section} version added at the front. Full report kept (${nPages} pages).`;
-            const suggestions = numberedNextStepsFromTurn({
-              hasReportPins: true,
-              hasOutput: false,
-            });
-            shown(() => {
-              setAnswer(kept);
-              setApproving(false);
-              setPlan(null);
-              setTurn(null);
-              setSteps(['Reshaped the report']);
-              setNextSteps(suggestions);
-              setDownloads([]);
-              setAttachments([]);
-              setStatus(null);
-            });
-            publish({
-              running: false,
-              status: null,
-              answer: kept,
-              steps: ['Reshaped the report'],
-              sessionId: sessionRef.current,
-            });
-            if (aliveRef.current) loadRail();
-            return true;
-          } catch (reshapeErr) {
-            if (turnToken !== turnTokenRef.current) return true;
-            const detail =
-              reshapeErr instanceof Error && reshapeErr.message.trim()
-                ? reshapeErr.message.trim()
-                : 'Add findings to the report before reshaping it.';
-            shown(() => {
-              setAnswer(detail);
-              setApproving(false);
-              setPlan(null);
-              setTurn(null);
-              setSteps([]);
-              setNextSteps([]);
-              setDownloads([]);
-              setAttachments([]);
-              setStatus(null);
-            });
-            publish({
-              running: false,
-              status: null,
-              answer: detail,
-              steps: [],
-              sessionId: sessionRef.current,
-            });
-            return true;
-          }
-        }
-
-        if (styleQualified) saveProjectOutputStyle(styleQualified.style, projectId || null);
         let previewResults: AgentLoopResponse['tool_results'] | undefined;
         const result = await runAgentLoop({
           message: agentText,
@@ -1068,7 +873,7 @@ export function useAgentThread({
           agentVersion: 'v2',
           recipeId: turnRecipeId,
           // A style asked for here, else the one chosen for the project. None when nobody chose.
-          outputStyle: styleQualified?.style ?? chosenOutputStyle(projectId || null),
+          outputStyle: chosenOutputStyle(projectId || null),
           sourceScope: sourceScopeRef.current,
           chatScope: chatScopeRef.current,
           ...turnModelPick(),
@@ -1797,23 +1602,19 @@ export function useAgentThread({
     const next = readableTurnAnswer(turn?.status || 'ok', answer, toolResults);
     if (!next || next === answer) return;
     const blank = !String(answer || '').trim();
-    const failedModel = /model call failed|this turn stopped/i.test(answer || '');
     if (
       !blank &&
-      !failedModel &&
       !isDeferredResultProse(answer) &&
       answer !== EMPTY_TURN_ANSWER &&
       answer !== CONTINUING_TURN_ANSWER &&
-      answer !== UNFINISHED_TURN_ANSWER &&
-      !/\{\{|\}\}/.test(answer)
+      answer !== UNFINISHED_TURN_ANSWER
     ) {
       return;
     }
     if (
       isDeferredResultProse(next) ||
       next === EMPTY_TURN_ANSWER ||
-      next === CONTINUING_TURN_ANSWER ||
-      /model call failed|this turn stopped/i.test(next)
+      next === CONTINUING_TURN_ANSWER
     ) {
       return;
     }
@@ -1822,9 +1623,9 @@ export function useAgentThread({
   const kind = outputKind(toolResults);
   const clientDeck = isClientDeckResult(toolResults);
   const clientDeckSummary = clientDeck ? clientDeckFinishedSummary(toolResults) : null;
-  const title = clientDeck ? 'Client deck' : outputTitle(toolResults, answer, columnLabels);
-  const takeaway = outputTakeaway(answer);
-  const baseNote = outputBaseClause(toolResults, answer);
+  const title = clientDeck ? 'Client deck' : displayTitle(toolResults);
+  const takeaway = displayLead(answer, toolResults);
+  const baseNote = displayFooter(toolResults);
   const stat = outputStat(toolResults, answer, takeaway);
   const runIds = outputRunIds(toolResults);
   const outputReady = outputCardReady(turn, Boolean(plan));
@@ -1853,14 +1654,8 @@ export function useAgentThread({
   const openOutput =
     openOutputCandidate && omittedOpenOutputKey !== openOutputKey ? openOutputCandidate : null;
   openOutputRef.current = openOutput;
-  const proseRaw = withoutStrayEnding(
-    answerWithoutBase(
-      withoutResultTokens(
-        structuredTables.length || resultCharts.length ? answerWithoutTables(answer) : answer
-      )
-    )
-  );
-  const lead = resultLead(answer, toolResults, resultTables);
+  const lead = displayLead(answer, toolResults);
+  const proseRaw = lead;
   const hasLandedOutput =
     Boolean(lead) ||
     structuredTables.length > 0 ||
@@ -2405,7 +2200,7 @@ export function AgentThreadColumn({
           notInData ? (
             <div className="asker-not-in-data" role="status">
               <p>
-                <strong>Not in this data.</strong> {stripNotInDataLead(thread.answer)}
+                <strong>Not in this data.</strong> {thread.answer}
               </p>
             </div>
           ) : thread.resultView.qualMixed ? (

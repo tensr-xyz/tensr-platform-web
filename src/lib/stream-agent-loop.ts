@@ -9,11 +9,13 @@ import {
   CONTINUING_TURN_ANSWER,
   EMPTY_TURN_ANSWER,
   UNFINISHED_TURN_ANSWER,
-  isDeferredResultProse,
-  isToolsRanDenial,
+  RUN_TOOK_TOO_LONG_ANSWER,
   readableTurnAnswer,
 } from '@/components/flow/chat-output';
+
+export { RUN_TOOK_TOO_LONG_ANSWER };
 import { isColdStartStatus } from '@/lib/cold-start-fetch';
+import { displayLead } from '@/lib/api-result-copy';
 
 /** Match API `_RESUME_HOP_LIMIT` — banners often need more than three polls (TEN-192). */
 const RESUME_HOP_LIMIT = 8;
@@ -139,7 +141,7 @@ function processSseLine(
 
   if (payload.type === 'tool') {
     const step = payload.name || payload.step || 'tool';
-    const message = payload.message || `Running ${step.replace(/_/g, ' ')}`;
+    const message = payload.message || `Running ${step.split('_').join(' ')}`;
     handlers.onProgress?.({
       type: 'tool',
       step,
@@ -233,20 +235,8 @@ function connectionCutMidTurn(
 }
 
 function withVisibleAnswer(result: AgentLoopResponse): AgentLoopResponse {
-  // TEN-242: salvage a lead from finished tool_results when the model call failed.
-  const answer = readableTurnAnswer(
-    result.status,
-    result.answer_markdown || '',
-    result.tool_results
-  );
-  const status =
-    result.status === 'llm_unavailable' &&
-    answer &&
-    !/model call failed|this turn stopped/i.test(answer)
-      ? 'ok'
-      : result.status;
-  if (answer === (result.answer_markdown || '') && status === result.status) return result;
-  return { ...result, status, answer_markdown: answer };
+  const shown = displayLead(String(result.answer_markdown || ''), result.tool_results).trim();
+  return { ...result, answer_markdown: shown || EMPTY_TURN_ANSWER };
 }
 
 async function readSavedTurn(handlers: AgentLoopStreamHandlers): Promise<AgentLoopResponse | null> {
@@ -304,8 +294,9 @@ function endsOnStub(result: AgentLoopResponse): boolean {
   const answer = (result.answer_markdown || '').trim();
   if (!answer) return true;
   return (
-    /the reply did not finish|still running|nothing has been reported yet/i.test(answer) ||
-    /usable answer from the steps that ran|did not produce a usable answer/i.test(answer)
+    answer === EMPTY_TURN_ANSWER ||
+    answer === CONTINUING_TURN_ANSWER ||
+    answer === UNFINISHED_TURN_ANSWER
   );
 }
 
@@ -330,7 +321,7 @@ function nextStreamRead(
 }
 
 /**
- * POST /assistant/agent-loop/stream — SSE progress + final result envelope.
+ * POST /assistant/agent-loop-v2/stream — SSE progress + final result envelope.
  */
 export async function streamAgentLoop(
   params: RunAgentLoopParams,
@@ -341,68 +332,50 @@ export async function streamAgentLoop(
     throw new Error('No authentication token found');
   }
 
-  const v2 = params.agentVersion === 'v2';
   const distinctId = readDistinctId();
-  const response = await fetch(
-    tensrApiUrl(v2 ? '/assistant/agent-loop-v2/stream' : '/assistant/agent-loop/stream'),
-    {
-      method: 'POST',
-      cache: 'no-store',
-      headers: {
-        ...getTensrApiHeaders(),
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${token}`,
-        ...(distinctId ? { 'X-Tensr-Distinct-Id': distinctId } : {}),
-      },
-      body: JSON.stringify(
-        v2
-          ? {
-              message: params.resume ? '' : params.message,
-              mode: params.mode,
-              dataset_id: params.datasetId ?? null,
-              project_id: params.projectId ?? null,
-              session_id: params.sessionId ?? null,
-              resume: Boolean(params.resume || params.approvedBatch),
-              approved_batch: params.approvedBatch ?? null,
-              attachments: params.attachments ?? null,
-              approved_tool_call: params.approvedToolCall ?? null,
-              approved_tool_calls: params.approvedToolCalls ?? null,
-              recipe_id: params.recipeId ?? null,
-              output_style: params.outputStyle ?? null,
-              model: params.model ?? null,
-              effort: params.effort ?? null,
-              // A resume hop carries no new context, so it must not wipe the turn's own.
-              open_table_spec: params.resume ? null : (params.openTableSpec ?? null),
-              // TEN-257: chat source picker. Omit on bare resume so the turn keeps its scope;
-              // approve / fresh asks send the current chips.
-              ...(params.resume && !params.approvedBatch && !params.approvedToolCalls
-                ? {}
-                : {
-                    source_scope: params.sourceScope ?? null,
-                    scope: params.chatScope
-                      ? {
-                          segments: params.chatScope.segments ?? [],
-                          concepts: params.chatScope.concepts ?? [],
-                        }
-                      : null,
-                  }),
-            }
-          : {
-              message: params.message,
-              mode: params.mode,
-              dataset_id: params.datasetId ?? null,
-              open_datasets: params.openDatasets ?? [],
-              conversation_history: params.conversationHistory ?? null,
-              glossary: params.glossary ?? null,
-              approved_tool_call: params.approvedToolCall ?? null,
-              approved_tool_calls: params.approvedToolCalls ?? null,
-              attachments: params.attachments ?? null,
-            }
-      ),
-      signal: handlers.signal,
-    }
-  );
+  const response = await fetch(tensrApiUrl('/assistant/agent-loop-v2/stream'), {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      ...getTensrApiHeaders(),
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${token}`,
+      ...(distinctId ? { 'X-Tensr-Distinct-Id': distinctId } : {}),
+    },
+    body: JSON.stringify({
+      message: params.resume ? '' : params.message,
+      mode: params.mode,
+      dataset_id: params.datasetId ?? null,
+      project_id: params.projectId ?? null,
+      session_id: params.sessionId ?? null,
+      resume: Boolean(params.resume || params.approvedBatch),
+      approved_batch: params.approvedBatch ?? null,
+      attachments: params.attachments ?? null,
+      approved_tool_call: params.approvedToolCall ?? null,
+      approved_tool_calls: params.approvedToolCalls ?? null,
+      recipe_id: params.recipeId ?? null,
+      output_style: params.outputStyle ?? null,
+      model: params.model ?? null,
+      effort: params.effort ?? null,
+      // A resume hop carries no new context, so it must not wipe the turn's own.
+      open_table_spec: params.resume ? null : (params.openTableSpec ?? null),
+      // TEN-257: chat source picker. Omit on bare resume so the turn keeps its scope;
+      // approve / fresh asks send the current chips.
+      ...(params.resume && !params.approvedBatch && !params.approvedToolCalls
+        ? {}
+        : {
+            source_scope: params.sourceScope ?? null,
+            scope: params.chatScope
+              ? {
+                  segments: params.chatScope.segments ?? [],
+                  concepts: params.chatScope.concepts ?? [],
+                }
+              : null,
+          }),
+    }),
+    signal: handlers.signal,
+  });
 
   const upstreamBusy = Number(response.headers?.get('X-Tensr-Upstream-Status') || 0);
 
@@ -473,7 +446,7 @@ export async function streamAgentLoop(
     if (saved) {
       acc.result = saved;
     } else if (
-      !connectionCutMidTurn(error, v2, acc.sessionId ?? params.sessionId, handlers.signal)
+      !connectionCutMidTurn(error, true, acc.sessionId ?? params.sessionId, handlers.signal)
     ) {
       throw error;
     }
@@ -534,7 +507,7 @@ export async function streamAgentLoop(
     const saved = await readSavedTurn(handlers);
     if (saved && !isUnfinishedStreamStub(saved)) {
       acc.result = saved;
-    } else if (params.agentVersion === 'v2') {
+    } else {
       const sessionId = acc.result.session_id ?? liveSessionId ?? saved?.session_id ?? undefined;
       if (sessionId) {
         handlers.onProgress?.({
@@ -561,10 +534,7 @@ export async function streamAgentLoop(
     const saved = await readSavedTurn(handlers);
     if (saved && !isUnfinishedStreamStub(saved)) {
       acc.result = saved;
-    } else if (
-      params.agentVersion === 'v2' &&
-      (liveSessionId || saved?.session_id || params.sessionId)
-    ) {
+    } else if (liveSessionId || saved?.session_id || params.sessionId) {
       handlers.onProgress?.({
         type: 'progress',
         step: 'keepalive',
@@ -596,7 +566,7 @@ export async function streamAgentLoop(
     throw new ApiRequestError(upstreamBusy, 'Service Unavailable');
   }
 
-  if (params.agentVersion === 'v2' && acc.result.status === 'continuing') {
+  if (acc.result.status === 'continuing') {
     const hops = (params.resumeHops ?? 0) + 1;
     if (hops > RESUME_HOP_LIMIT) {
       // Prefer finished summary lines over a blank / deferred stub (TEN-192).
@@ -604,14 +574,13 @@ export async function streamAgentLoop(
       const landed = await settledSavedTurn(handlers, SAVED_TURN_POLL_TRIES);
       if (landed) return withVisibleAnswer(landed);
       const forced = { ...acc.result, status: 'ok' as const };
-      const salvaged = readableTurnAnswer('ok', forced.answer_markdown || '', forced.tool_results);
       // A turn that outlived every hop and every saved read with nothing landed and
       // nothing building is over. "Still running, nothing reported" would sit there for
       // ever, so say plainly that it did not produce a result (TEN-277).
       if (turnOutlivedWithNothing(forced)) {
         return { ...forced, answer_markdown: RUN_TOOK_TOO_LONG_ANSWER };
       }
-      return { ...forced, answer_markdown: salvaged };
+      return withVisibleAnswer(forced);
     }
     handlers.onDelta?.('\n\n');
     handlers.onProgress?.({
@@ -643,10 +612,6 @@ export async function streamAgentLoop(
   return withVisibleAnswer(acc.result);
 }
 
-/** Plain copy once a turn has outlived every wait with no result and no run still building. */
-export const RUN_TOOK_TOO_LONG_ANSWER =
-  'This took much longer than it should and did not produce a table. Try it again, or narrow the audience or the questions.';
-
 function hasBuildingRun(result: AgentLoopResponse): boolean {
   return (result.tool_results || []).some(item => {
     const row = item as {
@@ -669,12 +634,7 @@ function turnOutlivedWithNothing(result: AgentLoopResponse): boolean {
   // The text the server sent, not a lead rebuilt from a variable lookup: a lookup is not
   // an answer.
   const text = (result.answer_markdown || '').trim();
-  return (
-    !text ||
-    text === CONTINUING_TURN_ANSWER ||
-    text === EMPTY_TURN_ANSWER ||
-    /still running|nothing has been reported yet/i.test(text)
-  );
+  return !text || text === CONTINUING_TURN_ANSWER || text === EMPTY_TURN_ANSWER;
 }
 
 function hasFinishedAnalysisResult(result: AgentLoopResponse): boolean {
@@ -727,8 +687,7 @@ function hasReadableLead(result: AgentLoopResponse): boolean {
   if (!shown) return false;
   if (shown === EMPTY_TURN_ANSWER || shown === CONTINUING_TURN_ANSWER) return false;
   if (shown === UNFINISHED_TURN_ANSWER) return false;
-  if (isDeferredResultProse(shown) || isToolsRanDenial(shown)) return false;
-  return !/model call failed|this turn stopped/i.test(shown);
+  return true;
 }
 
 function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
@@ -744,20 +703,13 @@ function isUnfinishedStreamStub(result: AgentLoopResponse): boolean {
   }
   const answer = (result.answer_markdown || '').trim();
   if (!answer) return result.status === 'error' || result.status === 'ok';
-  if (/the reply did not finish/i.test(answer)) return true;
-  if (/still running|nothing has been reported yet/i.test(answer)) return true;
-  // Lookup / tools-ran denial with no table is still resumable mid-turn.
-  if (
-    /usable answer from the steps that ran|did not produce a usable answer/i.test(answer) &&
-    !hasFinishedAnalysisResult(result)
-  ) {
-    return true;
-  }
+  if (answer === EMPTY_TURN_ANSWER || answer === CONTINUING_TURN_ANSWER) return true;
+  if (answer === UNFINISHED_TURN_ANSWER) return true;
   return false;
 }
 
 function isGatewayBusyPlaceholder(result: AgentLoopResponse): boolean {
   if (result.tool_results?.length) return false;
   const answer = (result.answer_markdown || '').trim();
-  return !answer || answer === CONTINUING_TURN_ANSWER || /still running/i.test(answer);
+  return !answer || answer === CONTINUING_TURN_ANSWER;
 }

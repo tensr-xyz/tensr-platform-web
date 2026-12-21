@@ -1,5 +1,4 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { isChartIntent, shouldRouteToInlineChart } from '@/lib/chart-intent';
 import { findColumnByLabel, type ColumnLike } from '@/lib/column-utils';
 import { parseNumericCellValue } from '@/lib/column-heatmap';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
@@ -28,21 +27,6 @@ export function stripChartBlocks(content: string): {
     })
     .trim();
   return { text, charts };
-}
-
-export { isChartIntent, shouldRouteToInlineChart } from '@/lib/chart-intent';
-
-function tokenizeColumnHints(message: string): string[] {
-  const hints: string[] = [];
-  const quoted = message.matchAll(/["']([^"']+)["']/g);
-  for (const m of quoted) hints.push(m[1]);
-  const between = message.match(/\bbetween\s+([a-z0-9_ ]+?)\s+and\s+([a-z0-9_ ]+)/i);
-  if (between) {
-    hints.push(between[1].trim(), between[2].trim());
-  }
-  const by = message.match(/\bby\s+([a-z0-9_ ]+)/i);
-  if (by) hints.push(by[1].trim());
-  return hints;
 }
 
 function numericColumns(columns: ColumnLike[], rows: Record<string, unknown>[]): ColumnLike[] {
@@ -236,39 +220,8 @@ export function chartColumnRoles(kind: PaletteChartKind | undefined): {
   }
 }
 
-const PALETTE_KIND_WORDS: Record<string, PaletteChartKind> = {
-  bar: 'bar',
-  line: 'line',
-  pie: 'pie',
-  area: 'area',
-  scatter: 'scatter',
-  histogram: 'histogram',
-  boxplot: 'boxplot',
-};
-
-function leadingPaletteKind(message: string): PaletteChartKind | null {
-  const match = message.trim().match(/^(bar|line|pie|area|scatter|histogram|boxplot)\b/i);
-  if (!match?.[1]) return null;
-  return PALETTE_KIND_WORDS[match[1].toLowerCase()] ?? null;
-}
-
 function headerFor(columns: ColumnLike[], id: string): string {
   return columns.find(column => column.id === id)?.header || id || 'Column';
-}
-
-function axesFromMessage(message: string, columns: ColumnLike[]): { xId: string; yId: string } {
-  const match = message.match(/\bof\s+(.+?)\s+by\s+(.+?)\s*$/i);
-  if (match?.[1] && match[2]) {
-    const yHint = match[1].trim();
-    const xHint = match[2].trim();
-    const y = findColumnByLabel(columns, yHint) ?? columns.find(column => column.id === yHint);
-    const x = findColumnByLabel(columns, xHint) ?? columns.find(column => column.id === xHint);
-    if (x && y) return { xId: x.id, yId: y.id };
-  }
-  return {
-    xId: columns[0]?.id ?? '',
-    yId: columns[1]?.id ?? columns[0]?.id ?? '',
-  };
 }
 
 function columnIsNumeric(rows: Record<string, unknown>[], id: string): boolean {
@@ -693,226 +646,36 @@ function buildExplicitPaletteChart(
 }
 
 export function buildChartFromDataset(
-  message: string,
+  _message: string,
   columns: ColumnLike[],
   rows: Record<string, unknown>[],
   weightColumn?: string | null,
   palette?: { kind: PaletteChartKind; xId: string; yId: string; errorBars?: ErrorBarKind }
 ): AnalysisReportChart | null {
-  const named = palette?.kind ?? leadingPaletteKind(message);
+  const named = palette?.kind;
   if (named && isServerOnlyChartKind(named)) return null;
-  if (named) {
-    const axes = palette ?? axesFromMessage(message, columns);
+  if (named && palette) {
     return buildExplicitPaletteChart(
       named,
       columns,
       rows,
-      axes.xId,
-      axes.yId,
+      palette.xId,
+      palette.yId,
       weightColumn,
-      palette?.errorBars ?? 'none'
+      palette.errorBars ?? 'none'
     );
   }
-  if (!columns.length || !rows.length) return null;
-  const weighted = Boolean(weightColumn);
-
-  const hints = tokenizeColumnHints(message);
-  const resolveHint = (hint: string) => {
-    const direct = findColumnByLabel(columns, hint);
-    if (direct) return direct;
-    const lower = hint.trim().toLowerCase();
-    const aliasToIds: Record<string, string[]> = {
-      minutes: ['mp', 'min'],
-      minute: ['mp', 'min'],
-      points: ['pts', 'point'],
-      point: ['pts', 'point'],
-      rebounds: ['trb', 'reb'],
-      assists: ['ast'],
-      age: ['age'],
-    };
-    const ids = aliasToIds[lower];
-    if (ids) {
-      const byId = columns.find(c => ids.includes(c.id.toLowerCase()));
-      if (byId) return byId;
-    }
-    return columns.find(
-      c =>
-        c.header.toLowerCase().includes(lower) ||
-        lower.includes(c.header.toLowerCase()) ||
-        c.id.toLowerCase().includes(lower)
-    );
-  };
-  const resolved = hints.map(h => resolveHint(h)).filter((c): c is ColumnLike => !!c);
-
-  const nums = numericColumns(columns, rows);
-  const cats = categoricalColumns(columns, rows);
-
-  if (/\bbox\s*plots?\b/i.test(message)) {
-    const num = resolved.find(c => nums.some(x => x.id === c.id)) ?? nums[0];
-    const cat =
-      resolved.find(c => cats.some(x => x.id === c.id) && c.id !== num?.id) ??
-      cats.find(c => c.id !== num?.id);
-    if (num) {
-      const groups: {
-        label: string;
-        min: number;
-        q1: number;
-        median: number;
-        q3: number;
-        max: number;
-      }[] = [];
-      const collect = (label: string, values: number[]) => {
-        if (values.length < 2) return;
-        const s = [...values].sort((a, b) => a - b);
-        const q = (p: number) => {
-          const idx = (s.length - 1) * p;
-          const lo = Math.floor(idx);
-          const hi = Math.ceil(idx);
-          if (lo === hi) return s[lo]!;
-          return s[lo]! + (s[hi]! - s[lo]!) * (idx - lo);
-        };
-        groups.push({
-          label,
-          min: s[0]!,
-          q1: q(0.25),
-          median: q(0.5),
-          q3: q(0.75),
-          max: s[s.length - 1]!,
-        });
-      };
-      if (cat) {
-        const byGroup = new Map<string, number[]>();
-        for (const row of rows) {
-          const label = String(row[cat.id] ?? '').trim();
-          const n = parseNumericCellValue(row[num.id]);
-          if (!label || n === null || observationWeight(row, weightColumn) === null) continue;
-          const list = byGroup.get(label) ?? [];
-          list.push(n);
-          byGroup.set(label, list);
-        }
-        for (const [label, values] of byGroup) {
-          collect(label, values);
-          if (groups.length >= 12) break;
-        }
-      } else {
-        const values: number[] = [];
-        for (const row of rows) {
-          const n = parseNumericCellValue(row[num.id]);
-          if (n !== null && observationWeight(row, weightColumn) !== null) values.push(n);
-        }
-        collect(num.header, values);
-      }
-      if (groups.length) {
-        const title = cat ? `${num.header} by ${cat.header}` : `Boxplot of ${num.header}`;
-        return {
-          kind: 'boxplot',
-          title: weighted ? `Unweighted ${title}` : title,
-          y_label: num.header,
-          groups,
-          weighting: weighted ? 'unweighted' : 'none',
-        };
-      }
-    }
-  }
-
-  if (/\bdistribution\b/i.test(message) && resolved.length >= 1) {
-    const cat = resolved.find(c => cats.some(x => x.id === c.id)) ?? cats[0];
-    const num =
-      resolved.find(c => nums.some(x => x.id === c.id)) ?? nums.find(c => c.id !== cat?.id);
-    if (cat && num) {
-      const counts = new Map<string, number>();
-      const sums = new Map<string, number>();
-      for (const row of rows) {
-        const label = String(row[cat.id] ?? '');
-        const n = parseNumericCellValue(row[num.id]);
-        const weight = observationWeight(row, weightColumn);
-        if (!label || n === null || weight === null) continue;
-        counts.set(label, (counts.get(label) ?? 0) + weight);
-        sums.set(label, (sums.get(label) ?? 0) + n * weight);
-      }
-      const categories = [...counts.keys()].slice(0, 12);
-      const values = categories.map(c => {
-        const sum = sums.get(c) ?? 0;
-        const count = counts.get(c) ?? 1;
-        return sum / count;
-      });
-      return {
-        kind: 'bar_grouped',
-        title: weighted
-          ? `Weighted mean ${num.header} by ${cat.header}`
-          : `${num.header} by ${cat.header}`,
-        x_label: cat.header,
-        y_label: weighted ? `Weighted mean ${num.header}` : num.header,
-        categories,
-        series: [{ name: num.header, values }],
-        weighting: weighted ? 'weighted' : 'none',
-      };
-    }
-  }
-
-  const xCol = resolved[0] ?? nums[0];
-  const yCol = resolved[1] ?? nums.find(c => c.id !== xCol?.id);
-  if (xCol && yCol && xCol.id !== yCol.id) {
-    const points: { x: number; y: number; weight?: number }[] = [];
-    for (const row of rows) {
-      const x = parseNumericCellValue(row[xCol.id]);
-      const y = parseNumericCellValue(row[yCol.id]);
-      const weight = observationWeight(row, weightColumn);
-      if (x === null || y === null || weight === null) continue;
-      points.push(weighted ? { x, y, weight } : { x, y });
-      if (points.length >= 400) break;
-    }
-    if (points.length >= 2) {
-      const title = `${yCol.header} vs ${xCol.header}`;
-      return {
-        kind: 'scatter',
-        title: weighted ? `Weighted ${title}` : title,
-        x_label: xCol.header,
-        y_label: yCol.header,
-        points,
-        weighting: weighted ? 'weighted' : 'none',
-        ...(weighted ? { point_size: 'weight' as const } : {}),
-      };
-    }
-  }
-
-  if (nums[0]) {
-    const col = nums[0];
-    const values: number[] = [];
-    for (const row of rows) {
-      const n = parseNumericCellValue(row[col.id]);
-      if (n !== null) values.push(n);
-      if (values.length >= 500) break;
-    }
-    if (values.length < 2) return null;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const binCount = 12;
-    const width = (max - min) / binCount || 1;
-    const bins = Array.from({ length: binCount }, (_, i) => ({
-      start: min + i * width,
-      end: min + (i + 1) * width,
-      count: 0,
-    }));
-    for (const row of rows) {
-      const n = parseNumericCellValue(row[col.id]);
-      const weight = observationWeight(row, weightColumn);
-      if (n === null || weight === null) continue;
-      const idx = Math.min(binCount - 1, Math.floor((n - min) / width));
-      bins[idx].count += weight;
-    }
-    return {
-      kind: 'histogram',
-      title: weighted ? `Weighted distribution of ${col.header}` : `Distribution of ${col.header}`,
-      x_label: col.header,
-      bins,
-      weighting: weighted ? 'weighted' : 'none',
-    };
-  }
-
   return null;
 }
 
+export function chartFromAnalysisEnvelope(
+  envelope: Record<string, unknown> | undefined
+): AnalysisReportChart | null {
+  if (!envelope) return null;
+  const report = envelope.report as { chart?: AnalysisReportChart } | undefined;
+  if (report?.chart) return report.chart;
+  return null;
+}
 /** Fetch preview rows when the tab store has columns but no in-memory grid data yet. */
 export async function fetchDatasetPreviewRows(
   datasetId: string,
@@ -991,13 +754,4 @@ export async function loadFilteredChartRows(
   }
   const filtered = applyClientColumnFilters(all, filters);
   return rowUids?.length ? filterRowsByRowUids(filtered, rowUids) : filtered;
-}
-
-export function chartFromAnalysisEnvelope(
-  envelope: Record<string, unknown> | undefined
-): AnalysisReportChart | null {
-  if (!envelope) return null;
-  const report = envelope.report as { chart?: AnalysisReportChart } | undefined;
-  if (report?.chart) return report.chart;
-  return null;
 }

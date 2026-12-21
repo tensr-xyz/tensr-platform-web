@@ -223,9 +223,15 @@ describe('columns offered for "Rake separately within"', () => {
 
   it.each([
     [
-      'an id by name and an open end by type',
+      'an id from the API record and an open end by type',
       [
-        { name: 'ResponseId', label: 'Respondent ID', type: 'string', n_unique: 800 },
+        {
+          name: 'ResponseId',
+          label: 'Respondent ID',
+          type: 'string',
+          n_unique: 800,
+          column_kind: 'id',
+        },
         { name: 'q9', label: 'Why?', type: 'text', n_unique: 700 },
         { name: 'wave', label: 'Wave', type: 'string', n_unique: 3 },
       ],
@@ -247,7 +253,14 @@ describe('columns offered for "Rake separately within"', () => {
       [
         { name: 'age', label: 'Age in years', type: 'numeric', measure: 'scale', n_unique: 60 },
         { name: 'spend', label: 'Spend', type: 'numeric', n_unique: 12 },
-        { name: 'wt_final', label: 'Final', type: 'numeric', n_unique: 4, label_count: 4 },
+        {
+          name: 'wt_final',
+          label: 'Final',
+          type: 'numeric',
+          n_unique: 4,
+          label_count: 4,
+          column_kind: 'weight',
+        },
         { name: 'country', label: 'Country', type: 'string', n_unique: 1 },
         { name: 'town', label: 'Town', type: 'string', n_unique: 45 },
         { name: 'cohort', label: 'Cohort', type: 'string', n_unique: 6 },

@@ -118,6 +118,7 @@ function book(
     table_number: number ?? (id === 'spec-t6' ? 6 : 8),
     base_population: basePopulation,
     base_label: baseLabel,
+    base_footer: `Base: ${basePopulation === 'all' ? 'all respondents' : basePopulation} ${unweighted} of 800`,
     answered_n: unweighted,
     respondent_n: 800,
     weight: {

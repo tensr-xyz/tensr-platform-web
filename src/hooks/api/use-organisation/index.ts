@@ -57,7 +57,7 @@ export interface Organization {
   slug?: string;
   logoUrl?: string;
   privacyMode?: 'full' | 'schema_only';
-  agentVersion?: 'v1' | 'v2';
+  agentVersion?: 'v2';
   isPersonal?: boolean;
 }
 
@@ -106,7 +106,7 @@ interface UseOrganizationReturn {
       description?: string;
       settings?: any;
       privacy_mode?: 'full' | 'schema_only';
-      agent_version?: 'v1' | 'v2';
+      agent_version?: 'v2';
     }
   ) => Promise<Organization>;
   deleteOrganization: (orgId: string) => Promise<boolean>;
@@ -330,7 +330,7 @@ export const useOrganization = (): UseOrganizationReturn => {
       description?: string;
       settings?: any;
       privacy_mode?: 'full' | 'schema_only';
-      agent_version?: 'v1' | 'v2';
+      agent_version?: 'v2';
     }
   ): Promise<Organization> => {
     try {

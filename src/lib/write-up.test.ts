@@ -1,10 +1,8 @@
 import {
-  leadWithoutRestatedFigures,
   parseWriteUp,
   reportedWriteUp,
   restyleColumnHeaders,
   restylePValueCells,
-  withoutDanglingTail,
   writeUpSentence,
   type WriteUpFigures,
 } from '@/lib/output-styles';
@@ -296,25 +294,6 @@ describe('reading the API write-up block', () => {
   });
 });
 
-describe('the lead without what the write-up restates', () => {
-  it.each([
-    [
-      'Overall satisfaction differs by Region. Overall satisfaction by Region: Weighted F(4, 495) = 7.505, p < .001, η² = 0.057, unlikely to be chance. Means: North 3.751, South 3.500. n = 500. Weighted by Project weight.',
-      'Overall satisfaction differs by Region. n = 500. Weighted by Project weight.',
-    ],
-    [
-      'Basket value differs between Online and In store. Basket value for Online and In store: t(97.6) = 2.310, p = .023, d = 0.460, unlikely to be chance. Means: Online 31.456, In store 27.900. n = 100.',
-      'Basket value differs between Online and In store. n = 100.',
-    ],
-    [
-      'Satisfaction is about the same across ages. n = 40.',
-      'Satisfaction is about the same across ages. n = 40.',
-    ],
-  ])('%#', (lead, kept) => {
-    expect(leadWithoutRestatedFigures(lead)).toBe(kept);
-  });
-});
-
 describe('a post hoc says which rows it was computed on', () => {
   const pairs = [{ a: 'A', b: 'B', diff: -1.1, p: 0.004, significant: true }];
   it.each([
@@ -389,21 +368,5 @@ describe('an adjusted p column prints in the style', () => {
       ['A', '< .001'],
       ['B', '.500'],
     ]);
-  });
-});
-
-describe('a lead that stops half way', () => {
-  it.each([
-    [
-      'Levene does not reject equal variances, so the equal-variance ANOVA is appropriate. The result is',
-      'Levene does not reject equal variances, so the equal-variance ANOVA is appropriate.',
-    ],
-    ['Spend differs by region. The gap between the groups is', 'Spend differs by region.'],
-    ['Spend differs by region. The table shows:', 'Spend differs by region.'],
-    ['A finished sentence.', 'A finished sentence.'],
-    ['The base is 500', 'The base is 500'],
-    ['First line.\nSecond line that was cut and', 'First line.'],
-  ])('%s', (lead, expected) => {
-    expect(withoutDanglingTail(lead)).toBe(expected);
   });
 });

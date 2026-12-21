@@ -93,12 +93,13 @@ type QuestionnairePreview = {
 };
 
 function useColumns() {
-  const { datasetId, columns, tabName } = useWorkspaceDataset();
-  return { datasetId, columns, tabName };
+  const { datasetId, columns, schema, tabName } = useWorkspaceDataset();
+  return { datasetId, columns, schema, tabName };
 }
 
 export function ChoiceModellingDialog({ children, mode }: { children: ReactNode; mode: Mode }) {
-  const { datasetId, columns, tabName } = useColumns();
+  const { datasetId, columns, schema, tabName } = useColumns();
+  const roleColumns = schema?.length ? schema : columns;
   const initialBody = useAnalysisSetupStore(state => state.setupInitialBody);
   const [open, setOpen] = useState(false);
   const [savedOp, setSavedOp] = useState<string | undefined>();
@@ -140,7 +141,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [products, setProducts] = useState('A: brand=West, price=2\nB: brand=North, price=4');
   const [sensitivity, setSensitivity] = useState('price=2, 3, 4');
 
-  const roleMap = Object.keys(roles).length ? roles : suggestChoiceRoles(columns);
+  const roleMap = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
 
   useEffect(() => {
     if (!open || !initialBody) return;
@@ -270,7 +271,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runAnalysis = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(columns);
+    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
     const named = (role: ChoiceRole) =>
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
@@ -404,7 +405,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runSaveVariables = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(columns);
+    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
     const segmentCount = Number(segments);
     const problem = choiceVariablesProblem({
       mode,
@@ -717,7 +718,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                       }))
                     }
                   >
-                    <SelectTrigger className="h-7 w-36 text-xs">
+                    <SelectTrigger className="h-7 w-36 text-xs" aria-label={`Role for ${column}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -986,7 +987,17 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
             </Button>
           ) : null}
           <Button
-            disabled={busy}
+            disabled={
+              busy ||
+              (pane === 'analyse' &&
+                (() => {
+                  const current = Object.keys(roles).length ? roles : roleMap;
+                  const has = (role: ChoiceRole) => Object.values(current).includes(role);
+                  return mode === 'maxdiff'
+                    ? !has('best') || !has('worst')
+                    : !has('chosen') || !has('task') || !has('attribute');
+                })())
+            }
             onClick={() => {
               setBusy(true);
               setError(null);

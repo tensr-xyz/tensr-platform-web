@@ -2,7 +2,6 @@
 
 import {
   DEFAULT_OUTPUT_LANGUAGE,
-  figuresShownEnglish,
   localiseNote,
   normalizeOutputLanguage,
 } from '@/lib/output-labels';
@@ -35,6 +34,7 @@ import {
 import { clientMethodsNotes, tableFooterExtras, tableFooterNoteLines } from '@/lib/table-footer';
 import { calcFnLabel, decodeCalcCells, resolveCalcOnBook } from '@/lib/report-calc-objects';
 import { cardWantsChartAndTable, type CardReportCurveChart } from '@/lib/card-report-blocks';
+import { displayStampedFooter } from '@/lib/api-result-copy';
 
 export type { TableEdits, TableRule, TableStyle } from '@/lib/table-presentation';
 export { applyTablePresentation } from '@/lib/table-presentation';
@@ -708,57 +708,23 @@ export function normalizeTextBinding(raw: unknown): TextBinding | null {
   };
 }
 
-function formatBaseCount(value: unknown): string {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return '';
-  return Math.round(number).toLocaleString('en-GB');
-}
-
 export function sampleSizeDescriptionText(
   source: unknown,
   options?: { language?: string }
 ): string {
-  if (!source || typeof source !== 'object') return '';
-  const book = source as Record<string, unknown>;
-  let line = '';
-  const label = String(book.base_label || '').trim();
-  if (label) {
-    if (/^base\s*:/i.test(label)) line = `Base:${label.replace(/^base\s*:/i, '')}`;
-    else if (/^base\b/i.test(label)) line = `Base: ${label.replace(/^base\s+/i, '')}`;
-    else line = label;
-  } else {
-    const weight =
-      book.weight && typeof book.weight === 'object'
-        ? (book.weight as Record<string, unknown>)
-        : null;
-    if (weight?.weight_aware && weight.weighted_n != null && weight.unweighted_n != null) {
-      const shown = formatBaseCount(weight.weighted_n);
-      const unweighted = formatBaseCount(weight.unweighted_n);
-      const ess = formatBaseCount(weight.kish_effective_base ?? weight.kish_ess);
-      line = `Base: ${shown} weighted (unweighted ${unweighted})`;
-      if (ess) line = `${line}; Kish effective n = ${ess}`;
-    } else if (book.answered_n != null && book.respondent_n != null) {
-      line = `Base: answered ${formatBaseCount(book.answered_n)} of ${formatBaseCount(book.respondent_n)}`;
-    } else if (book.respondent_n != null) {
-      line = `Base: all respondents (${formatBaseCount(book.respondent_n)})`;
-    }
-  }
-  return localiseNote(line, { language: options?.language });
+  void options;
+  return displayStampedFooter(source);
 }
 
-/** Question label shown above a live table preview (never a variable code). */
+/** Question title the API stamped on a live table preview. */
 export function tablePreviewTitle(source: unknown, options?: { language?: string }): string {
+  void options;
   if (!source || typeof source !== 'object') return '';
   const book = source as Record<string, unknown>;
-  const raw = String(book.title || '').trim();
-  if (!raw) return '';
-  const stripped = raw.replace(/^Frequency Table:\s*/i, '').trim();
-  // Engine titles often embed "Base: answered · … weighted …"; follow the report
-  // language the same way footers do (TEN-143 C3).
-  return localiseNote(stripped || raw, { language: options?.language });
+  return String(book.title || '').trim();
 }
 
-/** Footer under a live table — base, weight, Q018 extras, and letter tests when present. */
+/** Footer under a live table. The API stamps the line; web displays it. */
 export function tablePreviewFootnote(
   source: unknown,
   options: {
@@ -767,64 +733,10 @@ export function tablePreviewFootnote(
     customNote?: string | null;
   } = {}
 ): string {
+  void options.withoutBase;
+  void options.language;
   if (!source || typeof source !== 'object') return '';
-  const book = source as Record<string, unknown>;
-  const parts: string[] = [];
-  // Build English first, then translate once so figures and data wording stay put.
-  // Report table caption includes Figures shown (same clause as how-to-read) so
-  // Output language can translate statistic names on the canvas.
-  const figures = figuresShownEnglish(book);
-  if (figures) parts.push(figures);
-  // The page may already carry its own base line; the table does not say it twice.
-  const base = options.withoutBase
-    ? ''
-    : sampleSizeDescriptionText(book, { language: DEFAULT_OUTPUT_LANGUAGE });
-  if (base) parts.push(base);
-  const weight =
-    book.weight && typeof book.weight === 'object'
-      ? (book.weight as Record<string, unknown>)
-      : null;
-  if (weight?.weight_aware) {
-    const weightLabel = String(weight.label || weight.column || '').trim();
-    parts.push(weightLabel ? `Weight: ${weightLabel}` : 'Weighted');
-  }
-  const spec =
-    book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : null;
-  const display = String(book.significance_display ?? spec?.significance_display ?? '')
-    .trim()
-    .toLowerCase();
-  const hasLetters =
-    display === 'column_letters' ||
-    (display !== 'none' &&
-      display !== 'off' &&
-      display !== 'cell_comparisons' &&
-      Array.isArray(book.letters) &&
-      book.letters.length > 0);
-  if (hasLetters) {
-    const alpha = Number(book.significance_alpha ?? spec?.significance_alpha ?? 0.05);
-    const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
-    parts.push(`Letters: ${pct} vs column`);
-  } else if (display === 'cell_comparisons') {
-    const alpha = Number(book.significance_alpha ?? spec?.significance_alpha ?? 0.05);
-    const pct = alpha === 0.01 ? '99%' : alpha === 0.1 ? '90%' : '95%';
-    const mcc = String(book.mcc ?? spec?.multiple_comparison ?? 'fdr')
-      .trim()
-      .toLowerCase();
-    const correction =
-      mcc === 'none' ? '' : mcc === 'bonferroni' ? ', Bonferroni-corrected' : ', FDR-corrected';
-    parts.push(`Arrows: higher or lower than the total at ${pct}${correction}`);
-  }
-  const extras = tableFooterExtras(book, { customNote: options.customNote });
-  for (const line of tableFooterNoteLines(extras, { stampedNotes: book.footer_notes })) {
-    if (line && !parts.includes(line)) parts.push(line);
-  }
-  const methods = Array.isArray(book.client_methods_notes)
-    ? clientMethodsNotes(book.client_methods_notes)
-    : clientMethodsNotes(book.methods_notes);
-  for (const text of methods) {
-    if (text && !parts.includes(text)) parts.push(text);
-  }
-  return localiseNote(parts.join(' · '), { language: options.language });
+  return displayStampedFooter(source, options.customNote);
 }
 
 /** CSS font stack so missing webfonts never fall back to the browser serif default. */
@@ -2100,7 +2012,6 @@ export function savePageAsTemplate(
 
 const BASE_CHART_LABEL =
   /^(weighted\s+base|unweighted\s+base|effective\s+base(?:\s*\(kish\))?|base\s*\(n\)|base\s*:?|deff|kish(?:\s+effective(?:\s+(?:base|n))?)?)$/i;
-const DEFF_LABEL = /^deff$/i;
 const TABLE_SLIDE_OPS =
   /^(correlation|correlations|partial_correlation|canonical_correlation|spearman|pearson|kendall|ttest|ttest_indep|ttest_paired|mann_whitney|mann_whitney_u|wilcoxon|kruskal|anova|anova_oneway|anova_twoway|chi_square|chi_square_goodness|regression|linear_regression|logistic_regression|reliability|factor|pca|canonical)$/i;
 const GENERIC_ANALYSIS_TITLE =
@@ -2122,49 +2033,13 @@ export function pinFindingHeadline(pin: PinLike): string {
   return headline || support;
 }
 
-function isDeffLabel(label: string): boolean {
-  return DEFF_LABEL.test(label.trim());
-}
-
 function pinForcesTableSlide(pin: PinLike): boolean {
   const op = String(pin.op || pin.analysis_type || pin.analysisType || '').trim();
   return TABLE_SLIDE_OPS.test(op);
 }
 
-function formatPinPeople(percent: number): string {
-  const abs = Math.abs(percent);
-  if (abs >= 1_000_000) {
-    const millions = percent / 1_000_000;
-    const places = abs >= 10_000_000 ? 1 : 2;
-    return `${millions.toFixed(places).replace(/\.?0+$/, '')}m`;
-  }
-  if (abs >= 10_000) return `${Math.round(percent / 1000).toLocaleString('en-GB')}k`;
-  return Math.round(percent).toLocaleString('en-GB');
-}
-
-function clientFooterFromPinBars(bars: PinLike['bars']): string {
-  let weighted: number | null = null;
-  let unweighted: number | null = null;
-  for (const bar of bars || []) {
-    const label = String(bar?.label || '').trim();
-    if (!label || !isBaseChartLabel(label) || isDeffLabel(label)) continue;
-    const percent = Number(bar?.percent);
-    if (!Number.isFinite(percent)) continue;
-    const folded = label.toLowerCase();
-    if (folded.startsWith('weighted')) weighted = percent;
-    else if (folded.startsWith('unweighted') || folded === 'base (n)' || folded === 'base')
-      unweighted = percent;
-  }
-  if (unweighted == null && weighted == null) return '';
-  const bits: string[] = [];
-  if (unweighted != null) bits.push(`n = ${Math.round(unweighted).toLocaleString('en-GB')}`);
-  if (weighted != null) bits.push(`weighted ${formatPinPeople(weighted)}`);
-  return bits.length ? `Base: ${bits.join(', ')}` : '';
-}
-
 function sanitizePinBars(bars: PinLike['bars']): {
   chartBars: { label: string; percent: number }[];
-  baseFooter: string;
 } {
   const chartBars: { label: string; percent: number }[] = [];
   for (const bar of bars || []) {
@@ -2175,7 +2050,7 @@ function sanitizePinBars(bars: PinLike['bars']): {
     if (isBaseChartLabel(label)) continue;
     chartBars.push({ label, percent: Math.round(percent * 10) / 10 });
   }
-  return { chartBars, baseFooter: clientFooterFromPinBars(bars) };
+  return { chartBars };
 }
 
 /** Compact share-bar row as a page fraction (matches API SHARE_BAR_PAGE_FRAC). */
@@ -2328,8 +2203,7 @@ export function pageFromPin(pin: PinLike, options?: { pageId?: string }): Report
   const headline = pinFindingHeadline(pin);
   if (!headline) return null;
   const plan = pinPagePlan(pin);
-  const { baseFooter: fromBars } = sanitizePinBars(pin.bars);
-  const baseFooter = fromBars || String(pin.baseFooter || pin.base_footer || '').trim();
+  const baseFooter = String(pin.baseFooter || pin.base_footer || '').trim();
   const chartType = pinHasCurveChart(pin) ? 'line' : null;
 
   if (plan.contentKind === 'chart_and_table') {
@@ -5705,167 +5579,6 @@ export function reshapeReportDocument(
  */
 export const POWERPOINT_UPDATE_NOT_YET =
   'Chat cannot take a PowerPoint file. Open Report → Export → PowerPoint → Update a deck you already have, choose the .pptx, review what will change, then Update deck.';
-
-/**
- * True when chat asks to push new figures into a deck the client already has.
- * Point them to Report → Export; do not invent a review UI in chat.
- */
-export function asksPowerpointUpdateInPlace(message: string): boolean {
-  const folded = String(message || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-  if (!folded) return false;
-  if (!/\b(?:power\s*point|powerpoint|\.?pptx|deck)\b/.test(folded)) return false;
-  return (
-    /\bpowerpoint update\b/.test(folded) ||
-    /\bupdate in place\b/.test(folded) ||
-    /\bupdate (?:an? |the )?(?:existing |exported |uploaded |client(?:'s)? )?(?:powerpoint|power\s*point|\.pptx|pptx|deck)\b/.test(
-      folded
-    ) ||
-    /\b(?:push|refresh|replace)\b.{0,48}\b(?:numbers?|figures?|data|wave)\b.{0,40}\b(?:into|in)\b.{0,24}\b(?:deck|powerpoint|power\s*point|pptx)\b/.test(
-      folded
-    ) ||
-    /\b(?:new |latest )?wave (?:numbers?|figures?)\b.{0,40}\b(?:into|in)\b.{0,24}\b(?:existing |exported |uploaded )?(?:deck|powerpoint|pptx)\b/.test(
-      folded
-    )
-  );
-}
-
-/**
- * True when chat asks to build a deck from the survey, not reshape a stored report.
- * ``short`` / ``deck`` / ``audience`` overlap both products — reshape must not win
- * on those words alone when the ask is a new PowerPoint / client deck.
- * Update-in-place asks are not new builds (see asksPowerpointUpdateInPlace).
- */
-export function asksNewClientDeckBuild(message: string): boolean {
-  const folded = String(message || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-  if (!folded) return false;
-  if (asksPowerpointUpdateInPlace(folded)) return false;
-  if (
-    /\bversion of (?:the )?(?:report|findings|deck)\b/.test(folded) ||
-    /\bboard version\b/.test(folded) ||
-    /\baudience version\b/.test(folded) ||
-    /\bshort version\b/.test(folded) ||
-    /\bcondensed version\b/.test(folded) ||
-    /\bbrief version\b/.test(folded) ||
-    /\brefine for\b/.test(folded) ||
-    /\bkeep (?:the )?full report\b/.test(folded) ||
-    /\b(?:of|from) (?:the )?existing report\b/.test(folded) ||
-    /\bboard deck\b/.test(folded)
-  ) {
-    return false;
-  }
-  return (
-    /\bclient[- ]?deck\b/.test(folded) ||
-    /\b(?:power\s*point|powerpoint)\b/.test(folded) ||
-    /\b\.?pptx\b/.test(folded) ||
-    /\b(?:make|build|create|export|generate|put together)\b.{0,64}\b(?:presentation|slide deck|(?:a |an |the )?(?:short )?deck)\b/.test(
-      folded
-    )
-  );
-}
-
-export function parseReportReshapeRequest(message: string): ReportReshapeRequest | null {
-  const text = String(message || '').trim();
-  if (!text) return null;
-  const folded = text.toLowerCase().replace(/\s+/g, ' ');
-
-  // New client-deck / PowerPoint builds must reach the agent (build_client_deck).
-  // Do not treat "short client deck" or "deck … audience" as a report reshape —
-  // the chat interceptor would otherwise POST /report/reshape and refuse on an
-  // empty report instead of building a deck.
-  if (asksNewClientDeckBuild(folded)) return null;
-
-  const boardHit =
-    /\b(board|exec|executive|c[-\s]?suite)\b.{0,40}\b(version|deck|slides?|report)\b/.test(
-      folded
-    ) ||
-    /\b(version|deck|slides?|report)\b.{0,40}\b(board|exec|executive|c[-\s]?suite)\b/.test(
-      folded
-    ) ||
-    /\b5\s*slides?\b.{0,40}\bboard\b/.test(folded) ||
-    /\bboard\b.{0,30}\b5\s*slides?\b/.test(folded) ||
-    /\bfindings?\b.{0,40}\bfor (?:the )?board\b/.test(folded) ||
-    /\bboard version\b/.test(folded);
-
-  // Prefer version/slides/report — bare "… deck" used to steal "short client deck"
-  // builds. New-deck exclusion above is the primary guard; this keeps short
-  // reshape tied to report/findings wording.
-  const shortHit =
-    /\b(short|shorter|condensed|brief)\b.{0,30}\b(version|slides?|report)\b/.test(folded) ||
-    /\b(version|slides?|report)\b.{0,30}\b(short|shorter|condensed|brief)\b/.test(folded);
-
-  const audienceHit =
-    /\bfor (?:a |the )?(?:different |new )?audience\b/.test(folded) ||
-    /\baudience version\b/.test(folded) ||
-    /\brefine for (?:a |an |the )?[\w\s-]{2,40}\b/.test(folded) ||
-    /\bfor (?:the )?(board|executives?|leadership|clients?|stakeholders?)\b/.test(folded);
-
-  let kind: ReportReshapeKind | null = null;
-  let audienceLabel = '';
-
-  if (boardHit) {
-    kind = 'board';
-  } else if (shortHit) {
-    kind = 'short';
-  } else if (audienceHit) {
-    kind = 'audience';
-    const match = folded.match(
-      /\bfor (?:a |an |the )?([\w][\w\s-]{1,40}?)(?:\s+(?:version|deck|slides?|report)\b|$)/
-    );
-    if (match?.[1]) {
-      const candidate = match[1].trim().replace(/[.,]+$/, '');
-      if (
-        candidate &&
-        !['different audience', 'new audience', 'audience', 'a different audience'].includes(
-          candidate
-        )
-      ) {
-        audienceLabel = candidate.replace(/\b\w/g, ch => ch.toUpperCase());
-      }
-    }
-    if (!audienceLabel) {
-      for (const named of ['board', 'executives', 'leadership', 'clients', 'stakeholders']) {
-        if (new RegExp(`\\b${named}\\b`).test(folded)) {
-          audienceLabel = named.replace(/\b\w/g, ch => ch.toUpperCase());
-          break;
-        }
-      }
-    }
-  }
-
-  if (!kind) return null;
-
-  let maxSlides = kind === 'board' ? 5 : kind === 'short' ? 8 : 6;
-  const slideMatch = folded.match(/\b(\d{1,2})\s*slides?\b/);
-  if (slideMatch) {
-    maxSlides = Math.max(1, Math.min(Number(slideMatch[1]) || maxSlides, 20));
-  }
-
-  let includeRecommendations: boolean | null = null;
-  let recommendationCount = 3;
-  if (/\brecommendations?\b/.test(folded)) {
-    includeRecommendations = true;
-    const recMatch = folded.match(/\b(\d)\s*recommendations?\b/);
-    if (recMatch) recommendationCount = Math.max(1, Math.min(Number(recMatch[1]) || 3, 8));
-  } else if (kind === 'short') {
-    includeRecommendations = false;
-  }
-
-  return {
-    kind,
-    maxSlides,
-    audienceLabel,
-    includeRecommendations,
-    recommendationCount,
-    placement: 'front',
-  };
-}
-
 /** Wire shape the deck export endpoint accepts (snake_case). */
 export function reportDocumentForApi(document: ReportDocument | unknown): Record<string, unknown> {
   const doc = normalizeReportDocument(document);

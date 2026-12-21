@@ -294,17 +294,31 @@ describe('defaultJoinKey', () => {
     expect(defaultJoinKey([], [])).toBeNull();
   });
 
-  it('falls back to an ID-like name only when the check could not run', () => {
+  it('falls back to a column the API record marks as an id when the check could not run', () => {
     expect(defaultJoinKey(options.slice(0, 2), null)).toBeNull();
+    expect(
+      defaultJoinKey(
+        [
+          { leftName: 'region', rightName: 'region', label: 'region' },
+          { leftName: 'case_key', rightName: 'case_key', label: 'case_key' },
+        ],
+        null,
+        [
+          { name: 'region', column_kind: 'raw_question' },
+          { name: 'case_key', column_kind: 'id' },
+        ]
+      )?.leftName
+    ).toBe('case_key');
     expect(
       defaultJoinKey(
         [
           { leftName: 'region', rightName: 'region', label: 'region' },
           { leftName: 'respondent_id', rightName: 'respondent_id', label: 'respondent_id' },
         ],
-        null
-      )?.leftName
-    ).toBe('respondent_id');
+        null,
+        [{ name: 'region' }, { name: 'respondent_id' }]
+      )
+    ).toBeNull();
   });
 });
 

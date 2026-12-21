@@ -123,7 +123,3 @@ export const Q_AGENT_ANALYSIS_TYPES = new Set<string>([
 export function isQAgentAnalysisType(op: string | null | undefined): boolean {
   return !!op && Q_AGENT_ANALYSIS_TYPES.has(op);
 }
-
-export const Q_CHAT_SYNONYMS: Record<string, string> = Object.fromEntries(
-  Q_PROCEDURES.flatMap(proc => proc.chatPhrases.map(phrase => [phrase, proc.menuLabel]))
-);

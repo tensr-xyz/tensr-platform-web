@@ -15,7 +15,7 @@ describe('starter prompts', () => {
 
   it('does not crosstab an id column by a date column', () => {
     const prompts = starterPromptsForColumns([
-      { id: 'participant_id', header: 'participant_id', type: 'string' },
+      { id: 'participant_id', header: 'participant_id', type: 'string', column_kind: 'id' },
       { id: 'StartDate', header: 'StartDate', type: 'date' },
       { id: 'Q1', header: 'Gender', type: 'categorical', uniqueCount: 2 },
       { id: 'Q3', header: 'Region', type: 'categorical', uniqueCount: 4 },
@@ -28,17 +28,17 @@ describe('starter prompts', () => {
 
   it('skips the crosstab chip when only id and date columns are categorical', () => {
     const prompts = starterPromptsForColumns([
-      { id: 'participant_id', header: 'participant_id', type: 'string' },
+      { id: 'participant_id', header: 'participant_id', type: 'string', column_kind: 'id' },
       { id: 'StartDate', header: 'StartDate', type: 'datetime' },
     ]);
     expect(prompts.join('\n')).not.toMatch(/crosstab of participant_id by StartDate/i);
   });
 
-  it('does not suggest RespID, ResponseId, or a high-uniqueness integer', () => {
+  it('does not suggest a stamped id column or a high-uniqueness integer', () => {
     const prompts = starterPromptsForColumns([
-      { id: 'RespID', header: 'RespID', type: 'categorical', uniqueCount: 300 },
-      { id: 'ResponseId', header: 'ResponseId', type: 'string' },
-      { id: 'resp_id', header: 'resp_id', type: 'string' },
+      { id: 'RespID', header: 'RespID', type: 'categorical', uniqueCount: 300, column_kind: 'id' },
+      { id: 'ResponseId', header: 'ResponseId', type: 'string', column_kind: 'id' },
+      { id: 'resp_id', header: 'resp_id', type: 'string', column_kind: 'id' },
       { id: 'case_no', header: 'case_no', type: 'integer', uniqueCount: 300 },
       { id: 'Gender', header: 'Gender', type: 'categorical', uniqueCount: 2 },
       { id: 'Group', header: 'Group', type: 'categorical', uniqueCount: 2 },

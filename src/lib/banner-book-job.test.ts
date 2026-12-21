@@ -6,14 +6,15 @@ import {
 } from '@/lib/banner-book-job';
 
 const flowJson = jest.fn();
-const downloadExport = jest.fn(async () => undefined);
+const downloadJobFile = jest.fn(async () => undefined);
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: (...args: unknown[]) => downloadExport(...args),
+jest.mock('@/lib/dataset-job', () => ({
+  ...jest.requireActual('@/lib/dataset-job'),
+  downloadJobFile: (...args: unknown[]) => downloadJobFile(...args),
 }));
 
 describe('bannerBookProgressLine', () => {
@@ -61,7 +62,7 @@ describe('waitForBannerBookJob', () => {
 describe('exportBannerBookAndDownload', () => {
   beforeEach(() => {
     flowJson.mockReset();
-    downloadExport.mockClear();
+    downloadJobFile.mockClear();
   });
 
   it('downloads immediately when the export is already complete', async () => {
@@ -69,6 +70,7 @@ describe('exportBannerBookAndDownload', () => {
       status: 'complete',
       export_id: 'exp-ready',
       filename: 'study-banner-book.xlsx',
+      download_url: 'https://files.example/study-banner-book.xlsx',
     });
     const progress: string[] = [];
     const ready = await exportBannerBookAndDownload(
@@ -78,14 +80,24 @@ describe('exportBannerBookAndDownload', () => {
       { target_dataset_id: 'ds-1', mapping: {} },
       { onProgress: line => progress.push(line) }
     );
-    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-ready', 'study-banner-book.xlsx');
+    expect(downloadJobFile).toHaveBeenCalledWith(
+      {
+        download_url: 'https://files.example/study-banner-book.xlsx',
+        filename: 'study-banner-book.xlsx',
+      },
+      'study-banner-book.xlsx'
+    );
     expect(flowJson).toHaveBeenCalledWith(
       '/datasets/ds-1/banner-books/book-1/export.xlsx',
       expect.any(Object)
     );
     expect(progress[0]).toBe('Preparing the banner book');
     expect(progress.some(line => /Ready ·/.test(line))).toBe(true);
-    expect(ready).toEqual({ exportId: 'exp-ready', filename: 'study-banner-book.xlsx' });
+    expect(ready).toEqual({
+      exportId: 'exp-ready',
+      filename: 'study-banner-book.xlsx',
+      downloadUrl: 'https://files.example/study-banner-book.xlsx',
+    });
   });
 
   it.each([
@@ -99,6 +111,7 @@ describe('exportBannerBookAndDownload', () => {
         status: 'complete',
         export_id: `exp-${format}`,
         filename,
+        download_url: `https://files.example/${filename}`,
       });
       const ready = await exportBannerBookAndDownload(
         'ds-1',
@@ -111,7 +124,11 @@ describe('exportBannerBookAndDownload', () => {
         `/datasets/ds-1/banner-books/book-1/export.${format}`,
         expect.any(Object)
       );
-      expect(ready).toEqual({ exportId: `exp-${format}`, filename });
+      expect(ready).toEqual({
+        exportId: `exp-${format}`,
+        filename,
+        downloadUrl: `https://files.example/${filename}`,
+      });
     }
   );
 
@@ -135,6 +152,7 @@ describe('exportBannerBookAndDownload', () => {
         job_id: 'job-1',
         export_id: 'exp-done',
         filename: 'wide-banner-book.xlsx',
+        download_url: 'https://files.example/wide-banner-book.xlsx',
         tables_done: 12,
         tables_total: 12,
       });
@@ -146,9 +164,13 @@ describe('exportBannerBookAndDownload', () => {
       { target_dataset_id: 'ds-wide', mapping: {} },
       { onProgress: line => progress.push(line) }
     );
-    expect(downloadExport).toHaveBeenCalledWith('/exports/exp-done', 'wide-banner-book.xlsx');
+    expect(downloadJobFile).toHaveBeenCalled();
     expect(progress.some(line => /4 of 12/.test(line))).toBe(true);
-    expect(ready).toEqual({ exportId: 'exp-done', filename: 'wide-banner-book.xlsx' });
+    expect(ready).toEqual({
+      exportId: 'exp-done',
+      filename: 'wide-banner-book.xlsx',
+      downloadUrl: 'https://files.example/wide-banner-book.xlsx',
+    });
   });
 
   it('keeps Ready export info when the browser blocks the automatic download', async () => {
@@ -156,8 +178,9 @@ describe('exportBannerBookAndDownload', () => {
       status: 'complete',
       export_id: 'exp-blocked',
       filename: 'blocked-banner-book.xlsx',
+      download_url: 'https://files.example/blocked-banner-book.xlsx',
     });
-    downloadExport.mockRejectedValueOnce(new Error('blocked'));
+    downloadJobFile.mockRejectedValueOnce(new Error('blocked'));
     const progress: string[] = [];
     const ready = await exportBannerBookAndDownload(
       'ds-1',
@@ -166,7 +189,11 @@ describe('exportBannerBookAndDownload', () => {
       { target_dataset_id: 'ds-1', mapping: {} },
       { onProgress: line => progress.push(line) }
     );
-    expect(ready).toEqual({ exportId: 'exp-blocked', filename: 'blocked-banner-book.xlsx' });
+    expect(ready).toEqual({
+      exportId: 'exp-blocked',
+      filename: 'blocked-banner-book.xlsx',
+      downloadUrl: 'https://files.example/blocked-banner-book.xlsx',
+    });
     expect(progress.some(line => line === 'Ready · blocked-banner-book.xlsx')).toBe(true);
   });
 
@@ -175,6 +202,7 @@ describe('exportBannerBookAndDownload', () => {
       status: 'complete',
       export_id: 'exp-nodl',
       filename: 'nodl-banner-book.xlsx',
+      download_url: 'https://files.example/nodl-banner-book.xlsx',
     });
     const ready = await exportBannerBookAndDownload(
       'ds-1',
@@ -184,7 +212,7 @@ describe('exportBannerBookAndDownload', () => {
       { download: false }
     );
     expect(ready.exportId).toBe('exp-nodl');
-    expect(downloadExport).not.toHaveBeenCalled();
+    expect(downloadJobFile).not.toHaveBeenCalled();
   });
 
   it('throws a clear timeout when the job stays pending', async () => {
@@ -202,7 +230,7 @@ describe('exportBannerBookAndDownload', () => {
         { pollIntervalMs: 1, pollAttempts: 2 }
       )
     ).rejects.toThrow(/timed out/i);
-    expect(downloadExport).not.toHaveBeenCalled();
+    expect(downloadJobFile).not.toHaveBeenCalled();
   });
 
   it('surfaces a failed job error for three failure shapes', async () => {
@@ -213,7 +241,7 @@ describe('exportBannerBookAndDownload', () => {
     ];
     for (const failure of failures) {
       flowJson.mockReset();
-      downloadExport.mockClear();
+      downloadJobFile.mockClear();
       flowJson
         .mockResolvedValueOnce({
           status: 'pending',
@@ -231,7 +259,7 @@ describe('exportBannerBookAndDownload', () => {
           mapping: {},
         })
       ).rejects.toThrow(/failed|worker/i);
-      expect(downloadExport).not.toHaveBeenCalled();
+      expect(downloadJobFile).not.toHaveBeenCalled();
     }
   });
 });

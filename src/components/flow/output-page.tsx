@@ -26,16 +26,10 @@ import { useOutputStyle } from '@/hooks/use-output-style';
 import {
   OUTPUT_STYLES,
   OUTPUT_STYLE_ORDER,
-  parseWriteUp,
   resolveOutputStyleId,
-  restyleProseP,
   type OutputStyleId,
 } from '@/lib/output-styles';
-import {
-  dedupeLeveneTables,
-  reportedIndependentTtestLead,
-  unwrapTtestRecord,
-} from '@/lib/independent-ttest';
+import { dedupeLeveneTables } from '@/lib/independent-ttest';
 import {
   decimalPlaceOptions,
   loadResultDecimals,
@@ -171,23 +165,7 @@ export function OutputPage({
     const tables = dedupeLeveneTables(
       (base.tables.length ? base.tables : view.tables) as RunTable[]
     );
-    const raw = unwrapTtestRecord(
-      run.result && typeof run.result === 'object' ? (run.result as Record<string, unknown>) : null
-    );
-    const report =
-      run.report && typeof run.report === 'object'
-        ? (run.report as { write_up?: unknown; metrics?: Array<{ label: string; value: string }> })
-        : {};
-    const rebuilt = raw
-      ? reportedIndependentTtestLead({
-          style,
-          decimals: resultDecimals,
-          writeUp: parseWriteUp(report.write_up) || view.writeUp,
-          metrics: report.metrics || base.metrics || view.metrics,
-          record: raw,
-        })
-      : '';
-    const summary = rebuilt || base.summary || runSummaryLine(run) || view.baseDetail || '';
+    const summary = base.summary || runSummaryLine(run) || view.baseDetail || '';
     return {
       ...base,
       title: shortOutputTitle(base.title),
@@ -369,7 +347,7 @@ export function OutputPage({
         chi_square: 'Chi-square',
       } as Record<string, string>
     )[document.op] || analysisDisplayName(document.op);
-  const styledSummary = document.summary ? restyleProseP(document.summary, style) : '';
+  const styledSummary = document.summary || '';
   const [answer, ...rest] = styledSummary.split(/(?<=[.!?])\s+/);
   const when = document.createdAt
     ? new Date(document.createdAt).toLocaleString('en-GB', {

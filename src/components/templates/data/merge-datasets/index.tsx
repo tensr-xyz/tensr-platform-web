@@ -29,7 +29,7 @@ import {
   type MergePreviewResult,
   type MergeReport,
 } from '@/lib/dataset-data-ops';
-import { columnNamesFromSchemaResponse } from '@/lib/dataset-schema';
+import { columnNamesFromSchemaResponse, schemaColumnsFromResponse } from '@/lib/dataset-schema';
 import { tensrApiUrl } from '@/lib/tensr-api-url';
 import { getDatasetIdFromTab, WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { mergeUnmatchedReportLines } from '@/lib/merge-unmatched-report';
@@ -143,7 +143,9 @@ export const MergeDatasetDialog = ({ children }: MergeDatasetProps) => {
         if (!cancelled) {
           setKeyOptions(options);
           setKeyMap(aliases);
-          const obvious = pickObviousIdColumn(shared);
+          const obvious = pickObviousIdColumn(
+            schemaColumnsFromResponse(leftJson).filter(column => shared.includes(column.name))
+          );
           if (obvious) {
             setMode(prev => (prev === 'add_variables' ? 'inner' : prev));
             setKeys(prev => {

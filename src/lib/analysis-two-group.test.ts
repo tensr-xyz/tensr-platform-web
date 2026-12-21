@@ -10,9 +10,9 @@ import { SPEC_FIXTURES } from './analysis-spec-fixtures';
 import type { DatasetPreview, SchemaColumn } from './analysis-report-types';
 
 const SCHEMA: SchemaColumn[] = [
-  { name: 'id', type: 'integer', missing_count: 0 },
-  { name: 'respondent_id', type: 'categorical', missing_count: 0 },
-  { name: '_row_uid', type: 'categorical', missing_count: 0 },
+  { name: 'id', type: 'integer', missing_count: 0, column_kind: 'id' },
+  { name: 'respondent_id', type: 'categorical', missing_count: 0, column_kind: 'id' },
+  { name: '_row_uid', type: 'categorical', missing_count: 0, column_kind: 'id' },
   { name: 'region', type: 'categorical', missing_count: 0 },
   { name: 'gender', type: 'categorical', missing_count: 0 },
   { name: 'score', type: 'integer', missing_count: 0 },
@@ -31,13 +31,24 @@ const PREVIEW: DatasetPreview = {
 };
 
 describe('independent t-test defaults', () => {
-  it('treats id, respondent_id, respid and _row_uid as ids', () => {
-    for (const name of ['id', 'respondent_id', 'respid', '_row_uid', 'RespID']) {
-      expect(isIdLikeSchemaColumn({ name, type: 'categorical', missing_count: 0 })).toBe(true);
-    }
+  it('treats a column the API record marks as an id as an id', () => {
+    expect(
+      isIdLikeSchemaColumn({
+        name: 'case_key',
+        type: 'categorical',
+        missing_count: 0,
+        column_kind: 'id',
+      })
+    ).toBe(true);
+    expect(isIdLikeSchemaColumn({ name: '_row_uid', type: 'categorical', missing_count: 0 })).toBe(
+      true
+    );
     expect(isIdLikeSchemaColumn({ name: 'gender', type: 'categorical', missing_count: 0 })).toBe(
       false
     );
+    expect(
+      isIdLikeSchemaColumn({ name: 'respondent_id', type: 'categorical', missing_count: 0 })
+    ).toBe(false);
   });
 
   it('counts non-missing groups from rows, then value labels', () => {
@@ -67,7 +78,7 @@ describe('independent t-test defaults', () => {
     const schema = SCHEMA.filter(column => column.name !== 'gender');
     const form = defaultFormForAnalysis('ttest_independent', schema, PREVIEW);
     expect(form.groupCol).toBe('');
-    expect(form.valueCol).not.toMatch(/id/i);
+    expect(form.valueCol).toBe('score');
   });
 
   it('narrows the spec grouping picker for the independent t-test only', () => {

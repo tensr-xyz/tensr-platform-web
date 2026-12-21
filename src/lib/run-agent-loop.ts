@@ -5,7 +5,7 @@ import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import type { AgentMode } from '@/stores/agent-mode-store';
 import type { Tab } from '@/stores/tabs-store';
 import type { TableCheckReport } from '@/lib/dataset-data-ops';
-import { downloadsFromToolResults } from '@/lib/excel-download';
+import { downloadsFromToolResults, excelDownloadFromToolResults } from '@/lib/excel-download';
 import { getDatasetIdFromTab } from '@/lib/workspace-dataset';
 import type {
   ChatPendingAction,
@@ -117,7 +117,7 @@ export type RunAgentLoopParams = {
   /** Full Plan-mode pipeline from a single approval. */
   approvedToolCalls?: AgentLoopApprovedToolCall[] | null;
   attachments?: AgentLoopAttachment[] | null;
-  agentVersion?: 'v1' | 'v2';
+  agentVersion?: 'v2';
   /** A saved recipe picked for this turn; its instructions guide the answer. */
   recipeId?: string | null;
   /** The academic style the person asked for or chose for the project; the assistant writes results in it. */
@@ -178,24 +178,9 @@ export function downloadLoopExcelExports(
   results: Array<Record<string, unknown>> | undefined
 ): void {
   if (typeof document === 'undefined' || !results?.length) return;
-  for (const entry of results) {
-    const encoded = entry.excel_base64;
-    if (typeof encoded !== 'string' || !encoded) continue;
-    const binary = atob(encoded);
-    const bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    const blob = new Blob([bytes], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = typeof entry.excel_filename === 'string' ? entry.excel_filename : 'banner.xlsx';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
+  const file = excelDownloadFromToolResults(results);
+  if (!file) return;
+  void import('@/lib/excel-download').then(mod => mod.downloadExcelArtifact(file));
 }
 
 export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoopResponse> {
@@ -229,7 +214,7 @@ export async function runAgentLoop(params: RunAgentLoopParams): Promise<AgentLoo
           sourceScope: params.sourceScope ?? null,
           chatScope: params.chatScope ?? null,
           sessionId: liveSessionId,
-          resume: params.resume || (turnAccepted && params.agentVersion === 'v2'),
+          resume: params.resume || turnAccepted,
           approvedBatch: params.approvedBatch,
           resumeHops: params.resumeHops,
         },

@@ -152,11 +152,17 @@ describe('abbreviateHeader', () => {
 describe('slideTableHeadline', () => {
   // Failed before the fix: the frame title kept "Base: answered · …" and clipped on line 3.
   it.each([
-    ['Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)', 'Favourable'],
-    ['Frequency Table: Reach — Base: asked, n = 210', 'Reach'],
-    ['Brand pick · Base: answered, n = 40', 'Brand pick'],
+    [
+      'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+      'Favourable — Base: answered · 6,522,467 weighted (unweighted 4,875)',
+    ],
+    [
+      'Frequency Table: Reach — Base: asked, n = 210',
+      'Frequency Table: Reach — Base: asked, n = 210',
+    ],
+    ['Brand pick · Base: answered, n = 40', 'Brand pick · Base: answered, n = 40'],
     ['Share who agree · FT × markets', 'Share who agree · FT × markets'],
-  ])('strips an embedded base from %j', (raw, expected) => {
+  ])('shows the API title unchanged for %j', (raw, expected) => {
     expect(slideTableHeadline(raw)).toBe(expected);
   });
 });

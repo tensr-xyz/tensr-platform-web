@@ -2,46 +2,8 @@ import {
   dataActionFromIntent,
   isDataActionIntent,
   pendingFilterApplyFromResult,
-  shouldRouteMessageToDataIntent,
 } from '@/lib/run-agent-data-action';
 import { assistantUpdateFromParseIntent } from '@/lib/run-agent-analysis-plan';
-
-describe('shouldRouteMessageToDataIntent', () => {
-  it.each([
-    'How many members joined after 2024?',
-    'Filter rows where Region equals London',
-    'Sum of Revenue by Region',
-    'Difference between London and Wales revenue',
-    'Make a monthly line chart',
-    'Create a bar chart of sales',
-    'Show me PF for the top 10 scorers',
-    'Top 10 by PTS',
-    'Top ten by points',
-    'Who scored the most',
-    'List players with PTS > 20',
-    'PF for LeBron',
-    'Bottom five by PF',
-    'Highest PF',
-  ])('routes “%s” to data intent', message => {
-    expect(shouldRouteMessageToDataIntent(message)).toBe(true);
-  });
-
-  it('does not route pure greetings', () => {
-    expect(shouldRouteMessageToDataIntent('Hello there')).toBe(false);
-  });
-
-  it('does not treat “run one for me” as a name lookup', () => {
-    expect(shouldRouteMessageToDataIntent('run one for me')).toBe(false);
-  });
-
-  it('routes “best levels / top N%” asks via the top/best bucket', () => {
-    expect(
-      shouldRouteMessageToDataIntent(
-        'What are the best levels - top 5%, 10% (or other quartile) levels for utilisation_rate'
-      )
-    ).toBe(true);
-  });
-});
 
 describe('parse-intent → data action adapter', () => {
   it('detects action intents and maps auto-execute flags', () => {

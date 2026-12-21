@@ -1,9 +1,7 @@
 import {
   buildChartFromDataset,
-  isChartIntent,
   loadFilteredChartRows,
   PALETTE_MENU_TO_KIND,
-  shouldRouteToInlineChart,
   weightedQuantile,
 } from './agent-chart-from-dataset';
 
@@ -24,21 +22,9 @@ const rows = Array.from({ length: 20 }, (_, i) => ({
 }));
 
 describe('agent chart from dataset', () => {
-  it('detects chart intents', () => {
-    expect(isChartIntent('Plot the correlation between minutes and points')).toBe(true);
-    expect(isChartIntent('sort by age')).toBe(false);
-  });
-
-  it('routes plot prompts to inline charts, not analysis setup', () => {
-    expect(shouldRouteToInlineChart('Plot the correlation between minutes and points')).toBe(true);
-    expect(shouldRouteToInlineChart("What's the correlation between two numeric columns?")).toBe(
-      false
-    );
-  });
-
-  it('builds a boxplot instead of a scatter when asked for a boxplot', () => {
+  it('builds a boxplot from the palette selection', () => {
     const chart = buildChartFromDataset(
-      'Make a boxplot of Age by group',
+      '',
       [
         { id: 'Age', header: 'Age' },
         { id: 'group', header: 'group' },
@@ -46,18 +32,20 @@ describe('agent chart from dataset', () => {
       [
         ...Array.from({ length: 8 }, (_, i) => ({ Age: 20 + i, group: 'A' })),
         ...Array.from({ length: 8 }, (_, i) => ({ Age: 30 + i, group: 'B' })),
-      ]
+      ],
+      null,
+      { kind: 'boxplot', xId: 'group', yId: 'Age' }
     );
     expect(chart?.kind).toBe('boxplot');
     expect(chart && 'groups' in chart ? chart.groups.length : 0).toBe(2);
   });
 
-  it('builds scatter chart from minutes/points aliases', () => {
-    const chart = buildChartFromDataset(
-      'Plot the correlation between minutes and points',
-      columns,
-      rows
-    );
+  it('builds a scatter from the palette columns', () => {
+    const chart = buildChartFromDataset('', columns, rows, null, {
+      kind: 'scatter',
+      xId: 'MP',
+      yId: 'PTS',
+    });
     expect(chart?.kind).toBe('scatter');
     expect(chart?.x_label).toBe('MP');
     expect(chart?.y_label).toBe('PTS');
@@ -74,23 +62,21 @@ describe('agent chart from dataset', () => {
       { id: 'score', header: 'score' },
       { id: 'w', header: 'w' },
     ];
-    const hist = buildChartFromDataset(
-      'show the distribution',
-      [{ id: 'score', header: 'score' }],
-      weightedRows,
-      'w'
-    );
+    const hist = buildChartFromDataset('', [{ id: 'score', header: 'score' }], weightedRows, 'w', {
+      kind: 'histogram',
+      xId: 'score',
+      yId: 'score',
+    });
     expect(hist?.kind).toBe('histogram');
     expect(hist?.title).toContain('Weighted');
     const total = hist && 'bins' in hist ? hist.bins.reduce((sum, bin) => sum + bin.count, 0) : 0;
     expect(total).toBe(4);
 
-    const scatter = buildChartFromDataset(
-      'Plot the correlation between score and w',
-      cols,
-      weightedRows,
-      'w'
-    );
+    const scatter = buildChartFromDataset('', cols, weightedRows, 'w', {
+      kind: 'scatter',
+      xId: 'score',
+      yId: 'w',
+    });
     expect(scatter?.kind).toBe('scatter');
     expect(scatter?.title).toBe('Weighted w vs score');
     expect(scatter && scatter.kind === 'scatter' ? scatter.points.map(p => p.weight) : []).toEqual([
@@ -193,7 +179,11 @@ describe('agent chart from dataset', () => {
   );
 
   it('keeps a bar of two numeric columns a bar', () => {
-    const chart = buildChartFromDataset('bar chart of PTS by Age', paletteColumns, paletteRows);
+    const chart = buildChartFromDataset('', paletteColumns, paletteRows, null, {
+      kind: 'bar',
+      xId: 'Age',
+      yId: 'PTS',
+    });
     expect(chart?.kind).toBe('bar');
     expect(chart && 'categories' in chart ? chart.categories.length : 0).toBeGreaterThan(0);
   });

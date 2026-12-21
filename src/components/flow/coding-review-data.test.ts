@@ -53,7 +53,8 @@ describe('coding review data', () => {
         ],
       },
       'comments',
-      'comments_codes'
+      'comments_codes',
+      'comments_coding'
     );
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual({
@@ -108,7 +109,8 @@ describe('low confidence first (TEN-303 C11 / 4h)', () => {
         ],
       },
       'comments',
-      'comments_codes'
+      'comments_codes',
+      'comments_coding'
     );
     expect(rows.map(row => row.row)).toEqual([11, 12, 10]);
   });
@@ -127,7 +129,8 @@ describe('blank answers', () => {
         ],
       },
       'comments',
-      'comments_codes'
+      'comments_codes',
+      'comments_coding'
     );
     expect(rows.map((row: { text: string }) => row.text)).toEqual(['Too expensive']);
   });

@@ -143,7 +143,7 @@ describe('named dialogs', () => {
 });
 
 describe('long-format CBC roles', () => {
-  it('treats brand as an attribute on qa_cbc_long headers', () => {
+  it('leaves choice headers as attributes until the user marks a role', () => {
     const roles = suggestChoiceRoles([
       'respondent',
       'task',
@@ -154,7 +154,8 @@ describe('long-format CBC roles', () => {
       'brand',
     ]);
     expect(roles.brand).toBe('attribute');
-    expect(roles.price).toBe('price');
-    expect(roles.segment).toBe('segment');
+    expect(roles.price).toBe('attribute');
+    expect(roles.segment).toBe('attribute');
+    expect(roles.respondent).toBe('attribute');
   });
 });

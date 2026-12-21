@@ -3,8 +3,6 @@ import { isDialogMenuItem, getMenuItemComponent } from './menu-registry';
 import { ACCEPTED_UPLOAD_ACCEPT, isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import { DEFAULT_SUBSCRIPTION_PRICING } from '@/configs/pricing';
 import { Q_PROCEDURES, isQAgentAnalysisType } from './q-program-catalog';
-import { resolveChatAction } from '@/lib/chat-actions';
-import { resolveGateInOrder } from '@/lib/resolve-agent-gate';
 import { isAgentRunnableAnalysisType } from '@/lib/run-agent-analysis-plan';
 
 const REQUIRED_DIALOGS = [
@@ -60,29 +58,6 @@ describe('Q-page + billing scorecard (UI is wired)', () => {
   it('does not put referral copy on the pricing catalogue', () => {
     const blob = JSON.stringify(DEFAULT_SUBSCRIPTION_PRICING).toLowerCase();
     expect(blob).not.toMatch(/referral|refer a friend|TENSR-/i);
-  });
-
-  it('maps Q chat phrases to their dialog, and sends Custom Tables phrases to the agent', () => {
-    for (const proc of Q_PROCEDURES) {
-      expect(isDialogMenuItem(proc.menuLabel)).toBe(true);
-      for (const phrase of proc.chatPhrases) {
-        const message = `run ${phrase}`;
-        const action = resolveChatAction(message);
-        const gate = resolveGateInOrder(message);
-        if (proc.analysisType === 'banner_table') {
-          expect(action).toEqual({ kind: 'chat' });
-          expect(gate).not.toBe('menu-dialog');
-          continue;
-        }
-        if (phrase === 'fuse datasets') {
-          expect(action).toEqual({ kind: 'dialog', menuName: 'Fuse Datasets' });
-          expect(gate).toBe('menu-dialog');
-          continue;
-        }
-        expect(action).toEqual({ kind: 'dialog', menuName: proc.menuLabel });
-        expect(gate).toBe('menu-dialog');
-      }
-    }
   });
 
   it('lets the agent execute Q analysis types instead of dropping the plan', () => {

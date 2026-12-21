@@ -12,12 +12,12 @@ import {
 describe('ANOVA dependent columns', () => {
   it('keeps a numeric companion when the preview type is text and id is the only numeric type', () => {
     const names = dependentColumns([
-      { name: 'id', type: 'numeric' },
-      { name: 'agree_value_numeric', type: 'string', measure: 'nominal' },
+      { name: 'id', type: 'numeric', column_kind: 'id' },
+      { name: 'agree_value_numeric', type: 'numeric', measure: 'scale' },
       { name: 'comment', type: 'string' },
     ]);
     expect(names).toContain('agree_value_numeric');
-    expect(names).toContain('id');
+    expect(names).not.toContain('id');
     expect(names).not.toContain('comment');
   });
 
@@ -534,12 +534,17 @@ describe('picker columns', () => {
     ).toBe(false);
   });
 
-  it('offers coded open ends by their open-end name', () => {
+  it('offers coded open ends from stored provenance, not from the column name', () => {
     const { themeColumns } = jest.requireActual('./flow-columns');
     expect(
       themeColumns([
-        { name: 'comments_codes', label: 'Codes for comments' },
-        { name: 'Q7_codes' },
+        {
+          name: 'comments_codes',
+          label: 'Codes for comments',
+          source_text_column: 'comments',
+          producing_operation: 'open_end_coding',
+        },
+        { name: 'Q7_codes', source_text_column: 'Q7', producing_operation: 'open_end_coding' },
         { name: 'region', label: 'Region' },
       ])
     ).toEqual([
@@ -574,7 +579,7 @@ describe('picker columns', () => {
     expect(isCodedOpenEndColumn(columns[0])).toBe(true);
     expect(isCodedOpenEndColumn(columns[3])).toBe(false);
     expect(sourceTextColumnFor(columns[0], columns)).toBe('sat_reason');
-    expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end');
+    expect(sourceTextColumnFor({ name: 'open_end_codes' }, columns)).toBe('open_end_codes');
   });
 
   it('does not treat a raw open end as coded because of its label', () => {
@@ -605,24 +610,26 @@ describe('picker columns', () => {
     ).toEqual([{ value: 'notes', label: 'Notes' }]);
   });
 
-  it('recognises main-theme columns by stored name when coding flags are missing', () => {
-    const { isCodedOpenEndColumn, isMainThemeColumnName, isCodedColumnName, themeColumns } =
+  it('recognises coded columns from provenance when the name is ordinary', () => {
+    const { isCodedOpenEndColumn, isMainThemeColumn, themeColumns } =
       jest.requireActual('./flow-columns');
-    // Slim preview omits source_text_column / codeframe — the stored name still marks the themes column. Labels are not the gate.
-    expect(isMainThemeColumnName('feedback_themes_main')).toBe(true);
-    expect(isMainThemeColumnName('nps_first_theme')).toBe(true);
-    expect(isCodedColumnName('feedback_themes_main')).toBe(false);
-    expect(isCodedColumnName('feedback_themes')).toBe(true);
+    expect(isMainThemeColumn({ first_theme_of: 'feedback' })).toBe(true);
+    expect(isMainThemeColumn({ producing_operation: 'first_theme' })).toBe(true);
+    expect(isMainThemeColumn({ coded_multi: true, first_theme_of: 'feedback' })).toBe(false);
     expect(
       isCodedOpenEndColumn({
-        name: 'feedback_themes_main',
-        label: 'What stood out? themes (main theme)',
+        name: 'coded_feedback',
+        label: 'What stood out?',
+        source_text_column: 'feedback',
+        first_theme_of: 'feedback',
       })
     ).toBe(true);
     expect(
       isCodedOpenEndColumn({
-        name: 'short_oe_themes',
-        label: 'Anything else? themes (all mentioned)',
+        name: 'coded_short',
+        label: 'Anything else?',
+        source_text_column: 'short_oe',
+        coded_multi: true,
       })
     ).toBe(true);
     expect(
@@ -679,6 +686,7 @@ describe('picker columns', () => {
         name: 'sat_reason_first_theme',
         label: shared,
         source_text_column: 'sat_reason',
+        first_theme_of: 'sat_reason',
       })
     ).toBe(`${stem} themes (main theme)`);
     // Column type (kind) wins over a shared ``_themes`` name and a wrong stored label.
@@ -738,6 +746,7 @@ describe('picker columns', () => {
           name: 'sat_reason_themes_main',
           label: bothAllMentioned,
           source_text_column: 'sat_reason',
+          first_theme_of: 'sat_reason',
         },
       ],
       [],
@@ -749,11 +758,7 @@ describe('picker columns', () => {
         },
       }
     );
-    expect(outline.map((item: { label: string }) => item.label)).toEqual([
-      stem,
-      `${stem} themes (all mentioned)`,
-      `${stem} themes (main theme)`,
-    ]);
+    expect(outline.map((item: { label: string }) => item.label)).toEqual([stem]);
     const themeLabels = { Price: 'Price', Taste: 'Taste', Service: 'Service' };
     const stubs = tableStubPickerOptions(
       [
@@ -776,10 +781,7 @@ describe('picker columns', () => {
       []
     );
     // Without explicit kinds, multi flags vs labelled single still separate the titles.
-    expect(stubs.map(item => item.label)).toEqual([
-      `${stem} themes (all mentioned)`,
-      `${stem} themes (main theme)`,
-    ]);
+    expect(stubs.map(item => item.label)).toEqual([]);
   });
 });
 
@@ -908,16 +910,24 @@ describe('outline weights and multi stems', () => {
   it('sets weight columns aside and does not list them as questions', () => {
     const { questionnaireOutline: outlineFn, looksLikeWeightColumn } =
       jest.requireActual('./flow-columns');
-    expect(looksLikeWeightColumn({ name: 'wgt', label: 'Design weight' })).toBe(true);
+    expect(looksLikeWeightColumn({ name: 'wgt', label: 'Design weight', role: 'weight' })).toBe(
+      true
+    );
+    expect(looksLikeWeightColumn({ name: 'wgt', label: 'Design weight' })).toBe(false);
     const outline = outlineFn(
       [
         { name: 'region', label: 'Region' },
-        { name: 'wgt', label: 'Design weight', type: 'numeric' },
+        { name: 'wgt', label: 'Design weight', type: 'numeric', role: 'weight' },
         { name: 'score', label: 'Score', type: 'numeric' },
+        { name: 'age_split', label: 'Age split', column_kind: 'user_variable' },
       ],
       []
     );
-    expect(outline.map((item: { label: string }) => item.label)).toEqual(['Region', 'Score']);
+    expect(outline.map((item: { label: string }) => item.label)).toEqual([
+      'Region',
+      'Score',
+      'Age split',
+    ]);
   });
 
   it('shows a proper multi-set stem with brands when the stored label is a fragment', () => {
@@ -950,26 +960,12 @@ describe('outline weights and multi stems', () => {
 });
 
 describe('id columns', () => {
-  it('skips respondent ids by name or by every value being distinct', () => {
+  it('skips a column the API record marks as an id', () => {
     const { isIdColumn } = jest.requireActual('./flow-columns');
-    expect(isIdColumn('Respondent id')).toBe(true);
-    expect(isIdColumn('Respondent')).toBe(true);
-    expect(isIdColumn('resp_id')).toBe(true);
-    expect(isIdColumn('pid')).toBe(true);
-    expect(isIdColumn('psid')).toBe(true);
-    expect(isIdColumn('ID')).toBe(true);
+    expect(isIdColumn({ name: 'case_key', column_kind: 'id' })).toBe(true);
+    expect(isIdColumn({ name: 'resp_id' })).toBe(false);
+    expect(isIdColumn({ name: 'region', column_kind: 'raw_question' })).toBe(false);
     expect(isIdColumn('_row_uid')).toBe(true);
-    expect(isIdColumn('serial_no')).toBe(true);
-    expect(isIdColumn('region')).toBe(false);
-    expect(isIdColumn('paid')).toBe(false);
-    const distinct = Array.from({ length: 30 }, (_, index) => index + 1);
-    expect(isIdColumn('code', distinct)).toBe(true);
-    expect(
-      isIdColumn(
-        'likes',
-        distinct.map(value => value % 5)
-      )
-    ).toBe(false);
   });
 });
 
@@ -1007,9 +1003,9 @@ describe('outline linked other-choice and full stems', () => {
   it('hides id columns and linked Other Choice text from the outline', () => {
     const outline = questionnaireOutline(
       [
-        { name: 'Respondent', label: 'Respondent' },
-        { name: 'pid', label: 'pid' },
-        { name: 'psid', label: 'psid' },
+        { name: 'Respondent', label: 'Respondent', column_kind: 'id' },
+        { name: 'pid', label: 'pid', column_kind: 'id' },
+        { name: 'psid', label: 'psid', column_kind: 'id' },
         {
           name: 'q_5',
           label: 'Please select the profession you currently hold.',
@@ -1231,25 +1227,50 @@ describe('TEN-41 person-facing labels', () => {
     // Both roles present: the main theme wins, and the later question wins.
     expect(
       defaultThemeColumn([
-        { name: 'a_themes', label: 'A themes (all mentioned)', coded_multi: true },
-        { name: 'a_themes_main', label: 'A themes (main theme)' },
+        {
+          name: 'a_themes',
+          label: 'A themes (all mentioned)',
+          coded_multi: true,
+          source_text_column: 'a',
+        },
+        {
+          name: 'a_themes_main',
+          label: 'A themes (main theme)',
+          source_text_column: 'a',
+          first_theme_of: 'a',
+        },
         { name: 'region', label: 'Region' },
-        { name: 'b_first_theme', label: 'B first theme' },
-        { name: 'b_codes', label: 'B themes', coded_multi: true },
+        {
+          name: 'b_first_theme',
+          label: 'B first theme',
+          source_text_column: 'b',
+          first_theme_of: 'b',
+        },
+        { name: 'b_codes', label: 'B themes', coded_multi: true, source_text_column: 'b' },
       ])
     ).toBe('b_first_theme');
     // Only an all-mentioned column: open on it rather than an empty pane.
     expect(
       defaultThemeColumn([
         { name: 'region', label: 'Region' },
-        { name: 'why_themes', label: 'Why themes', coded_multi: true },
+        { name: 'why_themes', label: 'Why themes', coded_multi: true, source_text_column: 'why' },
       ])
     ).toBe('why_themes');
     // A role label alone marks the main theme.
     expect(
       defaultThemeColumn([
-        { name: 'x_codes', label: 'X themes (all mentioned)', coded_multi: true },
-        { name: 'x_main', label: 'X themes (main theme)', source_text_column: 'x' },
+        {
+          name: 'x_codes',
+          label: 'X themes (all mentioned)',
+          coded_multi: true,
+          source_text_column: 'x',
+        },
+        {
+          name: 'x_main',
+          label: 'X themes (main theme)',
+          source_text_column: 'x',
+          first_theme_of: 'x',
+        },
       ])
     ).toBe('x_main');
     // No coded open end: nothing to open.

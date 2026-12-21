@@ -7,85 +7,42 @@ describe('TEN-279 C3 Analyses → MaxDiff menu path', () => {
     expect(names).toEqual(['MaxDiff']);
   });
 
-  it.each([
-    {
-      name: 'md_tN wide grid with weight',
-      columns: [
-        'md_t1_shown1',
-        'md_t1_shown2',
-        'md_t1_best',
-        'md_t1_worst',
-        'md_t2_shown1',
-        'md_t2_shown2',
-        'md_t2_best',
-        'md_t2_worst',
-        'md_t3_best',
-        'md_t3_worst',
-        'md_t3_shown1',
-        'weight',
-        'age',
-      ],
-      bests: ['md_t1_best', 'md_t2_best', 'md_t3_best'],
-      worsts: ['md_t1_worst', 'md_t2_worst', 'md_t3_worst'],
-      shown: ['md_t1_shown1', 'md_t1_shown2', 'md_t2_shown1', 'md_t2_shown2', 'md_t3_shown1'],
-      weight: 'weight',
-    },
-    {
-      name: 'feature_tN apps grid',
-      columns: [
-        'feature_t1_best',
-        'feature_t1_worst',
-        'feature_t1_shown1',
-        'feature_t2_best',
-        'feature_t2_worst',
-        'feature_t2_shown1',
-        'wt',
-      ],
-      bests: ['feature_t1_best', 'feature_t2_best'],
-      worsts: ['feature_t1_worst', 'feature_t2_worst'],
-      shown: ['feature_t1_shown1', 'feature_t2_shown1'],
-      weight: 'wt',
-    },
-    {
-      name: 'snack_tN grid with design_weight',
-      columns: [
-        'snack_t1_best',
-        'snack_t1_worst',
-        'snack_t1_shown1',
-        'snack_t1_shown2',
-        'snack_t2_best',
-        'snack_t2_worst',
-        'snack_t2_shown1',
-        'design_weight',
-        'region',
-      ],
-      bests: ['snack_t1_best', 'snack_t2_best'],
-      worsts: ['snack_t1_worst', 'snack_t2_worst'],
-      shown: ['snack_t1_shown1', 'snack_t1_shown2', 'snack_t2_shown1'],
-      weight: 'design_weight',
-    },
-  ])(
-    'suggests every task best/worst/shown and weight on $name',
-    ({ columns, bests, worsts, shown, weight }) => {
-      const roles = suggestChoiceRoles(columns);
-      for (const column of bests) expect(roles[column]).toBe('best');
-      for (const column of worsts) expect(roles[column]).toBe('worst');
-      for (const column of shown) expect(roles[column]).toBe('shown');
-      expect(roles[weight]).toBe('weight');
-      expect(roles.age === 'attribute' || roles.region === 'attribute' || true).toBe(true);
+  it('does not map best, worst, shown, or weight from the column name', () => {
+    const columns = ['md_t1_best', 'md_t1_worst', 'md_t1_shown1', 'design_weight', 'wt'];
+    const roles = suggestChoiceRoles(columns);
+    expect(roles.md_t1_best).toBe('attribute');
+    expect(roles.md_t1_worst).toBe('attribute');
+    expect(roles.md_t1_shown1).toBe('attribute');
+    expect(roles.design_weight).toBe('attribute');
+    expect(roles.wt).toBe('attribute');
+  });
 
-      const run = maxdiffAnalyzeBody({
-        roles,
-        columns,
-        items: '',
-        individual: false,
-        // Chat preference-share MaxDiff uses counting; menu must match.
-        savedOp: 'maxdiff_count',
-      });
-      expect(run.op).toBe('maxdiff_count');
-      expect(run.body.best_column).toBe(bests[0]);
-      expect(run.body.worst_column).toBe(worsts[0]);
-      expect(run.body.weight_column).toBe(weight);
-    }
-  );
+  it('runs MaxDiff from the roles the user marked, including a stamped weight', () => {
+    const columns = [
+      { name: 'md_t1_best' },
+      { name: 'md_t1_worst' },
+      { name: 'md_t1_shown1' },
+      { name: 'mass', column_kind: 'weight' },
+    ];
+    const suggested = suggestChoiceRoles(columns);
+    expect(suggested.mass).toBe('weight');
+    const roles = {
+      ...suggested,
+      md_t1_best: 'best' as const,
+      md_t1_worst: 'worst' as const,
+      md_t1_shown1: 'shown' as const,
+    };
+    const run = maxdiffAnalyzeBody({
+      roles,
+      columns: columns.map(column => column.name),
+      items: '',
+      individual: false,
+      savedOp: 'maxdiff_count',
+    });
+    expect(run.op).toBe('maxdiff_count');
+    expect(run.body.best_column).toBe('md_t1_best');
+    expect(run.body.worst_column).toBe('md_t1_worst');
+    expect(run.body.weight_column).toBe('mass');
+    expect(run.body.set_columns).toEqual(['md_t1_shown1']);
+  });
 });

@@ -1,98 +1,14 @@
 /** "Analyse this survey": the one job behind the chat card and the Full survey analysis form. */
 
 import { flowJson } from '@/lib/flow-api';
+import { jobPollPath, pollDatasetJob } from '@/lib/dataset-job';
+import { acceptsSurveyQuestion } from '@/lib/column-kind';
 import {
   isInternalColumn,
   questionnaireOutline,
   type FlowColumn,
   type OutlineSetWithStructure,
 } from '@/lib/flow-columns';
-
-/**
- * Chat asks for an overall read / story / summary of the whole survey.
- * Those open the survey-pass setup card (Paper 11b), not headline_findings.
- * Not tied to the exact words "analyse this survey".
- *
- * General rule: an overall-read cue (story / big picture / summarise / overview /
- * high-level take / themes walkthrough) plus a whole-file scope cue (survey /
- * study / "here" / "everything we asked"). Gap lists and column/file summaries stay out.
- */
-export function asksOverallSurveyRead(message: string): boolean {
-  const folded = String(message || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-  if (!folded) return false;
-
-  // Gap-list and audience-scan asks keep their own procedures.
-  if (
-    /\bheadline findings?\b/.test(folded) ||
-    /\bkey findings?\b/.test(folded) ||
-    /\btake to (?:a |the )?client\b/.test(folded) ||
-    /\bstandout\b/.test(folded) ||
-    /\bkiller stats?\b/.test(folded) ||
-    /\bwhat stands out about\b/.test(folded)
-  ) {
-    return false;
-  }
-
-  // A named column / file summary is not a whole-survey read.
-  if (
-    /\bsummar(?:y|ise|ize)\b.{0,48}\b(?:column|variable|field|numeric)\b/.test(folded) ||
-    /\bsummar(?:y|ise|ize)\b.{0,48}\b\S+\.(?:csv|sav|xlsx?|tsv)\b/.test(folded) ||
-    /\bsummar(?:y|ise|ize)\b.{0,48}\b(?:this |the )?(?:dataset|data file|file)\b/.test(folded)
-  ) {
-    return false;
-  }
-
-  // Counts and single-metric asks about the file are not a survey pass.
-  if (
-    /\bhow many\b/.test(folded) ||
-    /\bcompleted the survey\b/.test(folded) ||
-    /\bresponse rate\b/.test(folded)
-  ) {
-    return false;
-  }
-
-  if (
-    /\banaly[sz]e this survey\b/.test(folded) ||
-    /\bfull survey analysis\b/.test(folded) ||
-    /\banaly[sz]e (?:the |this )?(?:whole |entire )?survey\b/.test(folded)
-  ) {
-    return true;
-  }
-
-  // "What's the story here?" — no need to name the survey.
-  if (/\bwhat(?:'s| is) the story here\b/.test(folded)) return true;
-
-  const wholeScope =
-    /\b(?:this |the |our |whole |entire |full )?(?:survey|study)\b/.test(folded) ||
-    /\beverything we asked\b/.test(folded) ||
-    /\ball (?:of )?(?:the )?questions\b/.test(folded);
-
-  const overallRead =
-    /\b(?:overall|main|big) story\b/.test(folded) ||
-    /\bthe story (?:here|of|in|from|for)\b/.test(folded) ||
-    /\bwhat(?:'s| is) the story\b/.test(folded) ||
-    /\bbig picture\b/.test(folded) ||
-    /\b(?:full|overall|complete|high[- ]level) read\b/.test(folded) ||
-    /\boverview\b/.test(folded) ||
-    /\bsummar(?:y|ise|ize)\b/.test(folded) ||
-    /\bhigh[- ]level take\b/.test(folded) ||
-    /\bbig themes\b/.test(folded) ||
-    /\bwhat does (?:this |the |our )?(?:survey|study) say\b/.test(folded) ||
-    /\bwalk me through\b/.test(folded);
-
-  return Boolean(overallRead && wholeScope);
-}
-
-/** When chat should open Paper 11b instead of sending to the agent. */
-export function surveyPassAskFromChat(message: string, datasetId?: string | null): string | null {
-  const trimmed = String(message || '').trim();
-  if (!datasetId || !trimmed || !asksOverallSurveyRead(trimmed)) return null;
-  return trimmed;
-}
-
 export type SurveyPassOption = { column: string; label: string };
 
 export type SurveyPassInclude = {
@@ -447,22 +363,6 @@ export function liveStepRows(
   });
 }
 
-async function readJob(
-  datasetId: string,
-  jobId: string,
-  withResult = false
-): Promise<SurveyPassJob | null> {
-  try {
-    return await flowJson<SurveyPassJob>(
-      `/datasets/${encodeURIComponent(datasetId)}/survey-pass/jobs/${encodeURIComponent(jobId)}${
-        withResult ? '?include=result' : ''
-      }`
-    );
-  } catch {
-    return null;
-  }
-}
-
 /**
  * POST the run. The gateway answers at once with a job id because the pass outlasts its 29
  * second limit; poll that job until it is complete. An inline answer (local builds) is
@@ -481,34 +381,20 @@ export async function runSurveyPass(
     `/datasets/${encodeURIComponent(datasetId)}/survey-pass/run`,
     { method: 'POST', body: JSON.stringify(body) }
   );
-  if (created.results) return created;
   if (!created.job_id) throw new Error(created.message || 'The analysis did not start. Try again.');
   const intervalMs = opts?.intervalMs ?? POLL_MS;
   const attempts = opts?.attempts ?? Math.max(1, Math.ceil(POLL_MAX_MS / Math.max(1, intervalMs)));
-  let failures = 0;
-  for (let i = 0; i < attempts; i += 1) {
-    const job = await readJob(datasetId, created.job_id);
-    if (!job) {
-      failures += 1;
-      if (failures >= POLL_ERRORS) throw new Error('Lost touch with the analysis. Try again.');
-    } else {
-      failures = 0;
-      opts?.onProgress?.(job);
-      if (job.status === 'failed') {
-        throw new Error(job.error || job.message || 'The analysis did not finish. Try again.');
-      }
-      if (job.status === 'complete') {
-        // A poll carries progress only. The finished result is read once, here.
-        const finished = job.result ? job : await readJob(datasetId, created.job_id, true);
-        if (finished?.result) return finished.result;
-        throw new Error('The analysis finished without a result. Try again.');
-      }
-    }
-    if (i + 1 < attempts) await new Promise(resolve => setTimeout(resolve, intervalMs));
-  }
-  throw new Error(
-    'The analysis is still running after a long wait. Tables it has built are saved on Report. Run it again to finish the rest.'
+  const finished = await pollDatasetJob(datasetId, created, {
+    intervalMs,
+    attempts,
+    onProgress: job => opts?.onProgress?.(job as SurveyPassJob),
+  });
+  if (finished.result) return finished.result as SurveyPassRun;
+  const withResult = await flowJson<SurveyPassJob>(
+    `${jobPollPath(datasetId, created)}${jobPollPath(datasetId, created).includes('?') ? '&' : '?'}include=result`
   );
+  if (withResult.result) return withResult.result as SurveyPassRun;
+  throw new Error('The analysis finished without a result. Try again.');
 }
 
 type MetadataForCounts = {
@@ -517,8 +403,10 @@ type MetadataForCounts = {
     label?: string;
     measure?: string;
     role?: string;
+    column_kind?: string;
     linked_set?: string;
     producing_operation?: string;
+    source_text_column?: string;
   }[];
   variable_sets?: unknown[];
   multiple_response_sets?: unknown[];
@@ -536,13 +424,18 @@ export function surveyQuestionCount(meta: MetadataForCounts | null | undefined):
   for (const column of meta.columns) {
     const name = String(column.name || '').trim();
     if (!name || isInternalColumn(name, column)) continue;
-    columns.push({
+    const record = {
       name,
       label: String(column.label || name),
       measure: String(column.measure || ''),
       role: String(column.role || ''),
+      column_kind: String(column.column_kind || ''),
       linked_set: String(column.linked_set || ''),
-    });
+      producing_operation: String(column.producing_operation || ''),
+      source_text_column: String(column.source_text_column || ''),
+    };
+    if (!acceptsSurveyQuestion(record)) continue;
+    columns.push(record);
   }
   const sets = (
     Array.isArray(meta.variable_sets)

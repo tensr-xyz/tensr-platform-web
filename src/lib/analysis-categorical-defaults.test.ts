@@ -2,13 +2,13 @@ import { buttonVariants } from '@/components/atoms/button';
 import { defaultFormFieldsFromSchema, defaultFormForAnalysis } from './analysis-definitions';
 import type { DatasetPreview, SchemaColumn } from './analysis-report-types';
 
-function col(name: string, type: string, uniqueCount?: number): SchemaColumn {
-  return { name, type, missing_count: 0, uniqueCount };
+function col(name: string, type: string, uniqueCount?: number, column_kind?: string): SchemaColumn {
+  return { name, type, missing_count: 0, uniqueCount, column_kind };
 }
 
 const SURVEY: SchemaColumn[] = [
-  col('RespID', 'numeric', 300),
-  col('case_no', 'integer', 300),
+  col('RespID', 'numeric', 300, 'id'),
+  col('case_no', 'integer', 300, 'id'),
   col('Gender', 'categorical', 2),
   col('Region', 'categorical', 4),
   col('Age', 'numeric', 20),
@@ -34,9 +34,9 @@ describe('categorical setup defaults', () => {
     expect(fields.depCol).toBe('Age');
   });
 
-  it('treats a high-cardinality integer in the preview as an id', () => {
+  it('skips a column the API record marks as an id', () => {
     const schema: SchemaColumn[] = [
-      { name: 'rownum', type: 'numeric', missing_count: 0 },
+      { name: 'rownum', type: 'numeric', missing_count: 0, column_kind: 'id' },
       { name: 'Gender', type: 'categorical', missing_count: 0 },
       { name: 'Region', type: 'categorical', missing_count: 0 },
       { name: 'Age', type: 'numeric', missing_count: 0 },
@@ -52,7 +52,7 @@ describe('categorical setup defaults', () => {
 
   it('fills every categorical slot with a distinct category, skipping a high-cardinality Age', () => {
     const schema: SchemaColumn[] = [
-      { name: 'RespID', type: 'categorical', missing_count: 0 },
+      { name: 'RespID', type: 'categorical', missing_count: 0, column_kind: 'id' },
       { name: 'Gender', type: 'categorical', missing_count: 0 },
       { name: 'Age', type: 'categorical', missing_count: 0 },
       { name: 'Group', type: 'categorical', missing_count: 0 },
@@ -85,9 +85,9 @@ describe('categorical setup defaults', () => {
     expect(fields.chiB).toBe('Group');
   });
 
-  it('uses the preview name check when RespID is stored as a category', () => {
+  it('skips an id stamp when the stored type is a category', () => {
     const schema: SchemaColumn[] = [
-      { name: 'RespID', type: 'categorical', missing_count: 0 },
+      { name: 'RespID', type: 'categorical', missing_count: 0, column_kind: 'id' },
       { name: 'Gender', type: 'categorical', missing_count: 0 },
     ];
     expect(defaultFormFieldsFromSchema(schema, PREVIEW).chiA).toBe('Gender');

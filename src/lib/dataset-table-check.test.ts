@@ -1,13 +1,15 @@
 import { checkDatasetTables } from './dataset-data-ops';
 
+jest.mock('@/lib/flow-api', () => ({ flowJson: jest.fn() }));
+
+import { flowJson } from '@/lib/flow-api';
+
+const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
+
 describe('checkDatasetTables', () => {
-  const originalFetch = global.fetch;
+  beforeEach(() => mockedFlowJson.mockReset());
 
-  afterEach(() => {
-    global.fetch = originalFetch;
-  });
-
-  it('posts the tables payload to /table-check and returns the report', async () => {
+  it('starts a table-check job and returns the finished report', async () => {
     const report = {
       n_tables: 1,
       ok: true,
@@ -32,10 +34,9 @@ describe('checkDatasetTables', () => {
         },
       ],
     };
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => report,
-    }) as unknown as typeof fetch;
+    mockedFlowJson
+      .mockResolvedValueOnce({ job_id: 'job-1', status: 'pending' })
+      .mockResolvedValueOnce({ job_id: 'job-1', status: 'done', result: report });
 
     const result = await checkDatasetTables('ds-1', {
       tables: [
@@ -50,12 +51,7 @@ describe('checkDatasetTables', () => {
 
     expect(result.ok).toBe(true);
     expect(result.tables[0]?.cells[0]?.cause_label).toBe('Matched');
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/datasets/ds-1/table-check'),
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining('"stub_column":"region"'),
-      })
-    );
+    expect(mockedFlowJson.mock.calls[0][0]).toBe('/datasets/ds-1/table-check');
+    expect(mockedFlowJson.mock.calls[1][0]).toBe('/datasets/ds-1/jobs/job-1');
   });
 });

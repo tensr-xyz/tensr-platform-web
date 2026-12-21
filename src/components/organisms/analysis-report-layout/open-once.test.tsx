@@ -46,7 +46,7 @@ const fullRun = {
       download: {
         filename: 'banner.xlsx',
         media_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        excel_base64: 'QQ==',
+        download_url: 'https://files.example/banner.xlsx',
       },
     },
   },

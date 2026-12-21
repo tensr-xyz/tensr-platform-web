@@ -575,41 +575,6 @@ const SWITCH_FILLER = new Set(
     .split(/\s+/)
     .filter(Boolean)
 );
-
-/**
- * The academic style a message asks to switch to ("put that in APA 7", "Harvard style"), or
- * null. A question about a style ("what is MLA?") is not a switch.
- */
-export function parseOutputStyleRequest(message: string): OutputStyleId | null {
-  const textValue = String(message || '').trim();
-  if (!textValue || STYLE_QUESTION.test(textValue)) return null;
-  const bare = new RegExp(
-    String.raw`^\s*(?:in\s+)?${STYLE_NAME}(?:\s+(?:style|format|formatting))?\s*[.!]?\s*$`,
-    'i'
-  );
-  const trailing = new RegExp(
-    String.raw`\b${STYLE_NAME}\s+(?:style|format|formatting|tables?)\b`,
-    'i'
-  );
-  const phrased = new RegExp(
-    String.raw`\b(?:in|to|as|into|using|with)\s+(?:the\s+)?${STYLE_NAME}\b`,
-    'i'
-  );
-  const bareMatch = bare.exec(textValue);
-  if (bareMatch) return resolveOutputStyleId(bareMatch[1]);
-  if (!STYLE_VERB.test(textValue)) return null;
-  const match = trailing.exec(textValue) || phrased.exec(textValue);
-  if (!match) return null;
-  // "show satisfaction by region in APA 7 style" is an analysis ask with a style, not a switch.
-  const remainder = `${textValue.slice(0, match.index)} ${textValue.slice(match.index + match[0].length)}`;
-  const content = remainder
-    .toLowerCase()
-    .replace(/[^a-z0-9'\s-]/g, ' ')
-    .split(/\s+/)
-    .filter(word => word && !SWITCH_FILLER.has(word) && !STYLE_VERB.test(word));
-  return content.length ? null : resolveOutputStyleId(match[1]);
-}
-
 const QUALIFIER_SUFFIX = String.raw`(?:\s+(?:style|format|formatting|tables?|referencing))`;
 // "in APA 7 style", "using Harvard", "with an SPSS-style table", ", MLA format".
 const QUALIFIER_PREPOSITION = String.raw`(?:in|using|with|as|into|formatted\s+(?:in|as)|(?:write|written|writing)(?:\s+(?:it|this|that|them|these|those))?\s+up(?:\s+(?:in|as|using))?)`;
@@ -623,34 +588,6 @@ const QUALIFIER_BARE = new RegExp(
   String.raw`[\s,;]*\b${QUALIFIER_PREPOSITION}\s+(?:the\s+)?(apa(?:\s*7(?:th)?)?|harvard|mla(?:\s*9)?)\b[\s,.;!?]*`,
   'i'
 );
-
-/**
- * An analysis ask that carries a style ("satisfaction by region in APA 7 style"): the style it
- * names and the ask without it. Null when the message names no style, is a question about one,
- * or is nothing but a style (that is a switch, see parseOutputStyleRequest).
- */
-export function parseOutputStyleQualifier(
-  message: string
-): { style: OutputStyleId; rest: string } | null {
-  const textValue = String(message || '').trim();
-  if (!textValue || STYLE_QUESTION.test(textValue) || parseOutputStyleRequest(textValue)) {
-    return null;
-  }
-  const match = QUALIFIER_PREPOSED.exec(textValue) || QUALIFIER_BARE.exec(textValue);
-  if (!match) return null;
-  const style = resolveOutputStyleId(match[1]);
-  if (!style) return null;
-  const rest =
-    `${textValue.slice(0, match.index)} ${textValue.slice(match.index + match[0].length)}`
-      .replace(/\s+/g, ' ')
-      .replace(/\s+([,.;!?])/g, '$1')
-      .replace(/\b(?:and|but|then|also|please|plus|,)\s*$/i, '')
-      .trim();
-  if (rest.split(/\s+/).filter(Boolean).length < 2) return null;
-  return { style, rest };
-}
-
-/** What the agent says after a style switch. Nothing was run again. */
 export function outputStyleSwitchedNote(id: OutputStyleId): string {
   const st = OUTPUT_STYLES[id];
   const pLook = st.sigLabel ? 'Sig. (2-tailed)' : st.leadingZero ? 'p = 0.023' : 'p = .023';
@@ -1054,62 +991,4 @@ export function reportedWriteUp(
 ): string {
   if (source.writeUp) return writeUpSentence(style, source.writeUp, options);
   return reportedResultFromMetrics(source.metrics, style, options);
-}
-
-/**
- * The lead without the sentences a write-up restates: the statistic string and the plain list
- * of means. What the lead says in words (the finding, n, the weight) stays.
- */
-export function leadWithoutRestatedFigures(lead: string): string {
-  return lead
-    .split('\n')
-    .map(line =>
-      line
-        .split(/(?<=[.!?])\s+(?=[A-Za-z])/)
-        .filter(sentence => {
-          const body = sentence.trim();
-          if (/^(?:Means|Medians):/.test(body)) return false;
-          const hasStatistic =
-            /\b(?:F|t|χ²|U|H|z|W|Weighted F|Welch's F)\s*(?:\([^)]*\))?\s*=\s*-?\d/.test(body);
-          return !(hasStatistic && /\bp\s*[=<>]/.test(body));
-        })
-        .join(' ')
-    )
-    .filter(line => line.trim())
-    .join('\n');
-}
-
-const OPEN_ENDINGS = new Set(
-  (
-    'is are was were be been of the a an and or but to by in for with that than as at on from ' +
-    'between among shows showed gives gave means suggests includes reads has have had which ' +
-    'where so because while if when about across per'
-  ).split(' ')
-);
-
-/**
- * The lead without a last sentence that stops half way ("… is appropriate. The result is").
- * Only the final prose line is judged: no closing punctuation and a closing word a sentence
- * cannot end on, or a colon with nothing after it. Tables, lists and headings are untouched.
- */
-export function withoutDanglingTail(lead: string): string {
-  const lines = (lead || '').replace(/\s+$/, '').split('\n');
-  const last = lines.length - 1;
-  const line = lines[last] ?? '';
-  const body = line.trim();
-  if (!body || /^(?:[|#>*-]|\d+[.)]\s)/.test(body)) return lead;
-  const sentences = body.split(/(?<=[.!?])\s+/).filter(part => part.trim());
-  const tail = (sentences[sentences.length - 1] ?? '').trim();
-  if (!tail) return lead;
-  const words = tail.match(/[A-Za-z']+/g) ?? [];
-  const cut = tail.endsWith(':')
-    ? true
-    : /[.!?)"'%\d]$/.test(tail) || !words.length
-      ? false
-      : OPEN_ENDINGS.has(words[words.length - 1].toLowerCase());
-  if (!cut) return lead;
-  const kept = sentences.slice(0, -1).join(' ').trim();
-  const head = lines.slice(0, last);
-  if (kept) head.push(kept);
-  return head.join('\n').replace(/\s+$/, '');
 }

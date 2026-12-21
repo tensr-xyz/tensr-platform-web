@@ -9,10 +9,9 @@ import {
   dedupeLeveneTables,
   isIndependentTtestRecord,
   metricsWithChosenTtest,
-  reportedIndependentTtestLead,
   unwrapTtestRecord,
 } from '@/lib/independent-ttest';
-import { parseWriteUp, type OutputStyleId } from '@/lib/output-styles';
+import { type OutputStyleId } from '@/lib/output-styles';
 
 const GENERIC_TITLE = /^(frequency tables?|frequencies)$/i;
 
@@ -146,12 +145,9 @@ export function presentStoredReport(report: AnalysisReport, decimalPlaces: numbe
   };
 }
 
-type ReportWithWriteUp = AnalysisReport & { write_up?: unknown };
-
 /**
- * Open-page presentation: decimals, Levene-chosen t/df/p on the lead and metrics,
- * and a single Levene table (TEN-251 C3 / L5). Lead is rebuilt from write_up figures
- * in the project style — never the stale Welch sentence stored on old runs (L27).
+ * Open-page presentation: decimals and a single Levene table.
+ * The lead, title, and footer stay the ones the API stamped.
  */
 export function presentOpenReport(
   report: AnalysisReport,
@@ -182,33 +178,10 @@ export function presentOpenReport(
       label: metric.label,
       value: metric.value,
     })) || base.metrics;
-  const writeUp =
-    parseWriteUp((report as ReportWithWriteUp).write_up) || parseWriteUp(raw.write_up) || null;
-  const lead = reportedIndependentTtestLead({
-    style: options.outputStyle,
-    decimals: options.decimalPlaces,
-    writeUp,
-    metrics,
-    record: raw,
-  });
-  const summary = lead || base.summary;
-  const answer = lead || base.answer;
-  const nextBlocks = blocks?.map(block => {
-    if (block.type !== 'interpretation') return block;
-    if (!lead) return block;
-    // Replace the stored Welch / unstyled interpretation with the styled lead.
-    if (/welch|\bt\s*\(/i.test(block.content) || block.content === base.summary) {
-      return { ...block, content: lead };
-    }
-    return block;
-  });
   return {
     ...base,
-    summary,
-    answer,
-    interpretation: lead || base.interpretation,
     metrics,
     tables,
-    blocks: nextBlocks,
+    blocks,
   };
 }

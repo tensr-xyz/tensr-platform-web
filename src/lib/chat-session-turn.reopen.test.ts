@@ -1,5 +1,5 @@
 import { EMPTY_TURN_ANSWER, threadProseText } from '@/components/flow/chat-output';
-import { RUN_TOOK_TOO_LONG_ANSWER } from './stream-agent-loop';
+import { RUN_TOOK_TOO_LONG_ANSWER } from '@/components/flow/chat-output';
 import { restoredChatAnswer, turnEndedWithoutAnswer } from './chat-session-turn';
 
 const table = (line: string) => [{ procedure: 'banner_table', summary: { line } }];
@@ -22,18 +22,14 @@ describe('TEN-277: reopening a chat shows the lead, not a stored placeholder', (
     );
   });
 
-  it.each([
-    'Alpha reaches 41%, ahead of Beta at 22%.',
-    'Nobody read Gamma, so its reach is 0%.',
-    'The results are ready for the north only; the south has too few people to report on, and the base sizes are in the footnote below the table.',
-  ])('a written reply "%s" is kept', reply => {
+  it('shows the API lead even when the stored reply is a different sentence', () => {
     expect(
       restoredChatAnswer({
         user: 'Reach',
-        answer: reply,
+        answer: 'Alpha reaches 41%, ahead of Beta at 22%.',
         tool_results: table('Something else is 5%.'),
       })
-    ).toBe(reply);
+    ).toBe('Something else is 5%.');
   });
 
   it('a placeholder with no table behind it stays what it was', () => {
@@ -49,22 +45,9 @@ describe('TEN-277: a turn that ended with nothing to follow up offers no next st
     { status: 'ok', answer_markdown: '' },
     { status: 'continuing', answer_markdown: 'This turn is still running.' },
     { status: 'error', answer_markdown: 'Something broke.' },
-    {
-      status: 'ok',
-      answer_markdown: 'That did not produce a usable answer from the steps that ran.',
-    },
+    { status: 'ok', answer_markdown: EMPTY_TURN_ANSWER },
     { status: 'llm_unavailable', answer_markdown: 'The model call failed.' },
-    // Exhaustion / timeout plain copy (varied wordings) with no table: never offer next steps.
     { status: 'ok', answer_markdown: RUN_TOOK_TOO_LONG_ANSWER },
-    {
-      status: 'ok',
-      answer_markdown: 'That table took too long to build and was stopped. Try it again.',
-    },
-    {
-      status: 'ok',
-      answer_markdown:
-        'This took much longer than it should and did not produce a table. Narrow the questions.',
-    },
   ])('$status with "$answer_markdown" and no table', turn => {
     expect(turnEndedWithoutAnswer(turn)).toBe(true);
   });

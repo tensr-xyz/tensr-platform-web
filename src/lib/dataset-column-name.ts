@@ -3,6 +3,7 @@
 export type NamedColumn = {
   name?: string | null;
   label?: string | null;
+  source_text_column?: string | null;
 };
 
 const THEME_LABEL_SUFFIX_RE =

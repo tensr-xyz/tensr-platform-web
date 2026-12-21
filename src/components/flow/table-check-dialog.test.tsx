@@ -178,7 +178,12 @@ describe('TableCheckDialog', () => {
   });
 
   it('checks a chosen file against the open data', async () => {
-    mockedFlowJson.mockResolvedValue({ ...report, filename: undefined });
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/jobs/')) {
+        return { job_id: 'job-7', status: 'done', result: { ...report, filename: undefined } };
+      }
+      return { job_id: 'job-7', status: 'pending' };
+    });
     const { container } = render(
       <TableCheckDialog
         open
@@ -218,7 +223,16 @@ describe('TableCheckDialog', () => {
   });
 
   it('posts to the new in-use dataset after switching projects without a reload (TEN-155 C1)', async () => {
-    mockedFlowJson.mockResolvedValue({ ...report, filename: 'ft_tables_check_qa.xlsx' });
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/jobs/')) {
+        return {
+          job_id: 'job-ft',
+          status: 'done',
+          result: { ...report, filename: 'ft_tables_check_qa.xlsx' },
+        };
+      }
+      return { job_id: 'job-ft', status: 'pending' };
+    });
     const { container, rerender } = render(
       <TableCheckDialog
         open

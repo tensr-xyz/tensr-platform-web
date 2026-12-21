@@ -70,11 +70,11 @@ jest.mock('@/lib/flow-api', () => ({
   }),
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: jest.fn(async () => undefined),
+jest.mock('@/lib/dataset-job', () => ({
+  downloadJobFile: jest.fn(async () => undefined),
 }));
 
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile } from '@/lib/dataset-job';
 import { appendResultToDeck, exportResultAsPptx } from '@/lib/output-pptx';
 import { workbookFromRunDocument } from '@/components/flow/export-dialog';
 
@@ -509,11 +509,13 @@ describe('the deck and refresh screens', () => {
       partial: true,
       exportId: 'exp-zip',
       filename: 'decks.zip',
+      downloadUrl: 'https://files.example/decks.zip',
       built: built.map(value => ({
         value,
         label: value,
         filename: `deck-${value}.pptx`,
         export_id: `exp-${value}`,
+        download_url: `https://files.example/deck-${value}.pptx`,
       })),
       failed: failed.map(value => ({
         value,
@@ -532,7 +534,7 @@ describe('the deck and refresh screens', () => {
           .fn()
           .mockResolvedValueOnce(outcomeFor(built, failed))
           .mockResolvedValueOnce(undefined);
-        (downloadExport as jest.Mock).mockClear();
+        (downloadJobFile as jest.Mock).mockClear();
         render(
           <OverviewDeck
             audience="Total sample"
@@ -551,14 +553,20 @@ describe('the deck and refresh screens', () => {
         // Built market: its own download. The whole set: one download.
         fireEvent.click(screen.getByTestId(`overview-deck-download-${built[0]}`));
         await waitFor(() =>
-          expect(downloadExport).toHaveBeenCalledWith(
-            `/exports/exp-${built[0]}`,
+          expect(downloadJobFile).toHaveBeenCalledWith(
+            {
+              download_url: `https://files.example/deck-${built[0]}.pptx`,
+              filename: `deck-${built[0]}.pptx`,
+            },
             `deck-${built[0]}.pptx`
           )
         );
         fireEvent.click(screen.getByTestId('overview-deck-download-built'));
         await waitFor(() =>
-          expect(downloadExport).toHaveBeenCalledWith('/exports/exp-zip', 'decks.zip')
+          expect(downloadJobFile).toHaveBeenCalledWith(
+            { download_url: 'https://files.example/decks.zip', filename: 'decks.zip' },
+            'decks.zip'
+          )
         );
 
         // The dialog is not told the whole build succeeded while markets are missing.
@@ -1093,7 +1101,15 @@ describe('the Index against picker and the single-deck card', () => {
       const onDownload = jest.fn(async () => undefined);
       const { unmount } = render(
         <MarketDecksPanel
-          decks={[{ id: 'd1', name, export_id: 'e1', overview: true }]}
+          decks={[
+            {
+              id: 'd1',
+              name,
+              export_id: 'e1',
+              download_url: 'https://files.example/overview.pptx',
+              overview: true,
+            },
+          ]}
           onRefresh={async () => undefined}
           onDownload={onDownload}
         />

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowJson } from '@/lib/flow-api';
+import { downloadStartedJob } from '@/lib/dataset-job';
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
 import './interview-content-report-screen.css';
 import { Loader } from '@/components/molecules/loading';
@@ -290,16 +291,11 @@ export function InterviewContentReportScreen({
 
   const exportExcel = async () => {
     if (!reportId) return;
-    const res = await flowFetch(
-      `/api/projects/${projectId}/interview-content-report/${reportId}/export.xlsx`
+    await downloadStartedJob(
+      `/api/projects/${projectId}/interview-content-report/${reportId}/export.xlsx`,
+      'content-analysis.xlsx',
+      { method: 'POST', body: JSON.stringify({}) }
     );
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'content-analysis.xlsx';
-    anchor.click();
-    URL.revokeObjectURL(url);
   };
 
   if (list === null) {

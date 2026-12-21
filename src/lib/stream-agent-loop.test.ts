@@ -618,7 +618,7 @@ describe('streamAgentLoop', () => {
     {
       name: 'tools-ran denial without a table',
       first:
-        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-denial","answer_markdown":"That did not produce a usable answer from the steps that ran. Ask again, or name the columns to use."}}\n\n',
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-denial","answer_markdown":"The reply did not finish. Ask again."}}\n\n',
       second:
         'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-denial","answer_markdown":"Beta reaches 31% (index 160)."}}\n\n',
       sessionId: 'sess-denial' as string | null,

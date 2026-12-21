@@ -12,105 +12,64 @@ import {
 } from './choice-roles';
 
 describe('choice column roles', () => {
-  it('maps qa_cbc_long.csv and treats other long-format columns as attributes', () => {
+  it('does not map choice roles from the column name', () => {
     const header = readFileSync(path.join(__dirname, 'fixtures', 'qa_cbc_long.csv'), 'utf8')
       .split(/\r?\n/, 1)[0]
       .split(',');
     const roles = suggestChoiceRoles(header);
-    expect(roles).toEqual({
-      respondent: 'respondent',
-      task: 'task',
-      alternative: 'alternative',
-      chosen: 'chosen',
-      brand: 'attribute',
-    });
-    expect(suggestChoiceRoles(['best', 'worst', 'set_1', 'set_2', 'notes'])).toMatchObject({
+    expect(Object.values(roles).every(role => role === 'attribute')).toBe(true);
+    expect(suggestChoiceRoles(['best', 'worst', 'set_1', 'set_2', 'notes'])).toEqual({
+      best: 'attribute',
+      worst: 'attribute',
       set_1: 'attribute',
       set_2: 'attribute',
       notes: 'attribute',
     });
   });
 
-  it.each([
-    {
-      name: 'md_tN_best wide grid',
-      columns: [
-        'md_t1_shown1',
-        'md_t1_shown2',
-        'md_t1_best',
-        'md_t1_worst',
-        'md_t2_shown1',
-        'md_t2_best',
-        'md_t2_worst',
-      ],
-      best: 'md_t1_best',
-      worst: 'md_t1_worst',
-      allBest: ['md_t1_best', 'md_t2_best'],
-      allWorst: ['md_t1_worst', 'md_t2_worst'],
-      shown: ['md_t1_shown1', 'md_t1_shown2', 'md_t2_shown1'],
-    },
-    {
-      name: 'feature_tN_best apps grid',
-      columns: [
-        'feature_t1_best',
-        'feature_t1_worst',
-        'feature_t2_best',
-        'feature_t2_worst',
-        'age',
-      ],
-      best: 'feature_t1_best',
-      worst: 'feature_t1_worst',
-      allBest: ['feature_t1_best', 'feature_t2_best'],
-      allWorst: ['feature_t1_worst', 'feature_t2_worst'],
-      shown: [] as string[],
-    },
-    {
-      name: 'plain best_item / worst_item',
-      columns: ['respondent', 'best_item', 'worst_item', 'set_1', 'set_2'],
-      best: 'best_item',
-      worst: 'worst_item',
-      allBest: ['best_item'],
-      allWorst: ['worst_item'],
-      shown: [] as string[],
-    },
-  ])(
-    'Analyses MaxDiff suggests best/worst on $name',
-    ({ columns, best, worst, allBest, allWorst, shown }) => {
-      const roles = suggestChoiceRoles(columns);
-      for (const column of allBest) expect(roles[column]).toBe('best');
-      for (const column of allWorst) expect(roles[column]).toBe('worst');
-      for (const column of shown) expect(roles[column]).toBe('shown');
-      const run = maxdiffAnalyzeBody({
-        roles,
-        columns,
-        items: '',
-        individual: false,
-        savedOp: 'maxdiff_count',
-      });
-      expect(run.op).toBe('maxdiff_count');
-      expect(run.body.best_column).toBe(best);
-      expect(run.body.worst_column).toBe(worst);
-    }
-  );
+  it('marks a weight from the API record, not from the name', () => {
+    expect(
+      suggestChoiceRoles([
+        { name: 'mass', column_kind: 'weight' },
+        { name: 'design_weight' },
+        { name: 'md_t1_best' },
+      ])
+    ).toEqual({
+      mass: 'weight',
+      design_weight: 'attribute',
+      md_t1_best: 'attribute',
+    });
+  });
 
-  it('maps a long CBC file and leaves set columns as attributes for MaxDiff', () => {
-    const roles = suggestChoiceRoles([
-      'respondent',
-      'task',
-      'alternative',
-      'chosen',
-      'brand',
-      'price',
-    ]);
-    expect(roles.respondent).toBe('respondent');
-    expect(roles.task).toBe('task');
-    expect(roles.chosen).toBe('chosen');
-    expect(roles.brand).toBe('attribute');
-    expect(roles.price).toBe('price');
-    const body = conjointBodyFromRoles(
-      { ...roles, brand: 'attribute', price: 'attribute' },
-      { layout: 'long', priceAttribute: 'price' }
-    );
+  it('runs MaxDiff from the roles the user marked', () => {
+    const columns = ['md_t1_best', 'md_t1_worst', 'md_t1_shown1'];
+    const roles = {
+      md_t1_best: 'best',
+      md_t1_worst: 'worst',
+      md_t1_shown1: 'shown',
+    } as const;
+    const run = maxdiffAnalyzeBody({
+      roles: { ...roles },
+      columns,
+      items: '',
+      individual: false,
+      savedOp: 'maxdiff_count',
+    });
+    expect(run.op).toBe('maxdiff_count');
+    expect(run.body.best_column).toBe('md_t1_best');
+    expect(run.body.worst_column).toBe('md_t1_worst');
+    expect(run.body.set_columns).toEqual(['md_t1_shown1']);
+  });
+
+  it('builds a conjoint body from the roles the user marked', () => {
+    const roles = {
+      respondent: 'respondent',
+      task: 'task',
+      chosen: 'chosen',
+      brand: 'attribute',
+      price: 'attribute',
+    } as const;
+    const body = conjointBodyFromRoles({ ...roles }, { layout: 'long', priceAttribute: 'price' });
     expect(body.attribute_columns).toEqual(['brand', 'price']);
     expect(body.price_attribute).toBe('price');
     expect(body.profile_id_column).toBe('task');
@@ -121,6 +80,7 @@ describe('choice column roles', () => {
       __op: 'maxdiff_count',
       best_column: 'best',
       worst_column: 'worst',
+      set_columns: ['set_1', 'set_2'],
     });
     const countRun = maxdiffAnalyzeBody({
       roles: counted.roles,
@@ -193,6 +153,7 @@ describe('save choice variables', () => {
       roles: { ...maxdiffRoles },
       columns: ['pid', 'pick_best', 'pick_worst', 'set_1', 'set_2', 'set_3'],
       kinds: ['utilities_mean0', 'preference_shares_k'],
+      savedSetColumns: ['set_1', 'set_2', 'set_3'],
       kAlternatives: 5,
       segments: 3,
     });

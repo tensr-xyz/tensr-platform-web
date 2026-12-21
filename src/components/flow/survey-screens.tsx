@@ -75,10 +75,7 @@ import { unmatchedQuestionsNotice } from '@/lib/unmatched-questions-notice';
 import { isNonAnswerTheme } from '@/components/flow/coding-review-data';
 import { codingProposeBody } from '@/lib/coding-verbatims';
 import {
-  isAdminField,
-  isIdColumn,
   isInternalColumn,
-  isOtherSpecifyField,
   isTableTextCategorical,
   openEndColumns,
   pickerColumns,
@@ -86,10 +83,17 @@ import {
   tableStubPickerOptions,
   defaultThemeColumn,
   themeColumns,
+  wavePickerColumns,
   type FlowColumn,
   type OutlineQuestion,
   type OutlineSetWithStructure,
 } from '@/lib/flow-columns';
+import {
+  acceptsTableColumn,
+  acceptsWeightColumn,
+  columnKind,
+  type ColumnKindRecord,
+} from '@/lib/column-kind';
 import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
@@ -975,14 +979,14 @@ export function splitColumns<T extends { name: string; label: string }>(
   columns: T[],
   theme: string
 ): T[] {
-  const source = theme.replace(/_codes$/, '').replace(/_themes$/, '');
-  return pickerColumns(columns).filter(
-    column =>
-      column.name !== theme &&
-      column.name !== source &&
-      !isIdColumn(column.name) &&
-      !isIdColumn(column.label)
-  );
+  const themeColumn = columns.find(column => column.name === theme) as
+    | (T & ColumnKindRecord)
+    | undefined;
+  const source = String(themeColumn?.source_text_column || '').trim();
+  return pickerColumns(columns).filter(column => {
+    const kind = columnKind(column as ColumnKindRecord);
+    return column.name !== theme && column.name !== source && kind !== 'id' && kind !== 'derived';
+  });
 }
 
 export function ThemesPanel({
@@ -1036,6 +1040,7 @@ export function ThemesPanel({
       } | null;
       storage_type?: string | null;
       open_end?: boolean | null;
+      treat_as_wave?: boolean | null;
     }[]
   >([]);
   const [stub, setStub] = useState(initialStub);
@@ -1088,6 +1093,7 @@ export function ThemesPanel({
         } | null;
         storage_type?: string | null;
         open_end?: boolean | null;
+        treat_as_wave?: boolean | null;
       }[];
     }>(`/datasets/${datasetId}/metadata`)
       .then(meta => {
@@ -1113,6 +1119,7 @@ export function ThemesPanel({
               classifier_frame: column.classifier_frame,
               storage_type: column.storage_type,
               open_end: column.open_end,
+              treat_as_wave: column.treat_as_wave,
             }))
             .filter(column => column.name)
         );
@@ -1294,7 +1301,9 @@ export function ThemesPanel({
           }}
           options={[
             { value: '', label: 'Unweighted' },
-            ...pickerColumns(columns).map(column => ({ value: column.name, label: column.label })),
+            ...pickerColumns(columns)
+              .filter(column => acceptsWeightColumn(column))
+              .map(column => ({ value: column.name, label: column.label })),
           ]}
         />
       </div>
@@ -1311,10 +1320,12 @@ export function ThemesPanel({
             value: column.name,
             label: column.label,
           }))}
-          weightColumns={pickerColumns(columns).map(column => ({
-            value: column.name,
-            label: column.label,
-          }))}
+          weightColumns={pickerColumns(columns)
+            .filter(column => acceptsWeightColumn(column))
+            .map(column => ({
+              value: column.name,
+              label: column.label,
+            }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
           onScored={nextId => onUseNewer?.(nextId)}
         />
@@ -1356,21 +1367,16 @@ export function ThemesPanel({
             label: columns.find(column => column.name === name)?.label || name,
           }))}
           themeColumns={themes}
-          waveColumns={(() => {
-            const all = pickerColumns(columns).map(column => ({
-              value: column.name,
-              label: column.label,
-            }));
-            const waved = all.filter(column => {
-              const label = `${column.value} ${column.label}`.toLowerCase();
-              return /wave|period|source/.test(label);
-            });
-            return waved.length ? waved : all;
-          })()}
-          weightColumns={pickerColumns(columns).map(column => ({
+          waveColumns={wavePickerColumns(pickerColumns(columns)).map(column => ({
             value: column.name,
             label: column.label,
           }))}
+          weightColumns={pickerColumns(columns)
+            .filter(column => acceptsWeightColumn(column))
+            .map(column => ({
+              value: column.name,
+              label: column.label,
+            }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
           onSaved={nextId => onUseNewer?.(nextId)}
         />
@@ -1384,10 +1390,12 @@ export function ThemesPanel({
             value: name,
             label: columns.find(column => column.name === name)?.label || name,
           }))}
-          weightColumns={pickerColumns(columns).map(column => ({
-            value: column.name,
-            label: column.label,
-          }))}
+          weightColumns={pickerColumns(columns)
+            .filter(column => acceptsWeightColumn(column))
+            .map(column => ({
+              value: column.name,
+              label: column.label,
+            }))}
           outcomeColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
@@ -2215,40 +2223,40 @@ type TableColumn = {
   labels: Record<string, string>;
   type?: string;
   role?: string;
+  column_kind?: string | null;
+  producing_operation?: string | null;
+  source_text_column?: string | null;
+  coded_multi?: boolean;
+  multi_response?: boolean;
+  code_delimiter?: string | null;
   linked_set?: string;
   n_unique?: number | null;
   n_rows?: number | null;
+  treat_as_wave?: boolean | null;
 };
 
 export { TABLE_TEXT_CATEGORY_MAX, isTableTextCategorical } from '@/lib/flow-columns';
 
-/** A weight column by role, name, or label. The weight menu lists these; stub/banner do not. */
+/** A weight column from the API record. The weight menu lists these; stub/banner do not. */
 export function isTableWeightColumn(
-  column: { name: string; label?: string; role?: string },
+  column: {
+    name: string;
+    label?: string;
+    role?: string;
+    column_kind?: string | null;
+    producing_operation?: string | null;
+  },
   weights: string[] = []
 ): boolean {
-  if (String(column.role || '').toLowerCase() === 'weight') return true;
-  if (weights.some(name => name.toLowerCase() === column.name.toLowerCase())) return true;
-  const name = column.name.trim().toLowerCase();
-  if (
-    name.includes('weight') ||
-    name === 'wt' ||
-    name === 'wgt' ||
-    name === 'wght' ||
-    name.endsWith('_wt')
-  ) {
-    return true;
-  }
-  return /\bweight\b/i.test(String(column.label || ''));
+  if (acceptsWeightColumn(column)) return true;
+  return weights.some(name => name.toLowerCase() === column.name.toLowerCase());
 }
 
 /** Stub and banner choices. Ids, open text, and weight columns are not questions. */
 export function tablePickerColumns(columns: TableColumn[], weights: string[] = []): TableColumn[] {
   return columns.filter(column => {
     if (!column.name || isInternalColumn(column.name, column)) return false;
-    if (isIdColumn(column.name) || isIdColumn(String(column.label || ''))) return false;
-    if (isAdminField(column.name, column.label)) return false;
-    if (isOtherSpecifyField(column.name, column.label)) return false;
+    if (!acceptsTableColumn(column)) return false;
     if (column.linked_set) return false;
     if (isTableWeightColumn(column, weights)) return false;
     const labelled = Object.keys(column.labels || {}).length > 0;
@@ -3019,10 +3027,17 @@ export function TablesBuilder({
         label?: string;
         type?: string;
         role?: string | null;
+        column_kind?: string | null;
+        producing_operation?: string | null;
+        source_text_column?: string | null;
+        coded_multi?: boolean;
+        multi_response?: boolean;
+        code_delimiter?: string | null;
         linked_set?: string | null;
         value_labels?: Record<string, string>;
         n_unique?: number | null;
         n_rows?: number | null;
+        treat_as_wave?: boolean | null;
       }[];
       variable_sets?: OutlineSetWithStructure[] | null;
       multiple_response_sets?: OutlineSetWithStructure[] | null;
@@ -3067,9 +3082,16 @@ export function TablesBuilder({
               labels: column.value_labels || {},
               type: column.type,
               role: column.role || undefined,
+              column_kind: column.column_kind || undefined,
+              producing_operation: column.producing_operation || undefined,
+              source_text_column: column.source_text_column || undefined,
+              coded_multi: column.coded_multi,
+              multi_response: column.multi_response,
+              code_delimiter: column.code_delimiter,
               linked_set: column.linked_set || undefined,
               n_unique: column.n_unique ?? null,
               n_rows: column.n_rows ?? null,
+              treat_as_wave: column.treat_as_wave ?? null,
             }))
             .filter(column => column.name)
         );
@@ -3098,6 +3120,9 @@ export function TablesBuilder({
     label: column.label,
     type: column.type,
     role: column.role,
+    column_kind: column.column_kind,
+    producing_operation: column.producing_operation,
+    source_text_column: column.source_text_column,
     linked_set: column.linked_set,
     value_labels: column.labels,
     n_unique: column.n_unique,
@@ -3130,7 +3155,16 @@ export function TablesBuilder({
         String(item.label || '') === column ||
         String(item.id || '') === column
     );
-    if (knownSet) return [{ ...codedStub(column), nets }];
+    if (knownSet)
+      return [
+        {
+          ...codedStub(
+            column,
+            columns.find(item => item.name === column)
+          ),
+          nets,
+        },
+      ];
     const unit = outlineQuestions.find(
       item => item.stubValue === column || item.key === column || item.columns[0] === column
     );
@@ -3140,7 +3174,15 @@ export function TablesBuilder({
         ...(index === 0 && nets.length ? { nets } : {}),
       }));
     }
-    return [{ ...codedStub(column), nets }];
+    return [
+      {
+        ...codedStub(
+          column,
+          columns.find(item => item.name === column)
+        ),
+        nets,
+      },
+    ];
   };
   const questionText = (name: string) => {
     const fromSet = stubOptions.find(item => item.value === name);
@@ -5245,25 +5287,14 @@ export function TablesBuilder({
   );
 }
 
-export async function downloadExport(path: string, filename: string, init?: RequestInit) {
-  const response = await flowFetch(path, init);
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(formatApiErrorMessage(new ApiRequestError(response.status, body)));
-  }
-  const blob = await response.blob();
-  if (!blob.size) {
-    throw new Error('The download came back empty. Try again.');
-  }
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  // Some browsers ignore click() unless the anchor is in the document.
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+export async function downloadExport(
+  path: string,
+  filename: string,
+  init?: RequestInit,
+  onProgress?: (message: string) => void
+) {
+  const { downloadStartedJob } = await import('@/lib/dataset-job');
+  await downloadStartedJob(path, filename, init, { onProgress });
 }
 
 export function fileToBase64(file: File): Promise<string> {

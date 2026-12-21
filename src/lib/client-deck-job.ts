@@ -115,6 +115,7 @@ export function clientDeckFinishedSummary(results: AgentLoopToolResult[] | undef
         : null;
     const key = String(payload.key || exports?.key || '').trim();
     const exportId = String(payload.export_id || exports?.export_id || '').trim();
+    const downloadUrl = String(payload.download_url || exports?.download_url || '').trim();
     const filename =
       String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
       'client-deck.pptx';
@@ -143,7 +144,7 @@ export function clientDeckFinishedSummary(results: AgentLoopToolResult[] | undef
     return {
       slideCount: slides,
       preview,
-      canDownload: Boolean(key || exportId),
+      canDownload: Boolean(key || downloadUrl),
       exportId,
       key,
       filename,
@@ -755,7 +756,7 @@ export async function resolvePendingClientDeckInResponse(
 /** export_id / signed key from a finished build_client_deck tool result. */
 export function clientDeckExportRef(
   results: AgentLoopToolResult[] | undefined
-): { exportId: string; key: string; filename: string } | null {
+): { exportId: string; key: string; filename: string; downloadUrl: string } | null {
   if (!results?.length) return null;
   for (const entry of results) {
     const payload =
@@ -776,7 +777,8 @@ export function clientDeckExportRef(
     const filename =
       String(payload.filename || exports?.filename || 'client-deck.pptx').trim() ||
       'client-deck.pptx';
-    if (exportId || key) return { exportId, key, filename };
+    const downloadUrl = String(payload.download_url || exports?.download_url || '').trim();
+    if (downloadUrl || key) return { exportId, key, filename, downloadUrl };
   }
   return null;
 }
@@ -791,10 +793,10 @@ export async function exportClientDeckAgain(
   opts?: { onProgress?: (message: string) => void }
 ): Promise<void> {
   const ref = clientDeckExportRef(results);
-  if (ref?.exportId) {
+  if (ref?.downloadUrl) {
     opts?.onProgress?.('Downloading PowerPoint…');
-    const { downloadExport } = await import('@/components/flow/survey-screens');
-    await downloadExport(`/exports/${ref.exportId}`, ref.filename);
+    const { downloadJobFile } = await import('@/lib/dataset-job');
+    await downloadJobFile({ download_url: ref.downloadUrl, filename: ref.filename }, ref.filename);
     return;
   }
   if (ref?.key) {

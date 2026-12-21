@@ -1,16 +1,19 @@
-/** Design / raked weight columns: name contains "weight" (weight, weight_5, design_weight). */
-const WEIGHT_COLUMN = /weight/i;
+import { columnKind, type ColumnKindRecord } from '@/lib/column-kind';
 
 /** Paper 4a Responses sheet: weight cells are two decimal places, not raw floats. */
 const WEIGHT_DECIMALS = 2;
 
-export function isWeightColumnId(columnId?: string | null): boolean {
-  return Boolean(columnId && WEIGHT_COLUMN.test(columnId));
+export function isWeightColumnRecord(column?: ColumnKindRecord | null): boolean {
+  return columnKind(column) === 'weight';
 }
 
-export function formatSheetCellDisplay(value: unknown, columnId?: string): string {
+export function formatSheetCellDisplay(
+  value: unknown,
+  column?: ColumnKindRecord | string | null
+): string {
   if (value === null || value === undefined) return '';
-  if (isWeightColumnId(columnId)) {
+  const record = column && typeof column === 'object' ? column : null;
+  if (isWeightColumnRecord(record)) {
     const number = typeof value === 'number' ? value : Number(String(value).trim());
     if (!Number.isFinite(number)) return String(value);
     return number.toFixed(WEIGHT_DECIMALS);
@@ -20,7 +23,9 @@ export function formatSheetCellDisplay(value: unknown, columnId?: string): strin
     return String(value);
   }
   const text = String(value).trim();
-  if (/^-?\d+\.0$/.test(text)) return text.slice(0, -2);
+  if (text.length > 2 && text.endsWith('.0') && Number.isFinite(Number(text))) {
+    return text.slice(0, -2);
+  }
   return String(value);
 }
 
@@ -83,13 +88,14 @@ export function variablePanelKind(
     measure?: string | null;
     value_labels?: Record<string, string> | null;
     role?: string | null;
+    column_kind?: string | null;
+    producing_operation?: string | null;
     multiple?: boolean | null;
   } | null,
   codeCount = 0
 ): string {
   const measure = String(meta?.measure || '').toLowerCase();
   const type = String(meta?.type || '').toLowerCase();
-  const role = String(meta?.role || '').toLowerCase();
   const labels = meta?.value_labels || {};
   const labelled = Object.keys(labels).length >= 2;
   const bits: string[] = [];
@@ -107,7 +113,7 @@ export function variablePanelKind(
   } else if (
     measure === 'scale' ||
     ['numeric', 'number', 'float', 'integer', 'double', 'int'].includes(type) ||
-    role === 'weight'
+    columnKind(meta) === 'weight'
   ) {
     bits.push('Numeric');
   } else if (type) {

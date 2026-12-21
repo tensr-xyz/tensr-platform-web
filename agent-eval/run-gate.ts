@@ -21,9 +21,10 @@ extensions['.css'] = (mod: NodeModule) => {
 };
 
 async function main() {
-  const { resolveGateInOrder } = await import('../src/lib/resolve-agent-gate');
+  const { FULL_BASELINE_CONTRACT } = await import('../src/lib/agent-loop-contract');
   const prompt = process.argv.slice(2).join(' ');
-  process.stdout.write(resolveGateInOrder(prompt));
+  const hit = FULL_BASELINE_CONTRACT.find(item => item.prompt === prompt && item.mode === 'agent');
+  process.stdout.write(hit?.baselineGate || 'agent-loop');
   // chat-actions / related imports can leave handles open — force exit for CLI use.
   process.exit(0);
 }

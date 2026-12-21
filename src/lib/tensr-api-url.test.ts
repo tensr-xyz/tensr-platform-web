@@ -21,20 +21,20 @@ describe('isRemoteTensrApi', () => {
 
 describe('tensrApiUrl', () => {
   it('sends browser chat to the same-origin proxy for execute-api', () => {
-    expect(tensrApiUrl('/assistant/agent-loop/stream', EXECUTE_API)).toBe(
-      '/api/tensr/assistant/agent-loop/stream'
+    expect(tensrApiUrl('/assistant/agent-loop-v2/stream', EXECUTE_API)).toBe(
+      '/api/tensr/assistant/agent-loop-v2/stream'
     );
   });
 
   it('sends browser chat to the same-origin proxy for a custom API host', () => {
-    expect(tensrApiUrl('/assistant/agent-loop/stream', CUSTOM_API)).toBe(
-      '/api/tensr/assistant/agent-loop/stream'
+    expect(tensrApiUrl('/assistant/agent-loop-v2/stream', CUSTOM_API)).toBe(
+      '/api/tensr/assistant/agent-loop-v2/stream'
     );
   });
 
   it('keeps local uvicorn on /assistant without an /api prefix', () => {
-    expect(tensrApiUrl('/assistant/agent-loop/stream', LOCAL)).toBe(
-      `${LOCAL}/assistant/agent-loop/stream`
+    expect(tensrApiUrl('/assistant/agent-loop-v2/stream', LOCAL)).toBe(
+      `${LOCAL}/assistant/agent-loop-v2/stream`
     );
   });
 });

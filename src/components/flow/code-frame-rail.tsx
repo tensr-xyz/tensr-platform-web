@@ -310,7 +310,9 @@ export function CodeFrameRail({
   const caption = loadFailed && !settled ? CODE_FRAME_FAILED_CAPTION : shown.caption;
   // Until the whole-file page arrives the preview rows must not pose as the file's counts.
   const uncoded = settled ? (shown.uncoded ?? blank) : 0;
-  const textColumn = String(textColumnProp || '').trim() || textColumnFromCodeColumn(apiColumn);
+  const codedMeta = columnMeta.find(item => String(item.name || '').trim() === apiColumn);
+  const textColumn =
+    String(textColumnProp || '').trim() || textColumnFromCodeColumn(apiColumn, codedMeta);
   const headTitle = `${title || textColumn} · ${codes.length} theme${
     codes.length === 1 ? '' : 's'
   }`;

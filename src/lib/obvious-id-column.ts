@@ -1,22 +1,11 @@
-const OBVIOUS_ID_NAMES = [
-  'id',
-  'respondent_id',
-  'respondentid',
-  'resp_id',
-  'respid',
-  'case_id',
-  'caseid',
-  'uuid',
-  'pid',
-  'person_id',
-] as const;
+import { columnKind, type ColumnKindRecord } from '@/lib/column-kind';
 
-/** Shared column that looks like a respondent key, else null. */
-export function pickObviousIdColumn(names: string[]): string | null {
-  const byLower = new Map(names.map(name => [name.toLowerCase(), name]));
-  for (const key of OBVIOUS_ID_NAMES) {
-    const hit = byLower.get(key);
-    if (hit) return hit;
+export type IdColumnRecord = { name: string } & ColumnKindRecord;
+
+/** Shared column the API record marks as an id. Name and label are not used. */
+export function pickObviousIdColumn(columns: IdColumnRecord[]): string | null {
+  for (const column of columns) {
+    if (columnKind(column) === 'id' && column.name) return column.name;
   }
   return null;
 }

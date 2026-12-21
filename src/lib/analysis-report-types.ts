@@ -22,6 +22,11 @@ export type SchemaColumn = {
   storage_type?: string;
   width?: number;
   role?: string | null;
+  column_kind?: string | null;
+  column_type?: string | null;
+  producing_operation?: string | null;
+  source_text_column?: string | null;
+  first_theme_of?: string | null;
   /** Distinct values, when known. Used to skip high-cardinality id columns. */
   uniqueCount?: number;
 };

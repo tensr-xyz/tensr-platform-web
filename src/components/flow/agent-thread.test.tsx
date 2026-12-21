@@ -637,20 +637,13 @@ describe('TEN-241: numbered next steps start a turn', () => {
   it.each([
     [
       'proj-next-1',
-      '1',
       'Make a 5 slide version for the board, one headline per slide, a chart on each, final slide with 3 recommendations.',
     ],
-    [
-      'proj-next-1dot',
-      '1.',
-      'Make a 5 slide version for the board, one headline per slide, a chart on each, final slide with 3 recommendations.',
-    ],
-    ['proj-next-2', '2', 'Build a short version of the report.'],
+    ['proj-next-2', 'Build a short version of the report.'],
   ])(
-    'typing %p expands the chip and sends even after a stuck running live-run',
-    async (projectId, typed, expectedPrompt) => {
+    'a next-step chip sends its prompt even after a stuck running live-run (%s)',
+    async (projectId, expectedPrompt) => {
       const { result } = await finishDeckTurn(projectId);
-      // Simulate the TEN-241 failure class: UI idle, but live run still running=true.
       publishLiveChatRun({
         projectId,
         sessionId: 'sess-stale',
@@ -663,7 +656,7 @@ describe('TEN-241: numbered next steps start a turn', () => {
       send.mockClear();
       let started = false;
       await act(async () => {
-        started = await result.current.sendText(typed);
+        started = await result.current.sendText(expectedPrompt);
       });
       expect(started).toBe(true);
       expect(result.current.sent).toBe(expectedPrompt);

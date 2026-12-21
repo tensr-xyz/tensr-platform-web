@@ -2,13 +2,11 @@ import {
   CONTINUING_TURN_ANSWER,
   EMPTY_TURN_ANSWER,
   UNFINISHED_TURN_ANSWER,
-  isDeferredResultProse,
-  isInvalidContractLead,
-  isToolsRanDenial,
+  RUN_TOOK_TOO_LONG_ANSWER,
   outputCardReady,
   readableTurnAnswer,
-  resultLead,
 } from '@/components/flow/chat-output';
+import { displayLead } from '@/lib/api-result-copy';
 import type { AgentLoopResponse } from '@/lib/run-agent-loop';
 
 export type StoredChatTurn = {
@@ -27,19 +25,12 @@ export type StoredChatSession = {
   answer_markdown?: string;
 };
 
-/** Exhaustion / timeout copy the client writes when nothing landed (TEN-277). */
-function isExhaustedNoAnswer(text: string): boolean {
-  return /took much longer than it should|did not produce a table|took too long to build/i.test(
-    text
-  );
-}
-
 function isUnfinishedStoredAnswer(answer: string): boolean {
   const text = answer.trim();
   if (!text) return true;
-  if (text === EMPTY_TURN_ANSWER || text === CONTINUING_TURN_ANSWER) return true;
-  if (isExhaustedNoAnswer(text)) return true;
-  return /the reply did not finish|still running|nothing has been reported yet/i.test(text);
+  return (
+    text === EMPTY_TURN_ANSWER || text === CONTINUING_TURN_ANSWER || text === UNFINISHED_TURN_ANSWER
+  );
 }
 
 function turnHasFinishedAnalysis(turn: StoredChatTurn): boolean {
@@ -70,8 +61,7 @@ function isStubReply(text: string): boolean {
   const stored = text.trim();
   if (!stored) return true;
   if (stored === EMPTY_TURN_ANSWER || stored === CONTINUING_TURN_ANSWER) return true;
-  if (stored.length > 200) return false;
-  return isInvalidContractLead(stored);
+  return stored === UNFINISHED_TURN_ANSWER;
 }
 
 /**
@@ -83,7 +73,12 @@ export function turnEndedWithoutAnswer(turn: {
   answer_markdown?: string;
   tool_results?: AgentLoopResponse['tool_results'];
 }): boolean {
-  if (turn.status === 'continuing' || turn.status === 'error' || turn.status === 'timeout') {
+  if (
+    turn.status === 'continuing' ||
+    turn.status === 'error' ||
+    turn.status === 'timeout' ||
+    turn.status === 'llm_unavailable'
+  ) {
     return true;
   }
   if (
@@ -99,10 +94,8 @@ export function turnEndedWithoutAnswer(turn: {
   ).trim();
   if (!shown) return true;
   if (shown === EMPTY_TURN_ANSWER || shown === CONTINUING_TURN_ANSWER) return true;
-  if (shown === UNFINISHED_TURN_ANSWER) return true;
-  if (isExhaustedNoAnswer(shown)) return true;
-  if (isDeferredResultProse(shown) || isToolsRanDenial(shown)) return true;
-  return /model call failed|this turn stopped/i.test(shown);
+  if (shown === RUN_TOOK_TOO_LONG_ANSWER) return true;
+  return shown === UNFINISHED_TURN_ANSWER;
 }
 
 /**
@@ -113,9 +106,9 @@ export function turnEndedWithoutAnswer(turn: {
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
   const stored = (turn.answer || '').trim();
+  const lead = displayLead('', turn.tool_results).trim();
+  if (lead) return lead;
   if (stored && !isStubReply(stored)) return stored;
-  const salvaged = resultLead(stored || '', turn.tool_results).trim();
-  if (salvaged) return salvaged;
   if (stored) return stored;
   return turn.steps?.length ? EMPTY_TURN_ANSWER : '';
 }

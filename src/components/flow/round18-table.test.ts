@@ -54,7 +54,7 @@ describe('table screen defaults', () => {
 
   it('leaves ids, open text, and weights out of the stub list', () => {
     const columns = [
-      { name: 'respondent_id', label: 'Respondent', labels: {}, type: 'id' },
+      { name: 'respondent_id', label: 'Respondent', labels: {}, type: 'id', column_kind: 'id' },
       { name: 'note', label: 'Comment', labels: {}, type: 'text' },
       { name: 'design_w', label: 'Design weight', labels: {}, type: 'numeric', role: 'weight' },
       {
@@ -78,8 +78,8 @@ describe('table screen defaults', () => {
         n_unique: 180,
         n_rows: 200,
       },
-      { name: 'case_key', label: 'Respondent ID', labels: {}, type: 'numeric' },
-      { name: 'mass', label: 'Design weight', labels: {}, type: 'numeric' },
+      { name: 'case_key', label: 'Respondent ID', labels: {}, type: 'numeric', column_kind: 'id' },
+      { name: 'mass', label: 'Design weight', labels: {}, type: 'numeric', column_kind: 'weight' },
       {
         name: 'why',
         label: 'Why that score?',
@@ -117,7 +117,10 @@ describe('table screen defaults', () => {
       'gender',
       'age_band',
     ]);
-    expect(isTableWeightColumn({ name: 'mass', label: 'Design weight' })).toBe(true);
+    expect(
+      isTableWeightColumn({ name: 'mass', label: 'Design weight', column_kind: 'weight' })
+    ).toBe(true);
+    expect(isTableWeightColumn({ name: 'mass', label: 'Design weight' })).toBe(false);
     expect(isTableTextCategorical({ type: 'string', labels: {}, n_unique: 3, n_rows: 400 })).toBe(
       true
     );

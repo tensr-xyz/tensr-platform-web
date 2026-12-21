@@ -1,7 +1,7 @@
 export type ExcelDownload = {
   filename: string;
   mediaType: string;
-  excelBase64: string;
+  downloadUrl: string;
 };
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -10,17 +10,19 @@ function fromRecord(record: Record<string, unknown>): ExcelDownload | null {
   const download = record.download;
   if (download && typeof download === 'object') {
     const file = download as Record<string, unknown>;
-    if (typeof file.excel_base64 === 'string' && file.excel_base64) {
+    const url = typeof file.download_url === 'string' ? file.download_url.trim() : '';
+    if (url) {
       return {
         filename:
           typeof file.filename === 'string' && file.filename ? file.filename : 'banner.xlsx',
         mediaType:
           typeof file.media_type === 'string' && file.media_type ? file.media_type : XLSX_TYPE,
-        excelBase64: file.excel_base64,
+        downloadUrl: url,
       };
     }
   }
-  if (typeof record.excel_base64 === 'string' && record.excel_base64) {
+  const url = typeof record.download_url === 'string' ? record.download_url.trim() : '';
+  if (url) {
     return {
       filename:
         typeof record.excel_filename === 'string' && record.excel_filename
@@ -29,7 +31,7 @@ function fromRecord(record: Record<string, unknown>): ExcelDownload | null {
             ? record.filename
             : 'banner.xlsx',
       mediaType: XLSX_TYPE,
-      excelBase64: record.excel_base64,
+      downloadUrl: url,
     };
   }
   return null;
@@ -133,20 +135,8 @@ export async function openSignedDownload(file: ExportDownload): Promise<void> {
   link.remove();
 }
 
-export function downloadExcelArtifact(file: ExcelDownload): void {
+export async function downloadExcelArtifact(file: ExcelDownload): Promise<void> {
   if (typeof document === 'undefined') return;
-  const binary = atob(file.excelBase64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  const blob = new Blob([bytes], { type: file.mediaType || XLSX_TYPE });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.filename || 'banner.xlsx';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  const { downloadJobFile } = await import('@/lib/dataset-job');
+  await downloadJobFile({ download_url: file.downloadUrl, filename: file.filename }, file.filename);
 }

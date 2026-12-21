@@ -1,5 +1,5 @@
 import { flowJson } from '@/lib/flow-api';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { downloadJobFile } from '@/lib/dataset-job';
 
 const OFFICE_DECK_POLL_MS = 1500;
 /** ~5 minutes for large report-ordered decks on the 180s worker. */
@@ -14,6 +14,7 @@ export type OverviewBuiltCopy = {
   label: string;
   filename?: string;
   export_id?: string;
+  download_url?: string;
 };
 
 export type OverviewFailedMarket = { value: string; label: string; reason?: string };
@@ -41,6 +42,7 @@ export type OfficeDeckJobSnapshot = {
   failed_markets?: OverviewFailedMarket[];
   export_id?: string;
   filename?: string;
+  download_url?: string;
   error?: string;
   created_at?: string;
   updated_at?: string;
@@ -220,6 +222,7 @@ export type OverviewBuildOutcome = {
   /** Download of every built deck (one pptx, or one zip). */
   exportId?: string;
   filename?: string;
+  downloadUrl?: string;
   built: OverviewBuiltCopy[];
   failed: OverviewFailedMarket[];
 };
@@ -412,7 +415,7 @@ export async function fetchOfficeDeckJob(
 ): Promise<OfficeDeckJobSnapshot | null> {
   try {
     return await flowJson<OfficeDeckJobSnapshot>(
-      `/datasets/${datasetId}/export/deck/jobs/${encodeURIComponent(jobId)}`
+      `/datasets/${encodeURIComponent(datasetId)}/jobs/${encodeURIComponent(jobId)}`
     );
   } catch {
     return null;
@@ -508,6 +511,7 @@ async function resolveOfficeDeckExport(
     low_bases?: unknown;
     slides_built?: unknown;
     slides_status?: unknown;
+    download_url?: string;
     result?: Record<string, unknown>;
   },
   opts?: {
@@ -577,6 +581,10 @@ async function resolveOfficeDeckExport(
       ...result,
       export_id: exportId,
       filename,
+      download_url:
+        live.download_url ||
+        (live.result as { download_url?: string } | undefined)?.download_url ||
+        result.download_url,
       job_id: jobId,
       n_copies: (live.result as { n_copies?: number } | undefined)?.n_copies ?? result.n_copies,
       note: (live.result as { note?: string } | undefined)?.note ?? result.note,
@@ -588,7 +596,7 @@ async function resolveOfficeDeckExport(
     };
   }
 
-  if (!exportId) {
+  if (!exportId && !String(result.download_url || created.download_url || '').trim()) {
     throw new Error(
       String(created.message || created.detail || 'The deck did not build. Try again.')
     );
@@ -613,6 +621,7 @@ export async function createOfficeDeck(
     job_id?: string;
     message?: string;
     detail?: string;
+    download_url?: string;
   }>(`/datasets/${datasetId}/export/deck`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -631,7 +640,13 @@ export async function exportOfficeDeckAndDownload(
   opts?: { onProgress?: (message: string) => void }
 ): Promise<Record<string, unknown>> {
   const resolved = await createOfficeDeck(datasetId, stem, body, opts);
-  await downloadExport(`/exports/${resolved.exportId}`, resolved.filename);
+  await downloadJobFile(
+    {
+      download_url: String((resolved.result as { download_url?: string }).download_url || ''),
+      filename: resolved.filename,
+    },
+    resolved.filename
+  );
   return resolved.result;
 }
 
@@ -671,8 +686,7 @@ export async function exportOverviewDeckAndDownload(
 
   // Richer polling so market Status rows update while the batch runs.
   let exportId = String(created.export_id || '').trim();
-  const asPdf = String(body.format || '').toLowerCase() === 'pdf';
-  let filename = created.filename || `${stem}.${asPdf ? 'pdf' : 'pptx'}`;
+  let filename = created.filename || `${stem}.pptx`;
   let result: Record<string, unknown> = { ...created };
   const jobId = String(created.job_id || '').trim();
 
@@ -714,6 +728,8 @@ export async function exportOverviewDeckAndDownload(
         partial: true,
         exportId: String(live.export_id || partialResult.export_id || '').trim() || undefined,
         filename: String(live.filename || partialResult.filename || '').trim() || undefined,
+        downloadUrl:
+          String(live.download_url || partialResult.download_url || '').trim() || undefined,
         built: live.done_copies || [],
         failed: live.failed_markets || [],
       };
@@ -736,12 +752,22 @@ export async function exportOverviewDeckAndDownload(
     }
   }
 
-  if (!exportId) {
+  if (!exportId && !String((result as { download_url?: string }).download_url || '').trim()) {
     throw new Error(
       String(created.message || created.detail || 'The overview deck did not build. Try again.')
     );
   }
-  await downloadExport(`/exports/${exportId}`, filename);
+  await downloadJobFile(
+    {
+      download_url: String(
+        (result as { download_url?: string }).download_url ||
+          (created as { download_url?: string }).download_url ||
+          ''
+      ),
+      filename,
+    },
+    filename
+  );
   return {
     ...result,
     export_id: exportId,
@@ -751,6 +777,11 @@ export async function exportOverviewDeckAndDownload(
       partial: false,
       exportId,
       filename,
+      downloadUrl: String(
+        (result as { download_url?: string }).download_url ||
+          (created as { download_url?: string }).download_url ||
+          ''
+      ),
       built: [],
       failed: [],
     } satisfies OverviewBuildOutcome,

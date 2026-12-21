@@ -12,16 +12,8 @@ import { AnalysisResult } from '@/components/flow/analysis-result';
 import { QualGroupComparison } from '@/components/flow/qual-group-comparison';
 import { QualMixedAnswer } from '@/components/flow/qual-mixed-answer';
 import { ChatTurnExtras } from '@/components/flow/chat-turn-extras';
-import {
-  answerWithoutBase,
-  answerWithoutTables,
-  isDeferredResultProse,
-  outputBaseClause,
-  outputKind,
-  outputRunIds,
-  resultLead,
-  withoutResultTokens,
-} from '@/components/flow/chat-output';
+import { outputKind, outputRunIds } from '@/components/flow/chat-output';
+import { displayFooter, displayLead } from '@/lib/api-result-copy';
 import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import {
   answerResultTables,
@@ -113,12 +105,8 @@ export function ThreadResult({
   const view = useMemo(() => resultViewFromToolResults(enriched), [enriched]);
   const tables = view.tables.length ? view.tables : answerResultTables(answer);
   const charts = view.charts;
-  const prose = answerWithoutBase(
-    withoutResultTokens(tables.length || charts.length ? answerWithoutTables(answer) : answer)
-  );
-  // Pending / "once it finishes" promises are not a finished reply (TEN-192).
-  const readable = isDeferredResultProse(prose) ? '' : prose;
-  const lead = resultLead(answer, enriched, tables);
+  const lead = displayLead(answer, enriched);
+  const readable = lead;
   const extras = <ChatTurnExtras results={enriched as ToolResults} projectId={projectId} />;
   if (view.qualMixed) {
     return (
@@ -163,12 +151,7 @@ export function ThreadResult({
         lead={lead}
         tables={tables}
         charts={charts}
-        footnote={resultFootnote(
-          view,
-          outputBaseClause(enriched, answer),
-          outputKind(enriched),
-          columns
-        )}
+        footnote={resultFootnote(view, displayFooter(enriched), outputKind(enriched), columns)}
         checks={view.checks}
         script={view.script}
         rCheck={view.rCheck}

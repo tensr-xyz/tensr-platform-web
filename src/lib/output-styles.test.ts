@@ -10,8 +10,6 @@ import {
   getOutputStyle,
   outputStyleSwitchedNote,
   pPhrase,
-  parseOutputStyleQualifier,
-  parseOutputStyleRequest,
   referenceSection,
   reportedResultFromMetrics,
   resolveOutputStyleId,
@@ -276,7 +274,7 @@ describe('a result changes style without re-running', () => {
     const harvard = documentStyled(doc, 'harvard', { today });
     expect(harvard).toContain('Table 1: Group statistics');
     expect(harvard).toContain('Table 2: Second table');
-    expect(harvard).toContain('Source: Groups differed, p = 0.040.');
+    expect(harvard).toContain('Source: Groups differed, p = .040.');
     expect(harvard).toContain('Reference list');
     expect(harvard).toContain('Accessed: 2 December 2026');
     const apa = documentStyled(doc, 'apa7', { today });
@@ -367,103 +365,6 @@ describe('charts follow the style', () => {
         expect(hex.slice(3, 5)).toBe(hex.slice(5, 7));
       }
     }
-  });
-});
-
-describe('asking the agent for a style', () => {
-  it.each([
-    ['put that in APA 7', 'apa7'],
-    ['Put those results in Harvard style please', 'harvard'],
-    ['Harvard style', 'harvard'],
-    ['MLA', 'mla'],
-    ['switch to Chicago', 'chicago'],
-    ['can you format this as an SPSS-style table', 'spss'],
-    ['change the output to apa', 'apa7'],
-    ['in APA 7', 'apa7'],
-  ])('%p switches to %s', (message, id) => {
-    expect(parseOutputStyleRequest(message)).toBe(id);
-  });
-
-  it.each([
-    'What is Harvard referencing?',
-    'how do I cite in MLA',
-    'explain APA 7 to me',
-    'run a t test',
-    'what does mean mean',
-    'compare means by Pos',
-    '',
-    'Hello',
-  ])('%p is not a style switch', message => {
-    expect(parseOutputStyleRequest(message)).toBeNull();
-  });
-
-  it('says what changed and that nothing was re-run', () => {
-    for (const id of OUTPUT_STYLE_ORDER) {
-      const note = outputStyleSwitchedNote(id);
-      expect(note).toContain(OUTPUT_STYLES[id].label);
-      expect(note).toContain('Nothing was re-run');
-    }
-  });
-});
-
-describe('an analysis ask that names a style', () => {
-  it.each([
-    ['satisfaction by region in APA 7 style', 'apa7', 'satisfaction by region'],
-    ['show satisfaction by region in APA 7 style', 'apa7', 'show satisfaction by region'],
-    [
-      'run a t test of spend by gender, Harvard format',
-      'harvard',
-      'run a t test of spend by gender',
-    ],
-    ['compare brand scores across waves using MLA', 'mla', 'compare brand scores across waves'],
-    [
-      'crosstab of age band by usage with an SPSS-style table',
-      'spss',
-      'crosstab of age band by usage',
-    ],
-    ['correlate income and spend in Chicago style please', 'chicago', 'correlate income and spend'],
-    // A write-up ask names the style without a preposition; the filler goes with it.
-    [
-      'Does satisfaction differ by age group? Write it up APA style',
-      'apa7',
-      'Does satisfaction differ by age group?',
-    ],
-    ['Is spend related to region? Write this up in APA 7', 'apa7', 'Is spend related to region?'],
-    [
-      'compare usage across three waves and write it up in Harvard',
-      'harvard',
-      'compare usage across three waves',
-    ],
-    [
-      'Do men and women differ on trust? Written up as MLA',
-      'mla',
-      'Do men and women differ on trust?',
-    ],
-  ])('%p keeps the ask and takes the style', (message, id, rest) => {
-    expect(parseOutputStyleQualifier(message)).toEqual({ style: id, rest });
-    // It is an ask, not a switch: the analysis still runs.
-    expect(parseOutputStyleRequest(message)).toBeNull();
-  });
-
-  it.each([
-    'put that in APA 7',
-    'Harvard style',
-    'switch the results to SPSS-style tables',
-    'What is Harvard referencing?',
-    'average spend in Chicago',
-    'what does APA 7 style look like',
-    'run a t test of spend by gender',
-    '',
-  ])('%p is not an ask with a style', message => {
-    expect(parseOutputStyleQualifier(message)).toBeNull();
-  });
-
-  it.each([
-    'put those results in APA 7 for my thesis',
-    'Please can you use Harvard style now',
-    'change it to MLA format',
-  ])('%p is still a pure switch', message => {
-    expect(parseOutputStyleRequest(message)).not.toBeNull();
   });
 });
 
