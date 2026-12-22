@@ -56,6 +56,7 @@ import { isEditableKeyboardTarget } from '@/utils/keyboard-shortcuts';
 import {
   useDatasetTableList,
   isTableGoneError,
+  LIVE_TEXT_PAGE_ID,
   useLiveTextBooks,
   usePageTableBook,
   useReportDocument,
@@ -3392,15 +3393,28 @@ export function ReportEditor({
     if (created) setSelectedId(created.id);
   };
 
-  /** The table as last loaded for its page, for naming the first row of a new live value. */
+  /**
+   * The table book already on screen. Page tables and live text cache that book
+   * under the report filter as the last key part. A lookup that stops at the
+   * spec id misses the loaded book, so + Live value inserts a dash and a blank row.
+   */
   const cachedBook = (table: ReportObject | null): unknown => {
     if (!table?.tableSpecId || !datasetId) return undefined;
+    const specId = String(table.tableSpecId);
     const hostPageId =
       reportTables.find(entry => entry.table.id === table.id)?.pageId || page?.id || '';
-    if (!hostPageId) return undefined;
-    return queryClient.getQueryData(
-      projectQueryKeys.pageTable(datasetId, hostPageId, table.tableSpecId)
-    );
+    const keys = [
+      hostPageId
+        ? [...projectQueryKeys.pageTable(datasetId, hostPageId, specId), reportFilterParam]
+        : null,
+      [...projectQueryKeys.pageTable(datasetId, LIVE_TEXT_PAGE_ID, specId), reportFilterParam],
+    ];
+    for (const key of keys) {
+      if (!key) continue;
+      const book = queryClient.getQueryData(key);
+      if (book) return book;
+    }
+    return undefined;
   };
 
   const resolveFromTable = (
