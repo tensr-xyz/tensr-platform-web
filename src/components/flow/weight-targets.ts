@@ -15,6 +15,12 @@ export function shareLabel(percentage: number): string {
   return `${(percentage * 100).toFixed(1)}%`;
 }
 
+/** Unweighted category share from row counts. The frequency percentage follows the active weight. */
+export function unweightedShare(count: number, answered: number): number {
+  if (!Number.isFinite(count) || !Number.isFinite(answered) || answered <= 0) return Number.NaN;
+  return count / answered;
+}
+
 export function countsFromPercents(
   codes: { code: string; percent: string }[],
   base: number

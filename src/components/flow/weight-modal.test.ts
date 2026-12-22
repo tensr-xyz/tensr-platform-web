@@ -19,6 +19,7 @@ import {
   resolveCode,
   resolveWeightedTotal,
   shareLabel,
+  unweightedShare,
   sharesMissHundred,
   targetPercents,
   targetSum,
@@ -108,6 +109,8 @@ describe('weight modal', () => {
       'East'
     );
     expect(shareLabel(0.182)).toBe('18.2%');
+    expect(shareLabel(unweightedShare(154, 800))).toBe('19.3%');
+    expect(shareLabel(unweightedShare(131, 800))).toBe('16.4%');
     expect(achievedShare(margin?.achieved || 0, 400)).toBe('25.0%');
     expect(categoryMeanWeight(100, 80)).toBe('1.25');
   });

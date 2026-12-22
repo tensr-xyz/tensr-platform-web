@@ -41,7 +41,10 @@ function respond(
 }
 
 describe('weighting screen target boxes', () => {
-  beforeEach(() => mockFlowJson.mockReset());
+  beforeEach(() => {
+    mockFlowJson.mockReset();
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  });
 
   it.each([
     ['second box typed first', [['Target percent sex 2', '50']]],
@@ -143,6 +146,95 @@ describe('weighting screen target boxes', () => {
     await screen.findByText(note, {}, { timeout: 3000 });
     expect(screen.getAllByText(note)).toHaveLength(1);
     expect(document.body.textContent).not.toContain('Saved as a new weight');
+  });
+
+  it('shows the unweighted share from the row counts, not the active weight', async () => {
+    mockFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/metadata')) {
+        return {
+          columns: [
+            {
+              name: 'region',
+              label: 'Region',
+              type: 'categorical',
+              n_unique: 5,
+              value_labels: {
+                '1': 'North',
+                '2': 'Midlands',
+                '3': 'South',
+                '4': 'London',
+                '5': 'Scotland',
+              },
+            },
+          ],
+          weight_columns: ['weight'],
+          active_weight_column: 'weight',
+        };
+      }
+      if (path.endsWith('/explore/column_frequencies')) {
+        return {
+          total_count: 800,
+          weight_column: 'weight',
+          frequencies: [
+            { value: '1', count: 154, percentage: 0.2 },
+            { value: '2', count: 131, percentage: 0.2 },
+            { value: '3', count: 163, percentage: 0.2 },
+            { value: '4', count: 249, percentage: 0.2 },
+            { value: '5', count: 103, percentage: 0.2 },
+          ],
+        };
+      }
+      return { ok: true, cells: [] };
+    });
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Add target column' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Region', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const north = await screen.findByText('North');
+    const row = north.closest('.weight-row');
+    expect(row?.textContent).toContain('19.3%');
+    expect(row?.textContent).not.toContain('20.0%');
+  });
+
+  it('keeps Save off until a target is set', async () => {
+    mockFlowJson.mockImplementation(async (path: string) =>
+      path.endsWith('/metadata') ? { columns: [], weight_columns: [] } : { ok: true, cells: [] }
+    );
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
+    const save = await screen.findByRole('button', { name: 'Save as new weight' });
+    expect(save).toBeDisabled();
+  });
+
+  it('leaves Combine with no weight selected, including a weight from another file', async () => {
+    mockFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/metadata')) {
+        return {
+          columns: [
+            { name: 'design_weight', label: 'Design weight', column_kind: 'weight' },
+            {
+              name: 'weight_2',
+              label: 'Weight from another file',
+              column_kind: 'weight',
+              producing_operation: 'linked_file_weight',
+            },
+          ],
+          weight_columns: ['design_weight', 'weight_2'],
+          active_weight_column: 'weight_2',
+        };
+      }
+      return { ok: true, cells: [] };
+    });
+    renderPanel(<WeightPanel datasetId="d1" datasets={[]} onClose={() => {}} />);
+    const combineTab = await screen.findByRole('tab', { name: 'Combine weights' });
+    fireEvent.mouseDown(combineTab);
+    fireEvent.click(combineTab);
+    const other = await screen.findByRole('button', { name: 'Weight from another file' });
+    expect(other).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Design weight' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    expect(screen.getByRole('button', { name: 'Save as new weight' })).toBeDisabled();
   });
 
   it('says the existing weight stays as it is before any preview', async () => {
