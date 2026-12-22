@@ -4,7 +4,11 @@ import type {
   AnalysisReportMetric,
   AnalysisReportTable,
 } from '@/lib/analysis-report-types';
-import { formatDecimalText, withoutEngineCopies } from '@/components/flow/result-tables';
+import {
+  bannerBookTable,
+  formatDecimalText,
+  withoutEngineCopies,
+} from '@/components/flow/result-tables';
 import {
   dedupeLeveneTables,
   isIndependentTtestRecord,
@@ -145,6 +149,42 @@ export function presentStoredReport(report: AnalysisReport, decimalPlaces: numbe
   };
 }
 
+function tableRowsMissing(table: AnalysisReportTable): boolean {
+  return !Array.isArray(table.rows) || table.rows.length === 0;
+}
+
+function syntaxTable(table: AnalysisReportTable): boolean {
+  return table.id === 'equivalent_syntax' || /syntax/i.test(table.title || '');
+}
+
+/**
+ * GET /datasets/analysis-runs/{id} drops report table rows when the reply is
+ * over the wire limit and leaves the grid on `result`. The saved page renders
+ * `report.tables`, so an empty shell would open with headers and no rows.
+ */
+export function reportWithBannerBookRows(
+  report: AnalysisReport,
+  result: Record<string, unknown> | null | undefined
+): AnalysisReport {
+  if (!result || typeof result !== 'object') return report;
+  const tables = report.tables || [];
+  if (!tables.some(table => tableRowsMissing(table) && !syntaxTable(table))) return report;
+  const book = bannerBookTable(result);
+  if (!book?.rows.length) return report;
+  return {
+    ...report,
+    tables: tables.map(table => {
+      if (!tableRowsMissing(table) || syntaxTable(table)) return table;
+      return {
+        ...table,
+        title: table.title || book.title,
+        columns: book.columns,
+        rows: book.rows,
+      };
+    }),
+  };
+}
+
 /**
  * Open-page presentation: decimals and a single Levene table.
  * The lead, title, and footer stay the ones the API stamped.
@@ -157,7 +197,8 @@ export function presentOpenReport(
     rawResult?: Record<string, unknown> | null;
   }
 ): AnalysisReport {
-  const base = presentStoredReport(report, options.decimalPlaces);
+  const filled = reportWithBannerBookRows(report, options.rawResult);
+  const base = presentStoredReport(filled, options.decimalPlaces);
   const raw = unwrapTtestRecord(options.rawResult);
   const tables = dedupeLeveneTables(base.tables || []);
   let blocks = base.blocks?.map(block =>
