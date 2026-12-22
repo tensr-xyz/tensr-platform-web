@@ -3667,6 +3667,10 @@ export function TablesBuilder({
     loadingSaved.current = false;
   });
   useEffect(() => {
+    // Opening a saved table clears the book and keeps the previous stub and
+    // banners until the new book lands. Previewing that leftover shape posts
+    // the previous table onto the new id (TEN-164 C2: T9 showed T15).
+    if (openingRef.current || openSpecIdRef.current) return;
     if (!datasetId || !stub || !banners.length || book) return;
     void runTable(false);
     // The first preview runs once a stub and a banner are both set.
