@@ -25,6 +25,33 @@ import { tableBookPath } from '@/lib/report-filter';
 import { tableListPath } from '@/lib/report-table-options';
 import { useReportFilterParam } from '@/stores/report-filter-store';
 
+/** A poll that ignores abort must not leave a slide on Preparing table (TEN-287 C2). */
+function settleOnAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    const err = new Error('The table request timed out');
+    err.name = 'TimeoutError';
+    return Promise.reject(err);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('The table request timed out');
+      err.name = 'TimeoutError';
+      reject(err);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      err => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 export type DatasetColumnsPayload = {
   columns?: {
     name?: string;
@@ -227,10 +254,10 @@ export function usePageTableBook(
       }
       if (isUsableTableBook(body)) return body;
       const pending = asPendingTablePayload(body, response.status);
-      if (pending) {
-        return resolveTablePayload(pending, { signal: combined, httpStatus: response.status });
-      }
-      return resolveTablePayload(body, { signal: combined, httpStatus: response.status });
+      const opened = pending
+        ? resolveTablePayload(pending, { signal: combined, httpStatus: response.status })
+        : resolveTablePayload(body, { signal: combined, httpStatus: response.status });
+      return settleOnAbort(opened, combined);
     },
     enabled: Boolean(datasetId && pageId && specId),
     staleTime: PROJECT_STALE_MS.page,
@@ -290,10 +317,10 @@ export function useLiveTextBooks(datasetId: string | undefined | null, specIds: 
         }
         if (isUsableTableBook(body)) return body;
         const pending = asPendingTablePayload(body, response.status);
-        if (pending) {
-          return resolveTablePayload(pending, { signal: combined, httpStatus: response.status });
-        }
-        return resolveTablePayload(body, { signal: combined, httpStatus: response.status });
+        const opened = pending
+          ? resolveTablePayload(pending, { signal: combined, httpStatus: response.status })
+          : resolveTablePayload(body, { signal: combined, httpStatus: response.status });
+        return settleOnAbort(opened, combined);
       },
       enabled: Boolean(datasetId && specId),
       staleTime: PROJECT_STALE_MS.page,
@@ -364,7 +391,9 @@ export function useDatasetTableList(
       ? ([...projectQueryKeys.tableList(datasetId || ''), 'acrossVersions'] as const)
       : projectQueryKeys.tableList(datasetId || ''),
     queryFn: () =>
-      flowJson<{ specs?: Record<string, unknown>[] }>(tableListPath(datasetId || '', across)),
+      flowJson<{ specs?: Record<string, unknown>[] }>(tableListPath(datasetId || '', across), {
+        signal: AbortSignal.timeout(30_000),
+      }),
     enabled: Boolean(datasetId),
     staleTime: PROJECT_STALE_MS.tables,
     retry: false,
@@ -453,6 +482,11 @@ export function fetchTableBook(
         : undefined;
 
       const loadOnce = async (): Promise<Record<string, unknown>> => {
+        if (init?.signal?.aborted) {
+          const err = new Error('The table request timed out');
+          err.name = 'TimeoutError';
+          throw err;
+        }
         const response = await flowFetch(path, init);
         const text = await response.text();
         let body: Record<string, unknown> = {};
@@ -476,16 +510,18 @@ export function fetchTableBook(
           return body;
         }
         const pending = asPendingTablePayload(body, response.status);
-        if (pending) {
-          return resolveTablePayload(pending, {
-            httpStatus: response.status,
-            onPending: options.onPending,
-          });
-        }
-        return resolveTablePayload(body, {
-          httpStatus: response.status,
-          onPending: options.onPending,
-        });
+        const opened = pending
+          ? resolveTablePayload(pending, {
+              signal: init?.signal,
+              httpStatus: response.status,
+              onPending: options.onPending,
+            })
+          : resolveTablePayload(body, {
+              signal: init?.signal,
+              httpStatus: response.status,
+              onPending: options.onPending,
+            });
+        return init?.signal ? settleOnAbort(opened, init.signal) : opened;
       };
 
       // Worker may finish into the table-book cache while the analysis-run result stays thin

@@ -880,6 +880,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
     }
   }, [finishedRun, projectId, section, router]);
   const page = visibleProjectSection(section);
+  // Mount the tab on the same render as the click. Waiting for the visit effect
+  // hid Chat and left Report blank, with no loading state (TEN-287).
+  const mountedTabs = markVisitedProjectTab(visitedTabs, page);
   const presenceView = useProjectPresence(projectId || null, page);
   const [cachedName, setCachedName] = useState('');
   useEffect(() => {
@@ -1207,7 +1210,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
               />
             ) : projectId ? (
               <>
-                {visitedTabs.has('chat') ? (
+                {mountedTabs.has('chat') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'chat'}
@@ -1225,7 +1228,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('details') ? (
+                {mountedTabs.has('details') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'details'}
@@ -1234,7 +1237,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <DetailsScreen project={project} datasets={datasets} onChanged={reload} />
                   </div>
                 ) : null}
-                {visitedTabs.has('sources') ? (
+                {mountedTabs.has('sources') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'sources'}
@@ -1248,7 +1251,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('responses') ? (
+                {mountedTabs.has('responses') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'responses'}
@@ -1262,7 +1265,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('interviews') ? (
+                {mountedTabs.has('interviews') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'interviews'}
@@ -1279,7 +1282,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('tables') ? (
+                {mountedTabs.has('tables') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'tables'}
@@ -1293,7 +1296,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('report') ? (
+                {mountedTabs.has('report') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'report'}
@@ -1308,7 +1311,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
+                {mountedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'apps'}

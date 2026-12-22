@@ -364,22 +364,25 @@ export function isHardAnalysisRunFetchError(error: unknown): boolean {
 
 export async function fetchAnalysisRun(
   runId: string,
-  options?: { reportFilter?: string | null }
+  options?: { reportFilter?: string | null; signal?: AbortSignal }
 ): Promise<StoredAnalysisRun | null> {
   try {
     const filter = String(options?.reportFilter || '').trim();
+    const init = options?.signal ? { signal: options.signal } : undefined;
     let row: unknown;
     if (filter) {
       // flowJson keeps the report-filter query on the same path the canvas already uses.
       const { flowJson } = await import('@/lib/flow-api');
-      row = await flowJson<unknown>(
-        `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`
-      );
+      const path = `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`;
+      row = init ? await flowJson<unknown>(path, init) : await flowJson<unknown>(path);
     } else {
-      row = await apiClient.datasets.analyze.get(runId);
+      row = init
+        ? await apiClient.datasets.analyze.get(runId, init)
+        : await apiClient.datasets.analyze.get(runId);
     }
-    return hydrateStoredAnalysisRun(row);
+    return hydrateStoredAnalysisRun(row, init);
   } catch (error) {
+    if (options?.signal?.aborted) throw error;
     // A 413 / auth failure must surface so the preview stops spinning (TEN-273 C7).
     if (isHardAnalysisRunFetchError(error)) {
       const { formatApiErrorMessage } = await import('@/lib/api-error');
@@ -413,7 +416,7 @@ export async function waitForAnalysisRun(
   const attempts = opts?.attempts ?? ANALYSIS_RUN_POLL_LIMIT;
   for (let i = 0; i < attempts; i += 1) {
     if (opts?.signal?.aborted) return null;
-    const run = await fetchAnalysisRun(runId);
+    const run = await fetchAnalysisRun(runId, { signal: opts?.signal });
     // Stop as soon as the run leaves pending — no further GETs (TEN-272).
     if (run && !storedRunIsPending(run)) return run;
     if (run) opts?.onPending?.(run);
@@ -591,7 +594,10 @@ export function normalizeStoredAnalysisRun(row: unknown): StoredAnalysisRun | nu
 }
 
 /** Follow an offloaded book, then refill table rows the wire slim removed. */
-export async function hydrateStoredAnalysisRun(row: unknown): Promise<StoredAnalysisRun | null> {
+export async function hydrateStoredAnalysisRun(
+  row: unknown,
+  options?: { signal?: AbortSignal }
+): Promise<StoredAnalysisRun | null> {
   const run = normalizeStoredAnalysisRun(row);
   if (!run) return null;
   const result = run.result;
@@ -599,7 +605,7 @@ export async function hydrateStoredAnalysisRun(row: unknown): Promise<StoredAnal
   const bookUrl = String(result.book_url || '').trim();
   if (status !== 'external' || !bookUrl) return run;
   const { fetchExternalTableBook } = await import('@/lib/tables-async');
-  const book = await fetchExternalTableBook({ ...result, book_url: bookUrl });
+  const book = await fetchExternalTableBook({ ...result, book_url: bookUrl }, options);
   if (!row || typeof row !== 'object') return run;
   return normalizeStoredAnalysisRun({ ...(row as Record<string, unknown>), result: book });
 }
