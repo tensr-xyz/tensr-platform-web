@@ -3,11 +3,14 @@
  * Kept beside the editor so parallel lanes do not append to flow.css.
  */
 
-/* Word-boundary wrap only — never letter-column ("U/n/i/t/e/d"). */
+/* Word-boundary wrap only — never letter-column ("U/n/i/t/e/d").
+ * line-height 1.3 matches estimateTableHeight. .flow inherits 1.4, which makes
+ * each row taller than the fit, so the last rows clip inside the frame. */
 .report-editor-table-preview td {
   overflow-wrap: break-word;
   word-break: normal;
   hyphens: manual;
+  line-height: 1.3;
 }
 
 .report-editor-table-preview td:first-child {
