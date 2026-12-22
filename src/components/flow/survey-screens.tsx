@@ -183,6 +183,7 @@ import type { SavedAudience } from '@/components/flow/audience-panel';
 import { BannerAddPicker, bannerChipClass } from '@/components/flow/table-banner-picker';
 import { CellStatsPopover, type SummaryColumnKind } from '@/components/flow/cell-stats-popover';
 import {
+  audienceBannerSizeLabel,
   bannerRefLabel,
   bannerRefsFromSpec,
   bannerRequestItems,
@@ -4517,6 +4518,12 @@ export function TablesBuilder({
                   {banners.map(ref => {
                     const key = tableBannerKey(ref);
                     const label = bannerRefLabel(ref, labelFor);
+                    const audience =
+                      ref.kind === 'audience'
+                        ? audiences.find(item => String(item.name || '').trim() === ref.name)
+                        : undefined;
+                    const size = audience ? audienceBannerSizeLabel(audience) : '';
+                    const chipLabel = size ? `${label} · ${size}` : label;
                     return (
                       <span key={key} className={bannerChipClass(ref)}>
                         {ref.kind === 'column' ? (
@@ -4533,7 +4540,7 @@ export function TablesBuilder({
                             }
                           />
                         ) : (
-                          <span className="tables-chip-label">{label}</span>
+                          <span className="tables-chip-label">{chipLabel}</span>
                         )}
                         <Button
                           className="tables-chip-clear"
