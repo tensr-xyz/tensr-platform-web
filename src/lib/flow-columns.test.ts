@@ -904,6 +904,65 @@ describe('question kind', () => {
       )
     ).toBe('single');
   });
+
+  it('keeps Coffee spend numeric and the satisfaction reason open on a 60-row page', () => {
+    const { questionKind } = jest.requireActual('./flow-columns');
+    const spend = Array.from({ length: 60 }, (_, index) => 8.5 + index * 0.73);
+    const reasons = [
+      'Staff seem rushed',
+      'Nice place to sit and work',
+      'Not enough seating',
+      'Consistent quality',
+      'Decent oat milk options',
+      'Friendly staff',
+      'Queues are too long',
+      'Too expensive for what it is',
+      'Coffee is always good',
+      'Convenient location near work',
+      'Prices went up again',
+    ];
+    const reasonPage = Array.from({ length: 60 }, (_, index) =>
+      index % 3 === 0 ? '' : reasons[index % reasons.length]
+    );
+    expect(
+      questionKind(
+        {
+          name: 'spend_month',
+          label: 'Monthly spend on coffee out of home (GBP)',
+          type: 'numeric',
+          measure: 'scale',
+          n_unique: 757,
+          n_rows: 800,
+        },
+        spend
+      )
+    ).toBe('numeric');
+    expect(
+      questionKind(
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          n_rows: 800,
+        },
+        reasonPage
+      )
+    ).toBe('open');
+    expect(
+      questionKind(
+        {
+          name: 'nps_brewco',
+          label: 'How likely are you to recommend Brew & Co to a friend? (0-10)',
+          type: 'numeric',
+          measure: 'scale',
+          n_unique: 12,
+          n_rows: 800,
+        },
+        [6, 10, 8, 7, 10, 6, 8, 7, 3, 9, 5, 4]
+      )
+    ).toMatch(/^scale /);
+  });
 });
 
 describe('outline weights and multi stems', () => {
