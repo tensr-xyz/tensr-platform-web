@@ -31,6 +31,8 @@ export const BASE_ATTACH_MAX_GAP = 0.03;
 export const READABLE_TABLE_HEIGHT = 0.35;
 export const MIDSLIDE_TABLE_Y = 0.45;
 export const FOOTER_BASE_Y = 0.85;
+/** Text boxes thinner than this read as a vertical letter strip (QA: Left 96% / Width 4%). */
+export const MIN_TEXT_FRAME_WIDTH = 0.2;
 
 function area(frame: ReportFrame): number {
   return Math.max(0, frame.w) * Math.max(0, frame.h);
@@ -174,7 +176,10 @@ export function pageNeedsLayoutRepair(page: ReportPage | null | undefined): bool
     pageHasSqueezedPrimaryTable(page) ||
     pageHasUndersizedPrimaryTable(page) ||
     pageHasGluedLiveText(page) ||
-    pageHasDetachedBaseLines(page)
+    pageHasDetachedBaseLines(page) ||
+    pageHasDuplicateBaseLines(page) ||
+    pageHasSqueezedTextFrame(page) ||
+    pageHasSevereOverlap(page)
   );
 }
 
@@ -184,7 +189,10 @@ export function pageNeedsFullTidy(page: ReportPage | null | undefined): boolean 
     pageHasFooterCollapse(page) ||
     pageHasSqueezedPrimaryTable(page) ||
     pageHasUndersizedPrimaryTable(page) ||
-    pageHasGluedLiveText(page)
+    pageHasGluedLiveText(page) ||
+    pageHasDuplicateBaseLines(page) ||
+    pageHasSqueezedTextFrame(page) ||
+    pageHasSevereOverlap(page)
   );
 }
 
@@ -193,7 +201,9 @@ export function pageNeedsFullTidy(page: ReportPage | null | undefined): boolean 
  * table when there is no room. Does not reflow the rest of the page (C1).
  */
 export function snapBaseLinesUnderTables(page: ReportPage): ReportPage {
-  const objects = page.objects.map(obj => ({ ...obj, frame: { ...obj.frame } }));
+  const objects = dropDuplicateBaseLines(
+    page.objects.map(obj => ({ ...obj, frame: { ...obj.frame } }))
+  );
   const tablesById = new Map(
     objects.filter(obj => obj.kind === 'table' || obj.kind === 'chart').map(obj => [obj.id, obj])
   );
@@ -403,7 +413,101 @@ function isBaseLine(obj: ReportObject): boolean {
   const text = String(obj.text || '')
     .trim()
     .toLowerCase();
-  return text.startsWith('sample size') || text.startsWith('base:');
+  // Muse QA: identical "Base" objects (no colon) stacked in the footer strip.
+  return (
+    text.startsWith('sample size') ||
+    text === 'base' ||
+    text.startsWith('base:') ||
+    text.startsWith('base ')
+  );
+}
+
+/**
+ * Keep at most one base line per table (and one unbound base for a lone table).
+ * Muse QA: slide with 256 identical Base objects near the bottom.
+ */
+export function dropDuplicateBaseLines(objects: ReportObject[]): ReportObject[] {
+  const tables = objects.filter(
+    obj => !obj.hidden && (obj.kind === 'table' || obj.kind === 'chart')
+  );
+  const tableIds = new Set(tables.map(obj => obj.id));
+  const kept: ReportObject[] = [];
+  const keptForTable = new Set<string>();
+  let unboundKept = false;
+
+  for (const obj of objects) {
+    if (obj.hidden || !isBaseLine(obj)) {
+      kept.push(obj);
+      continue;
+    }
+    const sourceId = obj.binding?.sourceObjectId || '';
+    if (sourceId && tableIds.has(sourceId)) {
+      if (keptForTable.has(sourceId)) continue;
+      keptForTable.add(sourceId);
+      kept.push(obj);
+      continue;
+    }
+    // Unbound / orphan base: keep one when there is a single table to attach to.
+    if (tables.length === 1) {
+      const onlyId = tables[0]!.id;
+      if (keptForTable.has(onlyId) || unboundKept) continue;
+      keptForTable.add(onlyId);
+      unboundKept = true;
+      kept.push(obj);
+      continue;
+    }
+    if (unboundKept) continue;
+    unboundKept = true;
+    kept.push(obj);
+  }
+  return kept;
+}
+
+/** True when more base lines exist than tables can own (Muse: 256 Bases). */
+export function pageHasDuplicateBaseLines(page: ReportPage | null | undefined): boolean {
+  const visible = (page?.objects || []).filter(obj => !obj.hidden);
+  const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
+  const bases = visible.filter(isBaseLine);
+  if (bases.length <= 1) return false;
+  return bases.length > Math.max(1, tables.length);
+}
+
+/**
+ * True when a visible text box is crushed into a thin vertical strip
+ * (TEN-294 / TEN-299 Muse: subtitle Left 96% Width 4%).
+ */
+export function pageHasSqueezedTextFrame(page: ReportPage | null | undefined): boolean {
+  for (const obj of page?.objects || []) {
+    if (obj.hidden || obj.kind !== 'text' || isBaseLine(obj)) continue;
+    if (obj.frame.w + 1e-9 < MIN_TEXT_FRAME_WIDTH) return true;
+  }
+  return false;
+}
+
+/**
+ * Expand thin text frames so copy is readable. Prefer growing left when the box
+ * sits on the right edge (fitSpanOnPage had shrunk w to 1−x).
+ */
+export function repairSqueezedTextFrames(page: ReportPage): ReportPage {
+  let changed = false;
+  const objects = page.objects.map(obj => {
+    if (obj.hidden || obj.kind !== 'text' || isBaseLine(obj)) return obj;
+    if (obj.frame.w + 1e-9 >= MIN_TEXT_FRAME_WIDTH) return obj;
+    changed = true;
+    const need = MIN_TEXT_FRAME_WIDTH - obj.frame.w;
+    const leftGrow = Math.min(need, Math.max(0, obj.frame.x - CONTENT_X));
+    let x = Math.max(CONTENT_X, obj.frame.x - leftGrow);
+    let w = Math.max(MIN_TEXT_FRAME_WIDTH, obj.frame.w + (obj.frame.x - x));
+    if (x + w > 0.98) {
+      w = Math.max(MIN_TEXT_FRAME_WIDTH, 0.98 - x);
+    }
+    if (w < MIN_TEXT_FRAME_WIDTH) {
+      x = CONTENT_X;
+      w = Math.min(FULL_TABLE_WIDTH, Math.max(MIN_TEXT_FRAME_WIDTH, 0.98 - x));
+    }
+    return { ...obj, frame: { ...obj.frame, x, w } };
+  });
+  return changed ? { ...page, objects } : page;
 }
 
 /**
@@ -475,12 +579,14 @@ function framesOverlap(a: ReportFrame, b: ReportFrame, pad = 0.005): boolean {
  * After tidy, pageHasSevereOverlap must be false (L24).
  */
 export function tidyPageLayout(page: ReportPage): ReportPage {
-  const visible = dropDuplicateTables(
-    page.objects.map(obj => {
+  const prepared = repairSqueezedTextFrames({
+    ...page,
+    objects: page.objects.map(obj => {
       const next = { ...obj, frame: { ...obj.frame } };
       return obj.kind === 'text' ? applyGluedTextRepair(next) : next;
-    })
-  );
+    }),
+  });
+  const visible = dropDuplicateBaseLines(dropDuplicateTables(prepared.objects));
   const titles = visible.filter(isTitleLike);
   const tables = visible.filter(obj => obj.kind === 'table' || obj.kind === 'chart');
   const bases = visible.filter(isBaseLine);
@@ -520,8 +626,15 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       const fontPt = Number(live.textStyle?.fontSizePt) || 14;
       bandH = Math.max(bandH, estimateTextBandHeight(String(live.text || ''), liveWidth, fontPt));
     }
-    for (const callout of callouts) {
-      bandH = Math.max(bandH, Math.min(0.16, Math.max(0.08, callout.frame.h || 0.1)));
+    const calloutHeights = callouts.map(callout =>
+      Math.min(0.16, Math.max(0.08, callout.frame.h || 0.1))
+    );
+    if (calloutHeights.length) {
+      // Two shapes (arrow + Add a note) stack. The band must fit the stack
+      // or the lower shape lands on the table (QA 21 Dec slides 2 and 5).
+      const stackH =
+        calloutHeights.reduce((sum, h) => sum + h, 0) + 0.01 * (calloutHeights.length - 1);
+      bandH = Math.max(bandH, stackH);
     }
     const bandTop = cursorY;
     let liveX = CONTENT_X;
