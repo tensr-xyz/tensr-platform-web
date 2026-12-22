@@ -213,6 +213,7 @@ import {
 } from '@/components/flow/report-view';
 import { AppsScreen } from '@/components/flow/apps-screen';
 import { ShareDialog } from '@/components/flow/share-dialog';
+import { bannerBookCardView } from '@/lib/banner-book-card';
 import {
   bannerBookMembershipIds,
   ExportDialog,
@@ -6969,6 +6970,12 @@ function ReportScreen({
     savedTotalLiveRef.current = next;
     return next;
   }, [overviewQuery.data, bannerReportDocument.data, surveyPassLive]);
+  const bannerTablesLoaded =
+    Array.isArray(overviewQuery.data?.tables) || (surveyPassLive && savedTotalLiveRef.current > 0);
+  const bannerCard = bannerBookCardView({
+    tablesLoaded: bannerTablesLoaded,
+    savedTotal,
+  });
 
   const writeFindings = useCallback(
     (nextTables: ReportTable[], nextSegment: string | null, nextCut: RowCut[] | null) => {
@@ -7672,6 +7679,14 @@ function ReportScreen({
       setError('Save a table before building a banner book.');
       return;
     }
+    if (!bannerCard.downloadReady) {
+      setError(
+        bannerTablesLoaded
+          ? 'Save a table before building a banner book.'
+          : 'Still counting saved tables. Try again in a moment.'
+      );
+      return;
+    }
     setError('');
     setBannerReady(null);
     setNote('Preparing the banner book');
@@ -8248,9 +8263,7 @@ function ReportScreen({
             <Card>
               <div className="report-tags">
                 <span>.XLSX</span>
-                <span>
-                  {savedTotal} table{savedTotal === 1 ? '' : 's'}
-                </span>
+                <span>{bannerCard.countLabel}</span>
               </div>
               <div>
                 <h3>Banner book</h3>
@@ -8266,7 +8279,7 @@ function ReportScreen({
               </div>
               <Button
                 type="button"
-                disabled={busy !== ''}
+                disabled={busy !== '' || (!bannerReady && !bannerCard.downloadReady)}
                 onClick={() =>
                   bannerReady && !busy
                     ? run('banner-ready', downloadReadyBannerBook)
