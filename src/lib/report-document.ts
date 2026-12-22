@@ -13,7 +13,11 @@ import {
   type ReportTheme,
 } from '@/lib/report-theme';
 import { nextFreeFrame } from '@/lib/report-free-frame';
-import { placeBaseLineUnderTable, snapBaseLinesUnderTables } from '@/lib/report-page-layout';
+import {
+  dropDuplicateBaseLines,
+  placeBaseLineUnderTable,
+  snapBaseLinesUnderTables,
+} from '@/lib/report-page-layout';
 import { normalizePageSize, type PageAspectId } from '@/lib/report-page-size';
 import { normalizeSlidesChartPalette, normalizeSlidesChartType } from '@/lib/slides-chart-settings';
 import { fitText, frameToPt, wrapTextLines } from '@/lib/text-fit';
@@ -280,19 +284,52 @@ function clamp01(value: unknown, fallback: number): number {
   return number;
 }
 
-function fitSpanOnPage(start: number, size: number): { start: number; size: number } {
-  const minSize = 0.02;
+function fitSpanOnPage(
+  start: number,
+  size: number,
+  options?: { minSize?: number }
+): { start: number; size: number } {
+  const minSize = options?.minSize && options.minSize > 0 ? options.minSize : 0.02;
   let origin = start;
   let span = Math.max(minSize, size);
+  // Prefer pulling the origin left when the remaining strip is narrower than
+  // minSize (TEN-294 / TEN-299: Left 96% / Width 4% letter-column).
+  if (origin + span > 1 || 1 - origin < minSize) {
+    origin = Math.max(0, Math.min(origin, 1 - minSize));
+    span = Math.max(minSize, Math.min(span, 1 - origin));
+  }
   if (origin + span > 1) span = Math.max(minSize, 1 - origin);
   if (origin + span > 1) origin = Math.max(0, 1 - span);
-  return { start: origin, size: Math.min(span, 1 - origin) };
+  const startOut = Math.round(origin * 1e6) / 1e6;
+  const sizeOut = Math.round(Math.min(span, 1 - startOut) * 1e6) / 1e6;
+  return { start: startOut, size: sizeOut };
 }
 
 export function normalizeFrame(raw: unknown): ReportFrame {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const horizontal = fitSpanOnPage(clamp01(source.x, 0.06), clamp01(source.w ?? source.width, 0.4));
   const vertical = fitSpanOnPage(clamp01(source.y, 0.1), clamp01(source.h ?? source.height, 0.3));
+  return {
+    x: horizontal.start,
+    y: vertical.start,
+    w: horizontal.size,
+    h: vertical.size,
+  };
+}
+
+/** Text frames keep a usable minimum width so copy is not a vertical letter strip. */
+export function normalizeTextFrame(raw: unknown): ReportFrame {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const horizontal = fitSpanOnPage(
+    clamp01(source.x, 0.06),
+    clamp01(source.w ?? source.width, 0.4),
+    {
+      minSize: 0.2,
+    }
+  );
+  const vertical = fitSpanOnPage(clamp01(source.y, 0.1), clamp01(source.h ?? source.height, 0.3), {
+    minSize: 0.04,
+  });
   return {
     x: horizontal.start,
     y: vertical.start,
@@ -1856,10 +1893,13 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     .toLowerCase() as ReportObjectKind;
   if (!OBJECT_KINDS.has(kind)) return null;
   const slotId = String(source.slot_id || source.slotId || '').trim() || null;
-  let frame = normalizeFrame(source.frame || source.box);
+  let frame =
+    kind === 'text'
+      ? normalizeTextFrame(source.frame || source.box)
+      : normalizeFrame(source.frame || source.box);
   if (slotId && !(source.frame || source.box)) {
     const slotted = frameForSlot(layoutId, slotId);
-    if (slotted) frame = slotted;
+    if (slotted) frame = kind === 'text' ? normalizeTextFrame(slotted) : slotted;
   }
   const nested =
     source.source && typeof source.source === 'object'
@@ -4068,13 +4108,33 @@ export function setPageFooter(
  * TEN-299: place the line directly under the table; shrink the table when the page has
  * no room. Never clamp the base (or other objects) into a shared footer strip.
  */
+function looksLikeBaseLineLabel(obj: ReportObject): boolean {
+  if (obj.binding?.kind === 'sample_size') return true;
+  if (obj.kind !== 'text') return false;
+  const text = String(obj.text || '')
+    .trim()
+    .toLowerCase();
+  return (
+    text.startsWith('sample size') ||
+    text === 'base' ||
+    text.startsWith('base:') ||
+    text.startsWith('base ')
+  );
+}
+
 export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportDocument {
   const doc = normalizeReportDocument(document);
   // Always snap existing sample-size lines under their tables, even when the
   // report-wide auto base line is off (author-placed bases must stay attached).
+  // Dedupe first so a corrupted page with hundreds of Base copies cannot grow.
   let next: ReportDocument = {
     ...doc,
-    pages: doc.pages.map(page => snapBaseLinesUnderTables(page)),
+    pages: doc.pages.map(page =>
+      snapBaseLinesUnderTables({
+        ...page,
+        objects: dropDuplicateBaseLines(page.objects),
+      })
+    ),
   };
   if (!next.pageFooter.baseLine) return next;
   for (const page of next.pages) {
@@ -4088,10 +4148,10 @@ export function ensureAutoBaseLines(document: ReportDocument | unknown): ReportD
         obj => obj.kind === 'table' && (obj.runId || obj.pinId || obj.tableSpecId)
       );
       const covered = current.objects.some(obj => {
-        if (obj.binding?.kind !== 'sample_size') return false;
-        if (obj.binding.sourceObjectId === table.id) return true;
+        if (!looksLikeBaseLineLabel(obj)) return false;
+        if (obj.binding?.sourceObjectId === table.id) return true;
         // An unlinked base covers the page only when there is one table it can belong to.
-        return !obj.binding.sourceObjectId && tablesOnPage.length === 1;
+        return !obj.binding?.sourceObjectId && tablesOnPage.length === 1;
       });
       if (covered) continue;
       const liveTable = current.objects.find(obj => obj.id === table.id) || table;
