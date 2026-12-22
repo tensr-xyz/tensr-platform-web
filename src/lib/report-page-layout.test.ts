@@ -20,6 +20,7 @@ import {
   pageHasDuplicateBaseLines,
   pageHasGluedLiveText,
   pageHasSevereOverlap,
+  pageNeedsLayoutRepair,
   pageHasSqueezedPrimaryTable,
   pageHasSqueezedTextFrame,
   pageHasUndersizedPrimaryTable,
@@ -1284,6 +1285,81 @@ describe('TEN-294/299 Muse: duplicate bases and squeezed subtitle', () => {
           obj.binding?.kind === 'sample_size'
       );
       expect(labels).toHaveLength(1);
+    }
+  });
+
+  it('keeps the arrow and Add a note above the table after repair', () => {
+    const page = {
+      id: 'reach',
+      title: 'Reach overview',
+      objects: [
+        {
+          id: 'title',
+          kind: 'text' as const,
+          text: 'Reach overview',
+          text_style: { font_size_pt: 22, bold: true },
+          frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.08 },
+          z_index: 1,
+        },
+        {
+          id: 'live',
+          kind: 'text' as const,
+          text: 'Top 14.2% two box is among readers',
+          text_style: { font_size_pt: 18, bold: true },
+          frame: { x: 0.06, y: 0.16, w: 0.88, h: 0.05 },
+          z_index: 2,
+        },
+        {
+          id: 'table-a',
+          kind: 'table' as const,
+          table_spec_id: 'spec-ft',
+          frame: { x: 0.06, y: 0.58, w: 0.6, h: 0.12 },
+          z_index: 3,
+        },
+        {
+          id: 'arrow',
+          kind: 'shape' as const,
+          shape_type: 'arrow',
+          frame: { x: 0.62, y: 0.55, w: 0.12, h: 0.1 },
+          z_index: 4,
+        },
+        {
+          id: 'note',
+          kind: 'shape' as const,
+          shape_type: 'callout',
+          text: 'Add a note',
+          frame: { x: 0.66, y: 0.52, w: 0.28, h: 0.16 },
+          z_index: 5,
+        },
+        {
+          id: 'base',
+          kind: 'text' as const,
+          text: 'Base',
+          binding: { kind: 'sample_size' as const, source_object_id: 'table-a' },
+          frame: { x: 0.06, y: 0.9, w: 0.88, h: 0.05 },
+          z_index: 6,
+        },
+      ],
+    };
+    expect(pageHasSevereOverlap(page as any)).toBe(true);
+    expect(pageNeedsLayoutRepair(page as any)).toBe(true);
+    const { document, repairedPageIds } = repairCollapsedDocument(
+      normalizeReportDocument({ pages: [page] })
+    );
+    expect(repairedPageIds).toContain('reach');
+    const out = document.pages[0]!;
+    const table = out.objects.find(obj => obj.kind === 'table')!;
+    const live = out.objects.find(obj => obj.id === 'live')!;
+    const shapes = out.objects.filter(obj => obj.kind === 'shape');
+    expect(table.frame.h).toBeGreaterThan(0.35);
+    expect(live.frame.h).toBeGreaterThanOrEqual(0.08);
+    expect(pageHasSevereOverlap(out)).toBe(false);
+    for (const shape of shapes) {
+      expect(frameOverlapRatio(shape.frame, table.frame)).toBeLessThanOrEqual(0.05);
+      expect(shape.frame.y + shape.frame.h).toBeLessThanOrEqual(table.frame.y + 0.005);
+    }
+    if (shapes.length === 2) {
+      expect(frameOverlapRatio(shapes[0]!.frame, shapes[1]!.frame)).toBeLessThanOrEqual(0.05);
     }
   });
 });

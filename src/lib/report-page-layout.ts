@@ -178,7 +178,8 @@ export function pageNeedsLayoutRepair(page: ReportPage | null | undefined): bool
     pageHasGluedLiveText(page) ||
     pageHasDetachedBaseLines(page) ||
     pageHasDuplicateBaseLines(page) ||
-    pageHasSqueezedTextFrame(page)
+    pageHasSqueezedTextFrame(page) ||
+    pageHasSevereOverlap(page)
   );
 }
 
@@ -190,7 +191,8 @@ export function pageNeedsFullTidy(page: ReportPage | null | undefined): boolean 
     pageHasUndersizedPrimaryTable(page) ||
     pageHasGluedLiveText(page) ||
     pageHasDuplicateBaseLines(page) ||
-    pageHasSqueezedTextFrame(page)
+    pageHasSqueezedTextFrame(page) ||
+    pageHasSevereOverlap(page)
   );
 }
 
@@ -624,8 +626,15 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       const fontPt = Number(live.textStyle?.fontSizePt) || 14;
       bandH = Math.max(bandH, estimateTextBandHeight(String(live.text || ''), liveWidth, fontPt));
     }
-    for (const callout of callouts) {
-      bandH = Math.max(bandH, Math.min(0.16, Math.max(0.08, callout.frame.h || 0.1)));
+    const calloutHeights = callouts.map(callout =>
+      Math.min(0.16, Math.max(0.08, callout.frame.h || 0.1))
+    );
+    if (calloutHeights.length) {
+      // Two shapes (arrow + Add a note) stack. The band must fit the stack
+      // or the lower shape lands on the table (QA 21 Dec slides 2 and 5).
+      const stackH =
+        calloutHeights.reduce((sum, h) => sum + h, 0) + 0.01 * (calloutHeights.length - 1);
+      bandH = Math.max(bandH, stackH);
     }
     const bandTop = cursorY;
     let liveX = CONTENT_X;
