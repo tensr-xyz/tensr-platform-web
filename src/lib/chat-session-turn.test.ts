@@ -96,14 +96,14 @@ describe('restoredChatAnswer', () => {
     expect(restoredChatAnswer({ user: 'Hi', answer: '' })).toBe('');
   });
 
-  it('falls back to the unfinished stub only when steps ran and nothing else remains', () => {
+  it('does not restore an unfinished stub when steps ran and nothing else remains', () => {
     expect(
       restoredChatAnswer({
         user: 'Go ahead',
         answer: '',
         steps: [{ name: 'model', message: 'Reading the request' }],
       })
-    ).toBe(EMPTY_TURN_ANSWER);
+    ).toBe('This turn is still running. Nothing has been reported yet.');
   });
 });
 

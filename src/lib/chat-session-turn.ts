@@ -101,16 +101,17 @@ export function turnEndedWithoutAnswer(turn: {
 /**
  * Text shown when reopening a chat. Prefer the stored reply; if it was lost or is only a
  * placeholder ("The results are ready."), use the result lead so a finished analysis is
- * not "did not finish" and not a bare stub.
+ * not "did not finish" and not a bare stub. An unfinished stub restores as continuing.
  */
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
   const stored = (turn.answer || '').trim();
   const lead = displayLead('', turn.tool_results).trim();
   if (lead) return lead;
-  if (stored && !isStubReply(stored)) return stored;
-  if (stored) return stored;
-  return turn.steps?.length ? EMPTY_TURN_ANSWER : '';
+  if (stored && !isUnfinishedStoredAnswer(stored)) return stored;
+  // TEN-242 Muse: a stored unfinished stub is not a finished reply on reopen.
+  if (!stored && !(turn.steps?.length || 0)) return '';
+  return CONTINUING_TURN_ANSWER;
 }
 
 /** How many saved turns already answered this question. */
