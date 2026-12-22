@@ -165,6 +165,8 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Jaccard Drivers': 'jaccard jaccard coefficient drivers themes coded open end',
     'Hierarchical Bayes Drivers':
       'hb hierarchical bayes bayesian drivers stacked brands key drivers',
+    'Van Westendorp': 'pricing price psm price sensitivity meter van westendorp acceptable price',
+    'Gabor-Granger': 'pricing price gabor granger gabor-granger price ladder demand revenue',
   };
   return blobs[menuName];
 }
