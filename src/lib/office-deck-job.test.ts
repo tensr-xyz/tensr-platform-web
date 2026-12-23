@@ -2,6 +2,7 @@ import {
   estimateOfficeDeckSeconds,
   exportOverviewDeckAndDownload,
   groupReportExportPages,
+  isAppendixExportPage,
   isExportableReportPage,
   officeDeckJobIsLive,
   officeDeckJobIsQueued,
@@ -35,6 +36,12 @@ describe('reportPageGroupKey', () => {
     expect(reportPageGroupKey('Executive summary', 'Study intro')).toBe('summary');
     expect(reportPageGroupKey('Insights', 'Where respondents are based')).toBe('insights');
     expect(reportPageGroupKey('Appendix', 'Region')).toBe('appendix');
+  });
+
+  it('maps Report Evidence question pages onto the appendix toggle', () => {
+    expect(reportPageGroupKey('Evidence', 'Region')).toBe('appendix');
+    expect(isAppendixExportPage({ title: 'Region', section: 'Evidence' })).toBe(true);
+    expect(reportPageGroupKey('Insights', 'Where respondents are based')).toBe('insights');
   });
 });
 

@@ -270,7 +270,8 @@ export function reportPageGroupKey(section: string, title: string): ReportPageGr
   const hay = `${section} ${title}`.toLowerCase();
   if (/exec|summary|study brief|study intro|context/.test(hay)) return 'summary';
   if (/insight|finding/.test(hay)) return 'insights';
-  if (/appendix|question/.test(hay)) return 'appendix';
+  // Client decks store one slide per question under section Evidence (TEN-154).
+  if (/appendix|question|evidence/.test(hay)) return 'appendix';
   return 'other';
 }
 
