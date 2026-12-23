@@ -50,9 +50,11 @@ export function defaultPrivacyPayload(): InterviewPrivacyPayload {
 export function InterviewsPrivacyPanel({
   privacy,
   onToggle,
+  readOnly = false,
 }: {
   privacy: InterviewPrivacyPayload;
   onToggle: (key: keyof InterviewPrivacySettings, value: boolean) => void;
+  readOnly?: boolean;
 }) {
   const settings = privacy.settings || defaultPrivacyPayload().settings!;
   const participants = privacy.participants || [];
@@ -70,6 +72,7 @@ export function InterviewsPrivacyPanel({
           <span>Redact names, phones, emails</span>
           <Switch
             checked={settings.redact_names_phones_emails !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('redact_names_phones_emails', value)}
             aria-label="Redact names, phones, emails"
           />
@@ -78,6 +81,7 @@ export function InterviewsPrivacyPanel({
           <span>Redact addresses and employers</span>
           <Switch
             checked={settings.redact_addresses_employers !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('redact_addresses_employers', value)}
             aria-label="Redact addresses and employers"
           />
@@ -86,6 +90,7 @@ export function InterviewsPrivacyPanel({
           <span>Pseudonyms in reports and exports</span>
           <Switch
             checked={settings.pseudonyms_in_reports_exports !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('pseudonyms_in_reports_exports', value)}
             aria-label="Pseudonyms in reports and exports"
           />

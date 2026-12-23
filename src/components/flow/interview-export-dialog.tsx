@@ -7,7 +7,8 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { downloadStartedJob } from '@/lib/dataset-job';
+import { flowFetch, readableApiError } from '@/lib/flow-api';
+import { downloadBlobFile } from '@/lib/table-check-xlsx';
 import './interview-export-dialog.css';
 
 export type InterviewExportKind = 'coded_passages' | 'quotes_deck';
@@ -66,11 +67,17 @@ export function InterviewExportDialog({
     setBusy(true);
     setError(null);
     try {
-      await downloadStartedJob(
-        `/api/projects/${projectId}/interviews/export`,
-        interviewExportFilename(kinds),
-        { method: 'POST', body: JSON.stringify({ kinds }) }
-      );
+      const response = await flowFetch(`/api/projects/${projectId}/interviews/export`, {
+        method: 'POST',
+        body: JSON.stringify({ kinds }),
+      });
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(readableApiError(text, response.statusText, response.status));
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error('The export came back empty.');
+      downloadBlobFile(interviewExportFilename(kinds), blob);
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');

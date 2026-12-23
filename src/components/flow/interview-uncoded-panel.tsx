@@ -35,12 +35,14 @@ export function InterviewUncodedPanel({
   projectId,
   sourceId,
   refreshKey = 0,
+  canEdit = true,
   onChanged,
   onJumpToPassage,
 }: {
   projectId: string;
   sourceId?: string | null;
   refreshKey?: number;
+  canEdit?: boolean;
   onChanged?: () => void;
   onJumpToPassage?: (passageId: string) => void;
 }) {
@@ -103,51 +105,56 @@ export function InterviewUncodedPanel({
                 {row.sample_quote ? (
                   <p className="interview-uncoded-quote">“{row.sample_quote}”</p>
                 ) : null}
-                <div className="interview-uncoded-actions">
-                  <Button
-                    type="button"
-                    className="flow-btn primary"
-                    disabled={Boolean(busyLabel)}
-                    onClick={() => {
-                      if (!row.label) return;
-                      setBusyLabel(row.label);
-                      setError('');
-                      void flowJson(`/api/projects/${projectId}/interview-uncoded/add-suggestion`, {
-                        method: 'POST',
-                        body: JSON.stringify({
-                          label: row.label,
-                          keywords: row.keywords || [],
-                          sample_quote: row.sample_quote || null,
-                          source_id: sourceId || null,
-                        }),
-                      })
-                        .then(() => {
-                          setBusyLabel('');
-                          load();
-                          onChanged?.();
-                        })
-                        .catch(err => {
-                          setBusyLabel('');
-                          setError(
-                            err instanceof Error ? err.message : 'Could not add suggested code'
-                          );
-                        });
-                    }}
-                  >
-                    {busyLabel === row.label ? 'Adding…' : 'Add to frame'}
-                  </Button>
-                  <Button
-                    type="button"
-                    className="flow-btn"
-                    disabled={Boolean(busyLabel)}
-                    onClick={() => {
-                      if (!row.label) return;
-                      setSkipped(current => [...current, row.label!.toLowerCase()]);
-                    }}
-                  >
-                    Skip
-                  </Button>
-                </div>
+                {canEdit ? (
+                  <div className="interview-uncoded-actions">
+                    <Button
+                      type="button"
+                      className="flow-btn primary"
+                      disabled={Boolean(busyLabel)}
+                      onClick={() => {
+                        if (!row.label) return;
+                        setBusyLabel(row.label);
+                        setError('');
+                        void flowJson(
+                          `/api/projects/${projectId}/interview-uncoded/add-suggestion`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              label: row.label,
+                              keywords: row.keywords || [],
+                              sample_quote: row.sample_quote || null,
+                              source_id: sourceId || null,
+                            }),
+                          }
+                        )
+                          .then(() => {
+                            setBusyLabel('');
+                            load();
+                            onChanged?.();
+                          })
+                          .catch(err => {
+                            setBusyLabel('');
+                            setError(
+                              err instanceof Error ? err.message : 'Could not add suggested code'
+                            );
+                          });
+                      }}
+                    >
+                      {busyLabel === row.label ? 'Adding…' : 'Add to frame'}
+                    </Button>
+                    <Button
+                      type="button"
+                      className="flow-btn"
+                      disabled={Boolean(busyLabel)}
+                      onClick={() => {
+                        if (!row.label) return;
+                        setSkipped(current => [...current, row.label!.toLowerCase()]);
+                      }}
+                    >
+                      Skip
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -167,7 +174,7 @@ export function InterviewUncodedPanel({
               {localUncoded.map(row => (
                 <li key={row.passage_id || row.label}>
                   <span>{row.label || row.snippet}</span>
-                  {row.passage_id && onJumpToPassage ? (
+                  {canEdit && row.passage_id && onJumpToPassage ? (
                     <Button
                       type="button"
                       className="flow-btn link"
