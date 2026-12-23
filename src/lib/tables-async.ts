@@ -72,19 +72,19 @@ export function isUsableTableBook(body: Record<string, unknown> | null | undefin
  */
 export function isExternalTablePayload(
   body: Record<string, unknown> | null | undefined
-): body is Record<string, unknown> & { status: string; book_url: string } {
+): body is Record<string, unknown> & { status: string; book_url?: string; result_url?: string } {
   if (!body || typeof body !== 'object') return false;
   const status = String(body.status || '').toLowerCase();
-  const url = String(body.book_url || '').trim();
+  const url = String(body.book_url || body.result_url || '').trim();
   return status === 'external' && Boolean(url);
 }
 
 /** Fetch a short-lived book URL (S3 or memory). Merges envelope metadata when useful. */
 export async function fetchExternalTableBook(
-  body: Record<string, unknown> & { book_url: string },
+  body: Record<string, unknown> & { book_url?: string; result_url?: string },
   opts?: { signal?: AbortSignal }
 ): Promise<Record<string, unknown>> {
-  const url = String(body.book_url || '').trim();
+  const url = String(body.book_url || body.result_url || '').trim();
   if (!url) {
     const err = new Error('Tensr could not open that saved table. Try again in a moment.');
     (err as Error & { status?: number }).status = 502;
