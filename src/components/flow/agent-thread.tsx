@@ -1757,6 +1757,7 @@ export function useAgentThread({
     datasetId,
     projectId,
     qualChat,
+    interviewCount,
   };
 }
 
@@ -2559,52 +2560,52 @@ export function AgentThreadColumn({
           }
           return <p className="flow-error">{shownStatus}</p>;
         })()}
-      </div>
-      {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
-        <div className="chat-next-steps" aria-label="Suggested next steps">
-          <div className="chat-next-steps-label">Next steps</div>
-          <div className="chat-next-steps-chips">
-            {thread.nextSteps.map(step => (
-              <Button
-                key={step.n}
-                className="chat-next-step"
-                type="button"
-                disabled={thread.runBusy || thread.status === 'Thinking…'}
-                onClick={() => thread.send(step.prompt)}
-              >
-                {step.n} · {step.label}
-              </Button>
-            ))}
+        {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
+          <div className="chat-next-steps" aria-label="Suggested next steps">
+            <div className="chat-next-steps-label">Next steps</div>
+            <div className="chat-next-steps-chips">
+              {thread.nextSteps.map(step => (
+                <Button
+                  key={step.n}
+                  className="chat-next-step"
+                  type="button"
+                  disabled={thread.runBusy || thread.status === 'Thinking…'}
+                  onClick={() => thread.send(step.prompt)}
+                >
+                  {step.n} · {step.label}
+                </Button>
+              ))}
+            </div>
+            <p className="chat-next-steps-hint">Type a number to run one.</p>
           </div>
-          <p className="chat-next-steps-hint">Type a number to run one.</p>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {thread.awayNote ? (
         <div className="chat-away-note" role="status">
           <span>Long run finished while you were away</span>
           <span className="chat-away-note-meta">· browser notification</span>
         </div>
       ) : null}
+      {thread.qualChat && (thread.interviewCount || 0) > 0 ? (
+        <ChatScopePicker
+          projectId={thread.projectId || undefined}
+          value={thread.chatScope}
+          onChange={thread.setChatScope}
+        />
+      ) : null}
       {thread.qualChat ? (
-        <>
-          <ChatScopePicker
-            projectId={thread.projectId || undefined}
-            value={thread.chatScope}
-            onChange={thread.setChatScope}
-          />
-          <QualSuggestedPrompts
-            payload={
-              thread.resultView.qualSuggestedPrompts as
-                | { groups?: Array<{ name: string; prompts: string[] }> }
-                | null
-                | undefined
-            }
-            onPick={prompt => {
-              thread.setQuestion(prompt);
-              void thread.send(prompt);
-            }}
-          />
-        </>
+        <QualSuggestedPrompts
+          payload={
+            thread.resultView.qualSuggestedPrompts as
+              | { groups?: Array<{ name: string; prompts: string[] }> }
+              | null
+              | undefined
+          }
+          onPick={prompt => {
+            thread.setQuestion(prompt);
+            void thread.send(prompt);
+          }}
+        />
       ) : null}
       <FlowComposer
         layout="thread"

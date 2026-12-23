@@ -197,6 +197,10 @@ export function ChatScopePicker({
     };
   }, [projectId, onChange]);
 
+  const showSegments = segmentOptions.length > 0;
+  const showConcepts = conceptOptions.length > 0;
+  if (projectId && optionsLoaded && !showSegments && !showConcepts) return null;
+
   const apply = async () => {
     const next: ChatScope = {
       segments: segment ? [segment] : [],
@@ -230,32 +234,36 @@ export function ChatScopePicker({
       ) : null}
       {open ? (
         <div className="chat-scope-panel" data-testid="chat-scope-panel">
-          <label className="chat-scope-field">
-            Segment
-            <ChoiceSelect
-              aria-label="Segment filter"
-              value={segment}
-              placeholder="Any"
-              onValueChange={setSegment}
-              options={[
-                { value: '', label: 'Any' },
-                ...segmentOptions.map(s => ({ value: s, label: `@${s}` })),
-              ]}
-            />
-          </label>
-          <label className="chat-scope-field">
-            # Concept
-            <ChoiceSelect
-              aria-label="Concept filter"
-              value={concept}
-              placeholder="Any"
-              onValueChange={setConcept}
-              options={[
-                { value: '', label: 'Any' },
-                ...conceptOptions.map(c => ({ value: c, label: `#${c}` })),
-              ]}
-            />
-          </label>
+          {showSegments ? (
+            <label className="chat-scope-field">
+              Segment
+              <ChoiceSelect
+                aria-label="Segment filter"
+                value={segment}
+                placeholder="Any"
+                onValueChange={setSegment}
+                options={[
+                  { value: '', label: 'Any' },
+                  ...segmentOptions.map(s => ({ value: s, label: `@${s}` })),
+                ]}
+              />
+            </label>
+          ) : null}
+          {showConcepts ? (
+            <label className="chat-scope-field">
+              # Concept
+              <ChoiceSelect
+                aria-label="Concept filter"
+                value={concept}
+                placeholder="Any"
+                onValueChange={setConcept}
+                options={[
+                  { value: '', label: 'Any' },
+                  ...conceptOptions.map(c => ({ value: c, label: `#${c}` })),
+                ]}
+              />
+            </label>
+          ) : null}
           <Button type="button" className="chat-next-step" onClick={apply}>
             Apply to later messages
           </Button>

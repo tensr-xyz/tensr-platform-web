@@ -18,49 +18,11 @@ type Props = {
   onPick?: (prompt: string) => void;
 };
 
-const FALLBACK: QualPromptGroup[] = [
-  {
-    name: 'Explore',
-    prompts: ['What themes come up around switching?', 'Who talks about switching the most?'],
-  },
-  {
-    name: 'Analyze',
-    prompts: [
-      'How do 18-34 and 35+ differ on switching?',
-      'Show similarities and differences on switching.',
-    ],
-  },
-  {
-    name: 'Suggest',
-    prompts: [
-      'What follow-ups would deepen the switching story?',
-      'Which segments should we probe next?',
-    ],
-  },
-  {
-    name: 'Test',
-    prompts: ['Is switching stronger for 18-34 than 35+?', 'Which themes look like outliers?'],
-  },
-  {
-    name: 'Write',
-    prompts: [
-      'Draft a finding on switching for both age bands.',
-      'Write a short comparison headline with counts.',
-    ],
-  },
-  {
-    name: 'Verify',
-    prompts: [
-      'Verify the claim that most people want switching.',
-      'Show supporting and contradicting evidence for switching.',
-    ],
-  },
-];
-
 /** TEN-305 C46: Explore / Analyze / Suggest / Test / Write / Verify chips. */
 export function QualSuggestedPrompts({ payload, onPick }: Props) {
-  const groups = payload?.groups?.length ? payload.groups : FALLBACK;
+  const groups = payload?.groups?.length ? payload.groups : [];
   const [active, setActive] = useState(groups[0]?.name || 'Explore');
+  if (!groups.length) return null;
   const current = groups.find(g => g.name === active) || groups[0];
 
   return (

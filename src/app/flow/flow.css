@@ -3668,12 +3668,17 @@ select.flow-input {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  min-width: 0;
+  flex: 1;
   text-align: left;
 }
 
 .chat-recipe-option small {
   color: var(--color-muted);
   font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .chat-model-menu {
@@ -3681,6 +3686,8 @@ select.flow-input {
   flex-direction: column;
   gap: 10px;
   width: 300px;
+  max-height: min(70vh, 480px);
+  overflow: auto;
   font-size: 13px;
 }
 
@@ -3698,11 +3705,12 @@ select.flow-input {
   flex-direction: column;
   border: 1px solid var(--color-line);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .chat-model-list button {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   height: auto;
   border: 0;
@@ -3711,6 +3719,8 @@ select.flow-input {
   color: var(--color-ink);
   font-size: 13px;
   padding: 9px 12px;
+  white-space: normal;
+  text-align: left;
 }
 
 .chat-model-list button + button {
@@ -3978,6 +3988,14 @@ select.flow-input {
   box-shadow: 0 1px 2px #1b1c1a14;
 }
 
+.chat-mode-hint {
+  margin: 0;
+  padding: 0 10px 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .chat-sources {
   gap: 6px;
   padding-left: 4px;
@@ -4024,6 +4042,7 @@ select.flow-input {
 
 .chat-scroll {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -4069,6 +4088,7 @@ select.flow-input {
 
 .chat-next-step {
   height: auto;
+  max-width: 100%;
   padding: 6px 11px;
   border: 1px solid var(--color-line);
   border-radius: 999px;
@@ -4077,6 +4097,8 @@ select.flow-input {
   font-size: 13px;
   font-weight: 400;
   line-height: 16px;
+  white-space: normal;
+  text-align: left;
 }
 
 .chat-next-step:hover {
