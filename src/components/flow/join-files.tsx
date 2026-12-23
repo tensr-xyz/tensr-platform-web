@@ -430,6 +430,26 @@ export function defaultJoinPicks(
   return { left: nextLeft, right: nextRight };
 }
 
+/**
+ * The other file Join should open on: the first listed file that shares an ID
+ * column with the open file. Empty when none of the loaded files share one.
+ */
+export function joinPartnerId(
+  leftId: string,
+  ids: string[],
+  columnsById: Record<string, JoinColumn[]>
+): string {
+  const left = columnsById[leftId];
+  if (!left?.length) return '';
+  for (const id of ids) {
+    if (!id || id === leftId) continue;
+    const right = columnsById[id];
+    if (!right?.length) continue;
+    if (sharedIdOptions(left, right).length) return id;
+  }
+  return '';
+}
+
 export function JoinFiles({
   projectId,
   datasets,
@@ -459,6 +479,7 @@ export function JoinFiles({
   const [report, setReport] = useState<MergeReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rightChosen, setRightChosen] = useState(false);
 
   const fileIdKey = files.map(file => datasetRowId(file)).join('|');
   useEffect(() => {
@@ -481,7 +502,7 @@ export function JoinFiles({
   }));
 
   useEffect(() => {
-    const needed = [leftId, rightId].filter(Boolean);
+    const needed = files.map(file => datasetRowId(file)).filter(Boolean);
     const missing = needed.filter(id => !columnsById[id]);
     if (!missing.length) return;
     let cancelled = false;
@@ -501,7 +522,28 @@ export function JoinFiles({
     return () => {
       cancelled = true;
     };
-  }, [leftId, rightId, columnsById]);
+    // fileIdKey covers the listed files; columnsById only grows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileIdKey, columnsById]);
+
+  useEffect(() => {
+    if (rightChosen || !leftId) return;
+    const ids = fileIdKey ? fileIdKey.split('|') : [];
+    if (!ids.length || ids.some(id => !columnsById[id])) return;
+    const rightColumnsNow = columnsById[rightId];
+    const leftColumnsNow = columnsById[leftId];
+    if (
+      rightId &&
+      rightId !== leftId &&
+      leftColumnsNow?.length &&
+      rightColumnsNow?.length &&
+      sharedIdOptions(leftColumnsNow, rightColumnsNow).length
+    ) {
+      return;
+    }
+    const partner = joinPartnerId(leftId, ids, columnsById);
+    if (partner && partner !== rightId) setRightId(partner);
+  }, [rightChosen, leftId, rightId, fileIdKey, columnsById]);
 
   const pairKey = leftId && rightId && leftId !== rightId ? `${leftId}|${rightId}` : '';
   useEffect(() => {
@@ -683,7 +725,10 @@ export function JoinFiles({
           aria-label="Second file"
           noun="file"
           value={rightId}
-          onValueChange={setRightId}
+          onValueChange={value => {
+            setRightChosen(true);
+            setRightId(value);
+          }}
           options={fileOptions.filter(option => option.value !== leftId)}
         />
         <ChoiceSelect
