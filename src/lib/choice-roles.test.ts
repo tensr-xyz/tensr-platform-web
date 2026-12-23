@@ -7,8 +7,11 @@ import {
   choiceVariablesProblem,
   conjointBodyFromRoles,
   maxdiffAnalyzeBody,
+  maxdiffDialogColumns,
+  maxdiffMappingProblem,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  suggestMaxdiffRoles,
 } from './choice-roles';
 
 describe('choice column roles', () => {
@@ -279,5 +282,92 @@ describe('save choice variables', () => {
     expect(
       CHOICE_VARIABLE_GROUPS.filter(group => group.itemsOnly).map(group => group.title)
     ).toEqual(['Preference shares', 'Top items for reach (TURF)']);
+  });
+});
+
+describe('MaxDiff Analyse roles', () => {
+  const choiceFixture = [
+    { name: 'resp_id', label: 'Respondent ID' },
+    { name: 'segment', label: 'Shopper segment' },
+    { name: 'weight', label: 'Weight', column_kind: 'weight' },
+    { name: 'md_t1_shown1', label: 'MaxDiff task 1: item 1 shown' },
+    { name: 'md_t1_best', label: 'MaxDiff task 1: most important' },
+    { name: 'md_t1_worst', label: 'MaxDiff task 1: least important' },
+    { name: 'md_t2_shown1', label: 'MaxDiff task 2: item 1 shown' },
+    { name: 'md_t2_best', label: 'MaxDiff task 2: most important' },
+    { name: 'md_t2_worst', label: 'MaxDiff task 2: least important' },
+    { name: 'cbc_t1_choice', label: 'CBC task 1: which option would you choose?' },
+    { name: 'pi_concept_A', label: 'How likely would you be to buy Concept A?' },
+  ];
+
+  it('marks every MaxDiff task, the weight, and the segment from the stored labels', () => {
+    const roles = suggestMaxdiffRoles(choiceFixture);
+    expect(roles.md_t1_best).toBe('best');
+    expect(roles.md_t1_worst).toBe('worst');
+    expect(roles.md_t2_best).toBe('best');
+    expect(roles.md_t2_worst).toBe('worst');
+    expect(roles.md_t1_shown1).toBe('shown');
+    expect(roles.md_t2_shown1).toBe('shown');
+    expect(roles.weight).toBe('weight');
+    expect(roles.segment).toBe('segment');
+    expect(roles.resp_id).toBe('respondent');
+    expect(roles.cbc_t1_choice).toBe('ignore');
+    expect(roles.pi_concept_A).toBe('ignore');
+    expect(maxdiffMappingProblem(roles, choiceFixture)).toBeNull();
+  });
+
+  it('reads renamed MaxDiff columns from the labels, not from the names', () => {
+    const renamed = [
+      { name: 'v001', label: 'MaxDiff task 1: most important' },
+      { name: 'v002', label: 'MaxDiff task 1: least important' },
+      { name: 'v003', label: 'MaxDiff task 1: item 1 shown' },
+      { name: 'v004', label: 'MaxDiff task 2: most important' },
+      { name: 'v005', label: 'MaxDiff task 2: least important' },
+      { name: 'v006', label: 'MaxDiff task 2: item 1 shown' },
+      { name: 'mass', label: 'Weight', column_kind: 'weight' },
+      { name: 'group', label: 'Shopper segment' },
+    ];
+    const roles = suggestMaxdiffRoles(renamed);
+    expect(roles.v001).toBe('best');
+    expect(roles.v005).toBe('worst');
+    expect(roles.v006).toBe('shown');
+    expect(roles.mass).toBe('weight');
+    expect(roles.group).toBe('segment');
+    expect(maxdiffMappingProblem(roles, renamed)).toBeNull();
+  });
+
+  it('keeps Run off until every task is marked and the weight is not an attribute', () => {
+    const roles = suggestMaxdiffRoles(choiceFixture);
+    expect(maxdiffMappingProblem({ ...roles, md_t2_best: 'attribute' }, choiceFixture)).toBe(
+      'Mark every MaxDiff task as best'
+    );
+    expect(maxdiffMappingProblem({ ...roles, weight: 'attribute' }, choiceFixture)).toBe(
+      'Mark the weight column as weight'
+    );
+    expect(maxdiffMappingProblem({ ...roles, segment: 'attribute' }, choiceFixture)).toBe(
+      'Mark the segment column as segment'
+    );
+  });
+
+  it('lists best, worst, weight, and segment before the shown columns', () => {
+    const roles = suggestMaxdiffRoles(choiceFixture);
+    const listed = maxdiffDialogColumns(
+      choiceFixture.map(column => column.name),
+      roles
+    );
+    expect(listed.slice(0, 6)).toEqual([
+      'md_t1_best',
+      'md_t2_best',
+      'md_t1_worst',
+      'md_t2_worst',
+      'weight',
+      'segment',
+    ]);
+  });
+
+  it('still leaves suggestChoiceRoles unmapped from the column name', () => {
+    expect(suggestChoiceRoles(['md_t1_best', 'md_t1_worst', 'weight']).md_t1_best).toBe(
+      'attribute'
+    );
   });
 });

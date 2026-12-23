@@ -31,8 +31,11 @@ import {
   choiceVariablesBody,
   choiceVariablesProblem,
   maxdiffAnalyzeBody,
+  maxdiffDialogColumns,
+  maxdiffMappingProblem,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  suggestMaxdiffRoles,
   type ChoiceRole,
   type ChoiceVariableKey,
 } from '@/lib/choice-roles';
@@ -141,7 +144,17 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [products, setProducts] = useState('A: brand=West, price=2\nB: brand=North, price=4');
   const [sensitivity, setSensitivity] = useState('price=2, 3, 4');
 
-  const roleMap = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+  const suggestedRoles =
+    mode === 'maxdiff' ? suggestMaxdiffRoles(roleColumns) : suggestChoiceRoles(roleColumns);
+  const roleMap = Object.keys(roles).length ? roles : suggestedRoles;
+  const columnLabel = (column: string) => {
+    const hit = schema?.find(item => item.name === column);
+    const label = hit?.label?.trim();
+    return label || column;
+  };
+  const listedColumns = mode === 'maxdiff' ? maxdiffDialogColumns(columns, roleMap) : columns;
+  const maxdiffProblem =
+    mode === 'maxdiff' && pane === 'analyse' ? maxdiffMappingProblem(roleMap, roleColumns) : null;
 
   useEffect(() => {
     if (!open || !initialBody) return;
@@ -271,16 +284,21 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runAnalysis = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'maxdiff'
+        ? suggestMaxdiffRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
     const named = (role: ChoiceRole) =>
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
-      if (!named('best') || !named('worst')) throw new Error('Mark the best and worst columns');
+      const problem = maxdiffMappingProblem(current, roleColumns);
+      if (problem) throw new Error(problem);
       const built = maxdiffAnalyzeBody({
         roles: current,
         columns,
         items: '',
-        segment,
+        segment: named('segment') || segment,
         individual,
         savedOp:
           estimate === 'counting'
@@ -293,30 +311,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       const op = built.op;
       const parameters = built.body;
       const payload = await apiClient.datasets.analyze.run(datasetId, op, parameters);
-      const raw = (payload.result || {}) as {
-        method_note?: string;
-        hb_note?: string;
-        lead?: string;
-        summary?: string;
-        rank?: string[];
-        item_labels?: Record<string, string>;
-        preference_shares?: number[];
-      };
-      const labels = raw.item_labels || {};
-      const ranked = (raw.rank || []).map(code => labels[String(code)] || String(code));
-      const topShare =
-        Array.isArray(raw.preference_shares) && raw.preference_shares.length && ranked[0]
-          ? `${ranked[0]} leads with preference share ${(Number(raw.preference_shares[0]) * 100).toFixed(1)}%`
-          : '';
-      setSummary(
-        raw.lead ||
-          raw.summary ||
-          raw.hb_note ||
-          raw.method_note ||
-          topShare ||
-          (ranked.length ? `Ranked ${ranked.slice(0, 5).join(', ')}` : 'MaxDiff finished')
-      );
-      // Same MaxDiff card as chat: focus the result tab (QA: not only the dialog line).
+      // One MaxDiff card, the same as chat. The dialog does not repeat a second summary.
       openAnalysisResultTab({
         op,
         envelope: payload,
@@ -405,7 +400,11 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runSaveVariables = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'maxdiff'
+        ? suggestMaxdiffRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
     const segmentCount = Number(segments);
     const problem = choiceVariablesProblem({
       mode,
@@ -705,10 +704,12 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </SelectContent>
               </Select>
             </Label>
-            <ul className="max-h-48 space-y-1 overflow-auto">
-              {columns.map(column => (
-                <li key={column} className="flex items-center gap-2">
-                  <span className="w-40 truncate">{column}</span>
+            <ul className="max-h-72 space-y-2 overflow-auto">
+              {listedColumns.map(column => (
+                <li key={column} className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 whitespace-normal break-words text-xs leading-snug">
+                    {columnLabel(column)}
+                  </span>
                   <Select
                     value={roleMap[column] || 'attribute'}
                     onValueChange={value =>
@@ -732,6 +733,9 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </li>
               ))}
             </ul>
+            {maxdiffProblem ? (
+              <p className="text-xs text-muted-foreground">{maxdiffProblem}</p>
+            ) : null}
             <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
               <span className="font-medium text-foreground">Defaults. </span>
               {mode === 'cbc' ? `method ${estimate}, layout ${layout}` : `method ${estimate}`}
@@ -994,7 +998,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   const current = Object.keys(roles).length ? roles : roleMap;
                   const has = (role: ChoiceRole) => Object.values(current).includes(role);
                   return mode === 'maxdiff'
-                    ? !has('best') || !has('worst')
+                    ? Boolean(maxdiffMappingProblem(current, roleColumns))
                     : !has('chosen') || !has('task') || !has('attribute');
                 })())
             }
