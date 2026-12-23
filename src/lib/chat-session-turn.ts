@@ -101,7 +101,8 @@ export function turnEndedWithoutAnswer(turn: {
 /**
  * Text shown when reopening a chat. Prefer the stored reply; if it was lost or is only a
  * placeholder ("The results are ready."), use the result lead so a finished analysis is
- * not "did not finish" and not a bare stub.
+ * not "did not finish" and not a bare stub. An unfinished stub with no finding
+ * restores as continuing, so a reopen does not tell the reader to ask again.
  */
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
@@ -110,6 +111,7 @@ export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   const lead = displayLead(finding, turn.tool_results).trim();
   if (lead) return lead;
   if (stored && !isStubReply(stored)) return stored;
+  if (stored && isUnfinishedStoredAnswer(stored)) return CONTINUING_TURN_ANSWER;
   if (stored) return stored;
   return turn.steps?.length ? EMPTY_TURN_ANSWER : '';
 }
