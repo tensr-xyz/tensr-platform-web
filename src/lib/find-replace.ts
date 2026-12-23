@@ -36,7 +36,11 @@ export const FIND_REPLACE_SCOPE_CHIPS: {
   { scope: 'variable_labels', label: 'Question & answer labels' },
 ];
 
-export const DEFAULT_FIND_REPLACE_SCOPES: FindReplaceScope[] = ['report_text', 'table_labels'];
+export const DEFAULT_FIND_REPLACE_SCOPES: FindReplaceScope[] = [
+  'report_text',
+  'table_labels',
+  'variable_labels',
+];
 
 export function toggleFindReplaceScope(
   scopes: FindReplaceScope[],

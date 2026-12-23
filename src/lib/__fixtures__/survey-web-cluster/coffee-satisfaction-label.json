@@ -1,0 +1,5 @@
+{
+  "source": "tests/acceptance/fixtures/coffee/coffee_tracker_demo.sav",
+  "name": "sat_reason",
+  "label": "Why did you give that satisfaction score?"
+}
