@@ -1262,9 +1262,9 @@ export function InterviewsScreen({
           ) : null}
         </div>
         {mainView === 'grids' ? (
-          <InterviewGridsScreen projectId={projectId} />
+          <InterviewGridsScreen projectId={projectId} canEdit={canEdit} />
         ) : mainView === 'content-report' ? (
-          <InterviewContentReportScreen projectId={projectId} />
+          <InterviewContentReportScreen projectId={projectId} canEdit={canEdit} />
         ) : mainView === 'quote-finder' ? (
           <QuoteFinderPanel projectId={projectId} onAskInChat={onAskInChat} />
         ) : mainView === 'scorecard' ? (
@@ -1273,6 +1273,7 @@ export function InterviewsScreen({
           <ConceptsScreen
             projectId={projectId}
             guideText={guideText}
+            canEdit={canEdit}
             interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
           />
         ) : mainView === 'participant-quality' ? (

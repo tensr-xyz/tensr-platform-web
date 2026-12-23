@@ -81,10 +81,12 @@ export function ConceptsScreen({
   projectId,
   guideText = '',
   interviews = [],
+  canEdit = true,
 }: {
   projectId: string;
   guideText?: string;
   interviews?: { id: string; filename?: string }[];
+  canEdit?: boolean;
 }) {
   const [concepts, setConcepts] = useState<QualConcept[]>([]);
   const [cards, setCards] = useState<ConceptCard[]>([]);
@@ -298,14 +300,16 @@ export function ConceptsScreen({
           </div>
           <h1 className="concepts-screen-title">Concepts</h1>
         </div>
-        <div className="concepts-screen-actions">
-          <Button type="button" variant="outline" onClick={() => void copyConcepts()}>
-            Copy · Paste concepts
-          </Button>
-          <Button type="button" onClick={() => void runAnalysis()} disabled={busy}>
-            Run concept analysis
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className="concepts-screen-actions">
+            <Button type="button" variant="outline" onClick={() => void copyConcepts()}>
+              Copy · Paste concepts
+            </Button>
+            <Button type="button" onClick={() => void runAnalysis()} disabled={busy}>
+              Run concept analysis
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {error ? <p className="concepts-muted">{error}</p> : null}
@@ -382,41 +386,45 @@ export function ConceptsScreen({
       {emptyLabel ? (
         <div className="concepts-empty-banner" data-testid="concepts-empty-banner">
           <p>{emptyLabel}</p>
-          <div className="concepts-empty-actions">
-            <Button type="button" variant="ghost" onClick={() => setEditorOpen(true)}>
-              Add synonyms
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => void runAnalysis()}
-              disabled={busy}
-            >
-              Retry
-            </Button>
-            <Button type="button" variant="ghost" onClick={() => void dismissEmpty()}>
-              Dismiss
-            </Button>
-          </div>
+          {canEdit ? (
+            <div className="concepts-empty-actions">
+              <Button type="button" variant="ghost" onClick={() => setEditorOpen(true)}>
+                Add synonyms
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void runAnalysis()}
+                disabled={busy}
+              >
+                Retry
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => void dismissEmpty()}>
+                Dismiss
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      <div className="concepts-screen-actions">
-        <Button type="button" variant="outline" onClick={() => setEditorOpen(open => !open)}>
-          {editorOpen ? 'Hide concept list' : 'Edit concepts'}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void suggestFromGuide()}
-          disabled={busy}
-        >
-          Suggest from guide
-        </Button>
-        <Button type="button" variant="outline" onClick={addBlankConcept}>
-          Add concept
-        </Button>
-      </div>
+      {canEdit ? (
+        <div className="concepts-screen-actions">
+          <Button type="button" variant="outline" onClick={() => setEditorOpen(open => !open)}>
+            {editorOpen ? 'Hide concept list' : 'Edit concepts'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void suggestFromGuide()}
+            disabled={busy}
+          >
+            Suggest from guide
+          </Button>
+          <Button type="button" variant="outline" onClick={addBlankConcept}>
+            Add concept
+          </Button>
+        </div>
+      ) : null}
 
       {editorOpen ? (
         <div className="concepts-editor" data-testid="concepts-editor">

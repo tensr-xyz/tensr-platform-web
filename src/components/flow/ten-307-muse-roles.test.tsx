@@ -7,6 +7,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { InterviewsScreen } from './interviews-screen';
 import { ParticipantsSegmentsScreen } from './participants-segments-screen';
+import { InterviewGridsScreen } from './interview-grids-screen';
+import { InterviewContentReportScreen } from './interview-content-report-screen';
+import { ConceptsScreen } from './concepts-screen';
 
 const flowJson = jest.fn();
 
@@ -90,6 +93,31 @@ describe('TEN-307 Muse interview roles', () => {
     expect(screen.queryByRole('button', { name: 'Fix names or roles' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Segments from sheet' })).toBeNull();
     expect(screen.queryByLabelText('Select P01')).toBeNull();
+  });
+
+  it('hides grid, content report, and concept edits when the role cannot edit', async () => {
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('/interview-grids')) return Promise.resolve({ grids: [] });
+      if (String(path).includes('/interview-content-report'))
+        return Promise.resolve({ reports: [] });
+      if (String(path).includes('/concepts')) return Promise.resolve({ concepts: [], cards: [] });
+      return Promise.resolve({});
+    });
+    const grids = render(<InterviewGridsScreen projectId="proj-1" canEdit={false} />);
+    await waitFor(() => expect(screen.getByText(/No grids yet/)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'New grid' })).toBeNull();
+    grids.unmount();
+    const report = render(<InterviewContentReportScreen projectId="proj-1" canEdit={false} />);
+    await waitFor(() => expect(screen.getByText(/No content report yet/)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Build content report' })).toBeNull();
+    expect(screen.queryByLabelText('Discussion guide')).toBeNull();
+    report.unmount();
+    render(<ConceptsScreen projectId="proj-1" canEdit={false} />);
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Concepts' })).toBeInTheDocument()
+    );
+    expect(screen.queryByRole('button', { name: 'Run concept analysis' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit concepts' })).toBeNull();
   });
 
   it('lets the project shell edit only for owner or editor', () => {
