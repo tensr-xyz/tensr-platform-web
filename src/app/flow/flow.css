@@ -10748,6 +10748,10 @@ a.chat-result-top {
   gap: 8px;
 }
 
+.interviews-toolbar {
+  flex-wrap: wrap;
+}
+
 .interviews-back {
   color: var(--color-muted);
   font-size: 13px;
