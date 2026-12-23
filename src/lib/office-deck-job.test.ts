@@ -2,6 +2,7 @@ import {
   estimateOfficeDeckSeconds,
   exportOverviewDeckAndDownload,
   groupReportExportPages,
+  isAppendixExportPage,
   isExportableReportPage,
   officeDeckJobIsLive,
   officeDeckJobIsQueued,
@@ -35,6 +36,12 @@ describe('reportPageGroupKey', () => {
     expect(reportPageGroupKey('Executive summary', 'Study intro')).toBe('summary');
     expect(reportPageGroupKey('Insights', 'Where respondents are based')).toBe('insights');
     expect(reportPageGroupKey('Appendix', 'Region')).toBe('appendix');
+  });
+
+  it('maps Report Evidence question pages onto the appendix toggle', () => {
+    expect(reportPageGroupKey('Evidence', 'Region')).toBe('appendix');
+    expect(isAppendixExportPage({ title: 'Region', section: 'Evidence' })).toBe(true);
+    expect(reportPageGroupKey('Insights', 'Where respondents are based')).toBe('insights');
   });
 });
 
@@ -115,6 +122,52 @@ describe('pagesFromReportDocument / groupReportExportPages', () => {
     expect(groups.find(group => group.key === 'appendix')?.defaultExpanded).toBe(false);
     expect(groups.find(group => group.key === 'summary')?.pages).toHaveLength(1);
     expect(groups.find(group => group.key === 'appendix')?.pages).toHaveLength(2);
+  });
+
+  it('puts Evidence question slides in the appendix group so the toggle can drop them', () => {
+    const pages = pagesFromReportDocument({
+      pages: [
+        {
+          id: 'exec',
+          title: 'Executive summary',
+          section: 'Executive summary',
+          objects: [{ kind: 'text', text: '• Finding one' }],
+        },
+        {
+          id: 'i1',
+          title: 'Where respondents are based',
+          section: 'Insights',
+          objects: [{ table_spec_id: 'spec-region' }],
+        },
+        {
+          id: 'folder',
+          title: 'Evidence',
+          section: 'Evidence',
+          objects: [{ kind: 'text', text: 'Evidence' }],
+        },
+        {
+          id: 'q1',
+          title: 'Region',
+          section: 'Evidence',
+          objects: [{ table_spec_id: 'spec-region-q' }],
+        },
+        {
+          id: 'q2',
+          title: 'Profession',
+          section: 'Evidence',
+          objects: [{ table_spec_id: 'spec-prof' }],
+        },
+      ],
+    });
+    expect(pages.map(page => page.id)).toEqual(['exec', 'i1', 'q1', 'q2']);
+    const appendixIds = pages.filter(page => isAppendixExportPage(page)).map(page => page.id);
+    expect(appendixIds).toEqual(['q1', 'q2']);
+    const groups = groupReportExportPages(pages);
+    expect(groups.find(group => group.key === 'appendix')?.pages.map(page => page.id)).toEqual([
+      'q1',
+      'q2',
+    ]);
+    expect(groups.find(group => group.key === 'other')).toBeUndefined();
   });
 
   it('lists Executive summary pages in the Summary group', () => {
