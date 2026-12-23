@@ -165,6 +165,7 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
       ],
       'Survey techniques': [
         'Full survey analysis',
+        'Standout stats',
         'TURF',
         'Driver Analysis',
         'Penalty Analysis',

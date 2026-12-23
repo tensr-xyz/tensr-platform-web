@@ -80,6 +80,7 @@ import {
   VanWestendorpDialog,
 } from '@/components/templates/analysis/agency-dialogs';
 import { InterestingTablesDialog } from '@/components/flow/interesting-tables-dialog';
+import { StandoutStatsDialog } from '@/components/flow/standout-stats-dialog';
 import { SummaryTablesMenuDialog } from '@/components/flow/summary-tables-menu-dialog';
 import {
   ClassifierScoreAnswersMenuDialog,
@@ -184,6 +185,7 @@ const DIALOG_MENU: Record<string, AnalysisComponent> = {
   'Brand Funnel': FunnelDialog,
   'Summary tables': SummaryTablesMenuDialog,
   'Interesting tables': InterestingTablesDialog,
+  'Standout stats': StandoutStatsDialog,
   // Legacy alias — production menu keeps a single MaxDiff entry.
   'MaxDiff (counting / MNL)': MaxDiffDialog,
   'Lag Cases': LagCasesDialog,
