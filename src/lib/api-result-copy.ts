@@ -32,13 +32,26 @@ function fieldOn(item: ApiResultCopyItem, keys: string[]): string {
   return '';
 }
 
+/** A re-render that kept only the base and the weight, with no finding. */
+export function baseOnlyLead(text: string): boolean {
+  const line = typeof text === 'string' ? text.trim() : '';
+  if (!line || !line.includes('n =')) return false;
+  if (!line.includes('Weighted by') && !line.includes('Unweighted')) return false;
+  if (line.includes('%') || line.includes('reaches') || line.includes('Spearman')) return false;
+  return true;
+}
+
 /** The lead the API stamped, otherwise the answer the API sent, unchanged. */
 export function displayLead(answer: string, results?: ApiResultCopyItem[]): string {
+  const prose = typeof answer === 'string' ? answer : '';
   for (const item of results || []) {
     const lead = fieldOn(item, ['lead', 'line']);
-    if (lead) return lead;
+    if (!lead) continue;
+    // A saved finding stays on screen when the reopened line is only the base.
+    if (baseOnlyLead(lead) && prose.trim() && !baseOnlyLead(prose)) return prose;
+    return lead;
   }
-  return typeof answer === 'string' ? answer : '';
+  return prose;
 }
 
 /** The title the API stamped on the result. */
