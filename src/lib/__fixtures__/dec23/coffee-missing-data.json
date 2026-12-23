@@ -1,0 +1,14 @@
+{
+  "procedure": "prep_playbook",
+  "summary": {
+    "title": "Analysis results",
+    "line": "4 column(s) have missing values (994 cell(s) total). I'll impute them with the series mean for numeric columns and the most frequent value for categorical columns (`impute-missing`, method=series_mean)."
+  },
+  "blank_procedure_lead": {
+    "lead": "n = 800. Unweighted.",
+    "title": "n = 800",
+    "problems": [],
+    "statistic": "generic",
+    "ok": true
+  }
+}

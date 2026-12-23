@@ -1,0 +1,24 @@
+[
+  {
+    "ok": true,
+    "name": "run_operations",
+    "procedure": "build_client_deck",
+    "run_id": "standout-run",
+    "analysis_type": "standout_stats",
+    "request_body": null,
+    "summary": {
+      "pending": true,
+      "progress_message": "Scanning 12 of 94 questions"
+    },
+    "error": null,
+    "result": {
+      "ok": true,
+      "procedure": "build_client_deck",
+      "pending": true,
+      "status": "pending",
+      "run_id": "standout-run",
+      "dataset_id": "da66475f-a2c1-4fcf-b7c0-d517dc364c6b",
+      "progress_message": "Scanning 12 of 94 questions"
+    }
+  }
+]

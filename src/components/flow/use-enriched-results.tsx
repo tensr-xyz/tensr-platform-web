@@ -29,13 +29,26 @@ function runIds(results: unknown[] | undefined): string {
       const record = item as {
         name?: unknown;
         run_id?: unknown;
-        result?: { run_id?: unknown; procedure?: unknown; job_id?: unknown; pending?: unknown };
+        analysis_type?: unknown;
+        result?: {
+          run_id?: unknown;
+          procedure?: unknown;
+          analysis_type?: unknown;
+          job_id?: unknown;
+          pending?: unknown;
+        };
       };
       const nested = record.result && typeof record.result === 'object' ? record.result : null;
       const procedure = String(record.name || nested?.procedure || '');
+      const analysisType = String(record.analysis_type || nested?.analysis_type || '');
+      // A pending standout can arrive with procedure rewritten to build_client_deck.
+      // Its analysis_type stays standout_stats, so the stored scan still loads.
+      const deck =
+        (!analysisType || analysisType === 'build_client_deck') &&
+        (procedure === 'build_client_deck' || nested?.procedure === 'build_client_deck');
       // Deck progress is polled via the client-deck job endpoint; the run id is
       // the same job id and stays pending until the worker finishes.
-      if (procedure === 'build_client_deck' || nested?.procedure === 'build_client_deck') {
+      if (deck) {
         if (nested?.pending === true || nested?.job_id) return '';
       }
       return String(record.run_id || nested?.run_id || '');

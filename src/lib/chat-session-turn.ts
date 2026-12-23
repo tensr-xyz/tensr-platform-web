@@ -106,7 +106,8 @@ export function turnEndedWithoutAnswer(turn: {
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
   const stored = (turn.answer || '').trim();
-  const lead = displayLead('', turn.tool_results).trim();
+  const finding = stored && !isStubReply(stored) ? stored : '';
+  const lead = displayLead(finding, turn.tool_results).trim();
   if (lead) return lead;
   if (stored && !isStubReply(stored)) return stored;
   if (stored) return stored;

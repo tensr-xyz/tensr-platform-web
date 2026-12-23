@@ -26,7 +26,9 @@ jest.mock('@/components/flow/connect-survey-dialog', () => ({
         <button type="button" data-testid="import-drop-zone" onClick={() => onChooseFile?.()}>
           Drop a file or browse
         </button>
-        <span>.sav .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax</span>
+        <span>
+          .sav .zsav .dta .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax
+        </span>
         {footerSlot}
       </div>
     ) : null,
