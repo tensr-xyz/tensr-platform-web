@@ -150,10 +150,21 @@ export function ReportOutputs({
     row?.scrollIntoView({ block: 'nearest' });
   }, [openRunId, phase, refreshKey, runs]);
 
+  const selectedOverview = runs.find(
+    run => run.id === selectedId && run.op === 'audience_overview'
+  );
+
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
       setDetailPhase('idle');
+      return;
+    }
+    // Overview cards are deck exports, not analysis runs (TEN-206 C9).
+    if (selectedOverview) {
+      setDetail(null);
+      setDetailPhase('ready');
+      setExportError('');
       return;
     }
     let live = true;
@@ -175,7 +186,7 @@ export function ReportOutputs({
     return () => {
       live = false;
     };
-  }, [selectedId]);
+  }, [selectedId, selectedOverview]);
 
   const pins = useProjectPins(projectId, []);
   const pinnedRuns = useMemo(() => {
@@ -245,6 +256,15 @@ export function ReportOutputs({
       }),
     }).catch(err =>
       setExportError(err instanceof Error ? err.message : 'Could not export this analysis')
+    );
+  };
+
+  const downloadOverview = (exportId: string | undefined, ext: 'pptx' | 'pdf') => {
+    if (!exportId || !selected) return;
+    const stem = (selected.title || 'audience-overview').replace(/[^\w.-]+/g, '-').slice(0, 60);
+    setExportError('');
+    void Promise.resolve(downloadExport(`/exports/${exportId}`, `${stem}.${ext}`)).catch(err =>
+      setExportError(err instanceof Error ? err.message : 'Could not download this overview')
     );
   };
 
@@ -508,98 +528,129 @@ export function ReportOutputs({
                     ))}
                   </div>
                 ) : null}
-                {!summary && !detailTables.length && detailPhase === 'ready' ? (
+                {!summary &&
+                !detailTables.length &&
+                detailPhase === 'ready' &&
+                selected.op !== 'audience_overview' ? (
                   <p className="flow-muted">This run has no stored summary.</p>
                 ) : null}
-                <div className="outputs-export">
-                  <span className="outputs-label">Export</span>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('pdf', 'analysis.pdf')}
-                  >
-                    PDF
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('docx', 'analysis.docx')}
-                  >
-                    Word
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    onClick={() => download('html', 'analysis.html')}
-                  >
-                    HTML
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('csv')}
-                  >
-                    CSV
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('md')}
-                  >
-                    Markdown
-                  </Button>
-                  <Button
-                    className="outputs-fmt"
-                    type="button"
-                    disabled={!detail}
-                    onClick={() => downloadLocal('apa')}
-                  >
-                    {OUTPUT_STYLES[outputStyle].label}
-                  </Button>
-                </div>
+                {selected.op === 'audience_overview' ? (
+                  <div className="outputs-export">
+                    <span className="outputs-label">Export</span>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!selected.exportId}
+                      onClick={() => downloadOverview(selected.exportId, 'pptx')}
+                    >
+                      PowerPoint
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!selected.pdfExportId}
+                      onClick={() => downloadOverview(selected.pdfExportId, 'pdf')}
+                    >
+                      PDF
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="outputs-export">
+                    <span className="outputs-label">Export</span>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('pdf', 'analysis.pdf')}
+                    >
+                      PDF
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('docx', 'analysis.docx')}
+                    >
+                      Word
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      onClick={() => download('html', 'analysis.html')}
+                    >
+                      HTML
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('csv')}
+                    >
+                      CSV
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('md')}
+                    >
+                      Markdown
+                    </Button>
+                    <Button
+                      className="outputs-fmt"
+                      type="button"
+                      disabled={!detail}
+                      onClick={() => downloadLocal('apa')}
+                    >
+                      {OUTPUT_STYLES[outputStyle].label}
+                    </Button>
+                  </div>
+                )}
                 {exportError && detailPhase !== 'error' ? (
                   <p className="flow-error">{exportError}</p>
                 ) : null}
               </div>
-              <div className="outputs-detail-foot">
-                <Button
-                  className="flow-btn"
-                  type="button"
-                  disabled={!detail || !selected || pinnedRuns.has(selected.id)}
-                  onClick={() => {
-                    if (!detail || !selected) return;
-                    const document = runDocument(detail);
-                    const story = pinStory(document);
-                    const datasetId = String(detail.dataset_id || '');
-                    if (!datasetId) return;
-                    void savePin(projectId, datasetId, {
-                      id: selected.id,
-                      runId: selected.id,
-                      datasetId,
-                      headline: document.title || selected.title,
-                      support:
-                        story.support || (document.base != null ? `n = ${document.base}` : ''),
-                      bars: story.bars,
-                      citation: kindLabel(selected.op),
-                      afterId: '',
-                      deck: true,
-                      topline: true,
-                      keepLive: true,
-                    }).catch(err =>
-                      setExportError(
-                        err instanceof Error ? err.message : 'Could not add this to the report.'
-                      )
-                    );
-                  }}
-                >
-                  {selected && pinnedRuns.has(selected.id) ? 'In report' : 'Add to report'}
-                </Button>
-                <Button className="flow-btn primary" type="button" onClick={() => setOpened(true)}>
-                  Open
-                </Button>
-              </div>
+              {selected.op === 'audience_overview' ? null : (
+                <div className="outputs-detail-foot">
+                  <Button
+                    className="flow-btn"
+                    type="button"
+                    disabled={!detail || !selected || pinnedRuns.has(selected.id)}
+                    onClick={() => {
+                      if (!detail || !selected) return;
+                      const document = runDocument(detail);
+                      const story = pinStory(document);
+                      const datasetId = String(detail.dataset_id || '');
+                      if (!datasetId) return;
+                      void savePin(projectId, datasetId, {
+                        id: selected.id,
+                        runId: selected.id,
+                        datasetId,
+                        headline: document.title || selected.title,
+                        support:
+                          story.support || (document.base != null ? `n = ${document.base}` : ''),
+                        bars: story.bars,
+                        citation: kindLabel(selected.op),
+                        afterId: '',
+                        deck: true,
+                        topline: true,
+                        keepLive: true,
+                      }).catch(err =>
+                        setExportError(
+                          err instanceof Error ? err.message : 'Could not add this to the report.'
+                        )
+                      );
+                    }}
+                  >
+                    {selected && pinnedRuns.has(selected.id) ? 'In report' : 'Add to report'}
+                  </Button>
+                  <Button
+                    className="flow-btn primary"
+                    type="button"
+                    onClick={() => setOpened(true)}
+                  >
+                    Open
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
             <p className="flow-muted outputs-detail-body">Select an analysis.</p>

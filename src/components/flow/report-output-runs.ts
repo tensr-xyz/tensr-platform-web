@@ -14,6 +14,9 @@ export type OutputRun = {
   weighting?: string;
   inReport?: boolean;
   datasetId?: string;
+  /** Overview deck downloads (TEN-206 C9). */
+  exportId?: string;
+  pdfExportId?: string;
 };
 
 /**
@@ -67,6 +70,7 @@ export function outputKindLabel(op: string): string {
     set_nets: 'Net',
     nps: 'NPS',
     funnel: 'Funnel',
+    audience_overview: 'Audience overview',
   };
   return operations[op] || 'Analysis';
 }
@@ -134,6 +138,8 @@ export function outputRuns(rows: unknown[]): OutputRun[] {
       inReport: record.in_report === true,
       datasetId: String(record.dataset_id || ''),
       file: typeof record.file === 'string' ? record.file : undefined,
+      exportId: String(record.export_id || '').trim() || undefined,
+      pdfExportId: String(record.pdf_export_id || '').trim() || undefined,
     });
   }
   return runs;
