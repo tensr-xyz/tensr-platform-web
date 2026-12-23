@@ -642,12 +642,7 @@ export function SourcesScreen({
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
-        // Org uploads also join Team files so another project can reuse them (TEN-160 C7).
-        const orgId =
-          typeof window !== 'undefined' ? localStorage.getItem('activeOrganizationId') : null;
-        if (orgId && orgId !== PERSONAL_ACCOUNT_KEY) {
-          await markTeamFile(token, result.dataset_id).catch(() => undefined);
-        }
+        // TEN-160 C7: Team files stay opt-in. Mark from the file menu, not on upload.
         await flowJson(`/api/projects/${projectId}`, {
           method: 'PATCH',
           body: JSON.stringify({ active_dataset_id: result.dataset_id }),
