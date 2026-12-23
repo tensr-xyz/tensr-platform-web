@@ -64,7 +64,7 @@ export type ConceptsAnalysis = {
   cards?: ConceptCard[];
   empty_files?: { id?: string; filename?: string; label?: string }[];
   empty_label?: string;
-  mentions?: { id?: string; concept_id?: string; text?: string }[];
+  mentions?: { id?: string; concept_id?: string; interview_id?: string; text?: string }[];
 };
 
 export function conceptSynonymLine(concept: QualConcept): string {
@@ -100,6 +100,7 @@ export function ConceptsScreen({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [selectedBand, setSelectedBand] = useState<TimelineBand | null>(null);
+  const [mentionedInterviewIds, setMentionedInterviewIds] = useState<string[]>([]);
 
   const interviewOptions = useMemo(
     () =>
@@ -116,6 +117,12 @@ export function ConceptsScreen({
     setCards(page.cards || []);
     setEmptyLabel(page.empty_label || '');
     setEmptyFiles(page.empty_files || []);
+    const mentioned = [
+      ...new Set(
+        (page.mentions || []).map(row => String(row.interview_id || '').trim()).filter(Boolean)
+      ),
+    ];
+    setMentionedInterviewIds(mentioned);
   }, [projectId]);
 
   const loadTimeline = useCallback(
@@ -150,10 +157,23 @@ export function ConceptsScreen({
   }, [projectId, loadAnalysis]);
 
   useEffect(() => {
-    if (!timelineInterviewId && interviews[0]?.id) {
-      setTimelineInterviewId(interviews[0].id);
+    const preferred =
+      mentionedInterviewIds.find(id => interviews.some(row => row.id === id)) ||
+      interviews[0]?.id ||
+      '';
+    if (!preferred) return;
+    if (!timelineInterviewId) {
+      setTimelineInterviewId(preferred);
+      return;
     }
-  }, [interviews, timelineInterviewId]);
+    if (
+      mentionedInterviewIds.length &&
+      !mentionedInterviewIds.includes(timelineInterviewId) &&
+      preferred !== timelineInterviewId
+    ) {
+      setTimelineInterviewId(preferred);
+    }
+  }, [interviews, timelineInterviewId, mentionedInterviewIds]);
 
   useEffect(() => {
     if (!timelineInterviewId) return;
@@ -183,7 +203,18 @@ export function ConceptsScreen({
       setCards(page.cards || []);
       setEmptyLabel(page.empty_label || '');
       setEmptyFiles(page.empty_files || []);
-      if (timelineInterviewId) await loadTimeline(timelineInterviewId);
+      const mentioned = [
+        ...new Set(
+          (page.mentions || []).map(row => String(row.interview_id || '').trim()).filter(Boolean)
+        ),
+      ];
+      setMentionedInterviewIds(mentioned);
+      const timelineId =
+        timelineInterviewId && mentioned.includes(timelineInterviewId)
+          ? timelineInterviewId
+          : mentioned.find(id => interviews.some(row => row.id === id)) || timelineInterviewId;
+      if (timelineId && timelineId !== timelineInterviewId) setTimelineInterviewId(timelineId);
+      if (timelineId) await loadTimeline(timelineId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not run concept analysis');
     } finally {
