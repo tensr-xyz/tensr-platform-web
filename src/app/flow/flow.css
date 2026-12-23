@@ -10783,6 +10783,14 @@ a.chat-result-top {
   font-size: 12px;
 }
 
+audio.interviews-player,
+video.interviews-player {
+  display: block;
+  width: min(100%, 420px);
+  max-height: 180px;
+  margin: 8px 0 0;
+}
+
 .interviews-eyebrow {
   margin: 0;
   color: var(--color-muted);
