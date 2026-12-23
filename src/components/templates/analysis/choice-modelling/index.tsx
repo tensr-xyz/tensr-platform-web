@@ -31,8 +31,12 @@ import {
   choiceVariablesBody,
   choiceVariablesProblem,
   maxdiffAnalyzeBody,
+  conjointAnalyzeBody,
+  conjointMappingProblem,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  suggestConjointRoles,
+  wideCbcLayout,
   type ChoiceRole,
   type ChoiceVariableKey,
 } from '@/lib/choice-roles';
@@ -141,7 +145,14 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [products, setProducts] = useState('A: brand=West, price=2\nB: brand=North, price=4');
   const [sensitivity, setSensitivity] = useState('price=2, 3, 4');
 
-  const roleMap = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+  const suggestedRoles =
+    mode === 'cbc' ? suggestConjointRoles(roleColumns) : suggestChoiceRoles(roleColumns);
+  const roleMap = Object.keys(roles).length ? roles : suggestedRoles;
+  const columnLabel = (column: string) => {
+    const hit = schema?.find(item => item.name === column);
+    const label = hit?.label?.trim();
+    return label || column;
+  };
 
   useEffect(() => {
     if (!open || !initialBody) return;
@@ -271,7 +282,11 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runAnalysis = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'cbc'
+        ? suggestConjointRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
     const named = (role: ChoiceRole) =>
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
@@ -328,8 +343,40 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       return;
     }
     const op = individual ? 'conjoint_hb' : 'conjoint_mnl';
-    if (op === 'conjoint_hb' && layout === 'wide') {
+    const wideChoice = wideCbcLayout(roleColumns);
+    if (op === 'conjoint_hb' && (layout === 'wide' || wideChoice)) {
       throw new Error('Individual utilities need long data, one row per alternative');
+    }
+    if (wideChoice && op === 'conjoint_mnl') {
+      const problem = conjointMappingProblem(current, roleColumns);
+      if (problem) throw new Error(problem);
+      const parameters = conjointAnalyzeBody({
+        roles: current,
+        columns: roleColumns,
+        priceAttribute: price || undefined,
+        segment: segment || undefined,
+      });
+      const payload = await apiClient.datasets.analyze.run(datasetId, op, parameters);
+      const raw = (payload.result || {}) as {
+        method_note?: string;
+        hb_note?: string;
+        utilities?: Record<string, number>;
+        attribute_importance?: { attribute: string; importance: number }[];
+      };
+      if (raw.utilities) setUtilities(raw.utilities);
+      const importance = (raw.attribute_importance || [])
+        .map(item => `${item.attribute} ${Number(item.importance).toFixed(1)}%`)
+        .join(', ');
+      setSummary(raw.hb_note || raw.method_note || importance);
+      openAnalysisResultTab({
+        op,
+        envelope: payload,
+        parameters,
+        sourceDatasetId: datasetId,
+        sourceTabName: tabName,
+        activate: false,
+      });
+      return;
     }
     const wideAlternatives =
       layout === 'wide'
@@ -405,7 +452,11 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runSaveVariables = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'cbc'
+        ? suggestConjointRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
     const segmentCount = Number(segments);
     const problem = choiceVariablesProblem({
       mode,
@@ -705,10 +756,12 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </SelectContent>
               </Select>
             </Label>
-            <ul className="max-h-48 space-y-1 overflow-auto">
+            <ul className="max-h-72 space-y-2 overflow-auto">
               {columns.map(column => (
-                <li key={column} className="flex items-center gap-2">
-                  <span className="w-40 truncate">{column}</span>
+                <li key={column} className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 whitespace-normal break-words text-xs leading-snug">
+                    {columnLabel(column)}
+                  </span>
                   <Select
                     value={roleMap[column] || 'attribute'}
                     onValueChange={value =>
@@ -732,6 +785,13 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </li>
               ))}
             </ul>
+            {mode === 'cbc' &&
+            pane === 'analyse' &&
+            conjointMappingProblem(roleMap, roleColumns) ? (
+              <p className="text-xs text-muted-foreground">
+                {conjointMappingProblem(roleMap, roleColumns)}
+              </p>
+            ) : null}
             <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
               <span className="font-medium text-foreground">Defaults. </span>
               {mode === 'cbc' ? `method ${estimate}, layout ${layout}` : `method ${estimate}`}
@@ -995,7 +1055,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   const has = (role: ChoiceRole) => Object.values(current).includes(role);
                   return mode === 'maxdiff'
                     ? !has('best') || !has('worst')
-                    : !has('chosen') || !has('task') || !has('attribute');
+                    : Boolean(conjointMappingProblem(current, roleColumns));
                 })())
             }
             onClick={() => {
