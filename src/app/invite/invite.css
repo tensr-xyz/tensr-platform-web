@@ -478,8 +478,10 @@
   gap: 4px;
 }
 
-.pv-page-item {
+/* Button sets whitespace-nowrap, which clips a long published page title in the rail. */
+.pv-pages .pv-page-item {
   width: 100%;
+  height: auto;
   padding: 8px;
   border: 0;
   border-radius: 6px;
@@ -488,6 +490,9 @@
   font-size: 13px;
   line-height: 16px;
   text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -665,7 +670,7 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .pv-page-item {
+  .pv-pages .pv-page-item {
     flex: 0 0 auto;
     width: auto;
     max-width: 70vw;

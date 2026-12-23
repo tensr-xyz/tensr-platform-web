@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PublicShareViewer, RunBlock } from './public-share-viewer';
 import type { PublicSharePayload } from '@/lib/public-share';
@@ -513,5 +515,40 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
       expect(screen.queryByText(pattern)).toBeNull();
     }
     if (keep) expect(screen.getByText(keep)).toBeInTheDocument();
+  });
+});
+
+describe('PublicShareViewer page rail', () => {
+  it('keeps a long published page title fully in the rail', () => {
+    const title = 'Audience profile · American C-suite executives (United States, C-suite [NET])';
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={{
+          share: { id: 's', token: 't', kind: 'project_link', access: 'anonymous' },
+          project: { id: 'p', name: 'FT IGI demo v3' },
+          report: {
+            pages: [
+              { id: 'pg1', title: 'Board briefing', objects: [] },
+              { id: 'pg5', title, objects: [] },
+            ],
+            runs: {},
+          },
+        }}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+      />
+    );
+    expect(screen.getByRole('button', { name: `2 · ${title}` })).toBeInTheDocument();
+    const css = readFileSync(join(__dirname, '../../app/invite/invite.css'), 'utf8');
+    const rule = css.match(/\.pv-pages \.pv-page-item \{[^}]+\}/);
+    expect(rule?.[0]).toMatch(/white-space:\s*normal/);
+    expect(rule?.[0]).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
