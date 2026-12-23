@@ -158,6 +158,40 @@ describe('code frame open ends', () => {
     ).toEqual(['why']);
   });
 
+  it('keeps a repeated satisfaction reason as an open end beside its main theme', () => {
+    // Coffee sat_reason: 16 repeated phrases across 800 rows. Tables may list a
+    // short unlabelled string as a category. Themes still has to offer Code themes.
+    expect(
+      openEndColumns([
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          n_unique: 16,
+          n_rows: 800,
+        },
+        {
+          name: 'sat_reason_themes_main',
+          label: 'Why did you give that satisfaction score? themes (main theme)',
+          type: 'string',
+          source_text_column: 'sat_reason',
+          first_theme_of: 'sat_reason',
+          n_unique: 8,
+          n_rows: 800,
+        },
+        {
+          name: 'region_text',
+          label: 'Region',
+          type: 'string',
+          measure: 'nominal',
+          n_unique: 5,
+          n_rows: 800,
+        },
+      ])
+    ).toEqual(['sat_reason']);
+  });
+
   it('drops labelled categoricals and multi-response copies (not open ends)', () => {
     expect(
       openEndColumns([
