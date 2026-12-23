@@ -1,0 +1,21 @@
+{
+  "procedure": "data_quality_scan",
+  "summary": {
+    "title": "Analysis results",
+    "line": "Score 95. 2 questions flagged for missing data, small answers, or don't know / refused. \n\n5 questions are only asked of some respondents:\n- How often do you visit Brew & Co? is asked when Have you heard of Brew & Co? = Yes.\n- How satisfied are you with Brew & Co overall? is asked when How often do you visit Brew & Co? is Weekly, Monthly, Daily, or Less than monthly.\n- Brew & Co is a brand I trust is asked when Have you heard of Brew & Co? = Yes.\n- How likely are you to recommend Brew & Co to a friend? (0-10) is asked when How often do you visit Brew & Co? is Weekly, Monthly, Daily, or Less than monthly.\n- Why did you give that satisfaction score? is asked when How often do you visit Brew & Co? is Weekly, Monthly, Daily, or Less than monthly.\n\n Odd values and shifts: Monthly spend on coffee out of home (GBP): 2 answers far outside the usual range (0 to 131), the furthest 151. Weighted by Design weight.",
+    "footer": "Weight: Design weight; base = 800; 95% confidence level."
+  },
+  "n_rows": 800,
+  "weight": {
+    "column": "design_weight",
+    "label": "Design weight",
+    "weight_aware": true
+  },
+  "blank_procedure_lead": {
+    "lead": "n = 800. Weighted by Design weight.",
+    "title": "n = 800",
+    "problems": [],
+    "statistic": "generic",
+    "ok": true
+  }
+}

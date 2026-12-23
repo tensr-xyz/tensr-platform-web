@@ -51,6 +51,22 @@ export function clientDeckJobId(
   return String(entry?.run_id || '').trim();
 }
 
+/** A slim pending analysis can be rewritten to procedure build_client_deck. */
+function resultIsClientDeck(
+  entry:
+    | { name?: unknown; analysis_type?: unknown; args?: Record<string, unknown> }
+    | null
+    | undefined,
+  payload: Record<string, unknown> | null | undefined
+): boolean {
+  const analysisType = String(
+    entry?.analysis_type || payload?.analysis_type || entry?.args?.analysis_type || ''
+  );
+  if (analysisType && analysisType !== 'build_client_deck') return false;
+  const procedure = String(entry?.name || payload?.procedure || '');
+  return procedure === 'build_client_deck' || payload?.procedure === 'build_client_deck';
+}
+
 function asPositiveCount(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
   if (typeof value === 'string' && value.trim()) {
@@ -105,8 +121,7 @@ export function clientDeckFinishedSummary(results: AgentLoopToolResult[] | undef
   for (const entry of results) {
     const payload = entry?.result;
     if (!payload || typeof payload !== 'object') continue;
-    const procedure = String(entry.name || payload.procedure || '');
-    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+    if (!resultIsClientDeck(entry, payload)) {
       continue;
     }
     const exports =
@@ -159,8 +174,7 @@ export function clientDeckNeedsLiveResolve(results: AgentLoopToolResult[] | unde
   return results.some(entry => {
     const payload = entry?.result;
     if (!payload || typeof payload !== 'object') return false;
-    const procedure = String(entry.name || payload.procedure || '');
-    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+    if (!resultIsClientDeck(entry, payload)) {
       return false;
     }
     const status = String(payload.status || '');
@@ -202,8 +216,7 @@ export function pendingClientDeckFromToolResults(
     const entry = results[index];
     const result = entry?.result;
     if (!result || typeof result !== 'object') continue;
-    const procedure = String(entry.name || result.procedure || '');
-    if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
+    if (!resultIsClientDeck(entry, result)) continue;
     const status = String(result.status || '');
     if (status === 'complete' || status === 'failed') continue;
     const jobId = clientDeckJobId(result, entry);
@@ -227,8 +240,7 @@ export function pendingClientDeckFromToolResults(
     const entry = results[index];
     const result = entry?.result;
     if (!result || typeof result !== 'object') continue;
-    const procedure = String(entry.name || result.procedure || '');
-    if (procedure !== 'build_client_deck' && result.procedure !== 'build_client_deck') continue;
+    if (!resultIsClientDeck(entry, result)) continue;
     if (!clientDeckNeedsLiveResolve([entry])) continue;
     const jobId = clientDeckJobId(result, entry);
     const datasetId = String(
@@ -764,8 +776,7 @@ export function clientDeckExportRef(
         ? (entry.result as Record<string, unknown>)
         : null;
     if (!payload) continue;
-    const procedure = String(entry.name || payload.procedure || '');
-    if (procedure !== 'build_client_deck' && payload.procedure !== 'build_client_deck') {
+    if (!resultIsClientDeck(entry, payload)) {
       continue;
     }
     const exports =
