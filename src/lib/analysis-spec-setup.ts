@@ -209,9 +209,10 @@ function baseline(param: SpecParam): unknown {
   return '';
 }
 
-export function fieldChanged(param: SpecParam, value: unknown): boolean {
+export function fieldChanged(param: SpecParam, value: unknown, seeded?: unknown): boolean {
   if (param.report || param.role === 'required') return false;
-  return !sameValue(value ?? null, baseline(param));
+  const opened = seeded !== undefined ? seeded : baseline(param);
+  return !sameValue(value ?? null, opened ?? null);
 }
 
 export function valuesFromSpec(
@@ -322,11 +323,15 @@ function displayValue(value: unknown): string {
   return String(value);
 }
 
-export function advancedChanged(spec: AnalysisSpec, values: Record<string, unknown>): boolean {
+export function advancedChanged(
+  spec: AnalysisSpec,
+  values: Record<string, unknown>,
+  seeded?: Record<string, unknown>
+): boolean {
   return spec.params.some(
     param =>
       (param.role === 'advanced' || param.role === 'default') &&
       !param.report &&
-      fieldChanged(param, values[param.name])
+      fieldChanged(param, values[param.name], seeded ? seeded[param.name] : undefined)
   );
 }

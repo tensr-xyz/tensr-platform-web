@@ -51,6 +51,8 @@ export function columnHeading(
 
 export function schemaColumnSlotType(col: SchemaColumn | undefined): ColumnSlotType {
   if (!col) return 'string';
+  const measure = String(col.measure || '').toLowerCase();
+  if (measure === 'scale') return 'numeric';
   const t = (col.type || '').toLowerCase();
   if (t === 'numeric' || t.includes('int') || t.includes('float') || t === 'number')
     return 'numeric';

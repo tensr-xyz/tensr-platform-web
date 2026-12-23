@@ -137,6 +137,7 @@ export function AnalysisSetupModal({
   );
   const [outputStyle, chooseOutputStyle] = useOutputStyle(projectIdFromLocation());
   const [activeWeight, setActiveWeight] = React.useState<string | null>(null);
+  const [weightColumns, setWeightColumns] = React.useState<string[]>([]);
   const [specValues, setSpecValues] = React.useState<Record<string, unknown>>({});
   // The catalog is module-cached. Read it on first paint so the spec form does not swap in later.
   const [specsStatus, setSpecsStatus] = React.useState<SpecsStatus>(() =>
@@ -164,7 +165,12 @@ export function AnalysisSetupModal({
   // and the preview rows. A fresh form follows those, so Age does not stay in a
   // categorical slot after its type or distinct values show up. A saved body still wins.
   const schemaKey = React.useMemo(
-    () => schema.map(c => `${c.name}\u0001${c.type ?? ''}`).join('\u0000'),
+    () =>
+      schema
+        .map(
+          c => `${c.name}\u0001${c.type ?? ''}\u0001${c.measure ?? ''}\u0001${c.column_kind ?? ''}`
+        )
+        .join('\u0000'),
     [schema]
   );
   const previewKey = preview ? `${preview.headers.join('\u0001')}:${preview.rows.length}` : '';
@@ -181,10 +187,19 @@ export function AnalysisSetupModal({
     void apiClient.datasets
       .getMetadata(datasetId)
       .then(meta => {
-        if (!cancelled) setActiveWeight(meta.active_weight_column?.trim() || null);
+        if (cancelled) return;
+        const active = meta.active_weight_column?.trim() || null;
+        setActiveWeight(active);
+        const named = (meta.weight_columns ?? [])
+          .map(name => String(name || '').trim())
+          .filter(Boolean);
+        setWeightColumns(active && !named.includes(active) ? [...named, active] : named);
       })
       .catch(() => {
-        if (!cancelled) setActiveWeight(null);
+        if (!cancelled) {
+          setActiveWeight(null);
+          setWeightColumns([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -248,7 +263,14 @@ export function AnalysisSetupModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialBody in bodyKey, schema in schemaKey, preview in previewKey
   }, [open, initialOp, bodyKey, schemaKey, previewKey, activeWeight, specsStatus]);
 
-  const allNames = schema.map(c => c.name);
+  const dialogSchema = React.useMemo(() => {
+    if (!weightColumns.length) return schema;
+    const weights = new Set(weightColumns);
+    return schema.map(column =>
+      weights.has(column.name) ? { ...column, role: 'weight', column_kind: 'weight' } : column
+    );
+  }, [schema, weightColumns]);
+  const allNames = dialogSchema.map(c => c.name);
   const analysis = form.analysis;
   // Only the state the values were seeded for. Reading the module cache directly let a
   // later rerender (Run) swap the filled legacy form for an empty spec form.
@@ -349,9 +371,11 @@ export function AnalysisSetupModal({
               spec={spec}
               values={specValues}
               onChange={(name, value) => setSpecValues(current => ({ ...current, [name]: value }))}
-              schema={schema}
+              schema={dialogSchema}
               preview={preview}
               revealSelectionError={revealed}
+              activeWeight={activeWeight}
+              storedBody={Boolean(initialBody && Object.keys(initialBody).length > 0)}
             />
           ) : (
             <>
@@ -359,7 +383,7 @@ export function AnalysisSetupModal({
               {renderAnalysisForm(analysis, {
                 form,
                 setForm,
-                schema,
+                schema: dialogSchema,
                 allNames,
                 notices: fieldNotices,
                 errors: revealed ? fieldErrors : {},
