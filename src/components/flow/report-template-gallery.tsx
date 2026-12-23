@@ -20,6 +20,7 @@ import {
 import { flowJson } from '@/lib/flow-api';
 
 import './report-template-gallery.css';
+import { Input } from '@/components/ui/input';
 import { Loader } from '@/components/molecules/loading';
 
 export type ReportTemplateGroup = {
@@ -41,6 +42,31 @@ export type ReportTemplateRow = {
 };
 
 type Step = 'pick' | 'audience' | 'groups';
+
+function groupLabel(row: ReportTemplateGroup): string {
+  return row.label || row.name;
+}
+
+function groupMatches(row: ReportTemplateGroup, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return groupLabel(row).toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle);
+}
+
+function TemplateThumb({ kind }: { kind: string }) {
+  const bars = kind === 'comparison' ? [18, 28, 14, 24] : [26, 16, 22];
+  return (
+    <span className="report-template-gallery-thumb" aria-hidden="true" data-kind={kind}>
+      {bars.map((height, index) => (
+        <span
+          key={`${kind}-${index}`}
+          className="report-template-gallery-thumb-bar"
+          style={{ height }}
+        />
+      ))}
+    </span>
+  );
+}
 
 export function ReportTemplateGallery({
   open,
@@ -66,6 +92,8 @@ export function ReportTemplateGallery({
   const [picked, setPicked] = useState<ReportTemplateRow | null>(null);
   const [audienceName, setAudienceName] = useState('');
   const [groupNames, setGroupNames] = useState<string[]>([]);
+  const [audienceQuery, setAudienceQuery] = useState('');
+  const [groupQuery, setGroupQuery] = useState('');
 
   useEffect(() => {
     if (!open || !datasetId) return;
@@ -76,6 +104,8 @@ export function ReportTemplateGallery({
     setPicked(null);
     setAudienceName('');
     setGroupNames([]);
+    setAudienceQuery('');
+    setGroupQuery('');
     void flowJson<{ templates?: ReportTemplateRow[] }>(`/datasets/${datasetId}/report/templates`)
       .then(page => {
         if (cancelled) return;
@@ -95,6 +125,14 @@ export function ReportTemplateGallery({
   }, [open, datasetId]);
 
   const audiences = useMemo(() => picked?.audiences || [], [picked]);
+  const shownAudiences = useMemo(
+    () => audiences.filter(row => groupMatches(row, audienceQuery)),
+    [audiences, audienceQuery]
+  );
+  const shownGroups = useMemo(
+    () => audiences.filter(row => groupMatches(row, groupQuery)),
+    [audiences, groupQuery]
+  );
 
   const continueEnabled = useMemo(() => {
     if (!picked?.available) return false;
@@ -217,11 +255,7 @@ export function ReportTemplateGallery({
                 disabled={!row.available}
                 onClick={() => setPicked(row)}
               >
-                <span
-                  className="report-template-gallery-thumb"
-                  aria-hidden="true"
-                  data-kind={row.id}
-                />
+                <TemplateThumb kind={row.id} />
                 <span className="report-template-gallery-copy">
                   <span className="report-template-gallery-name">{row.name}</span>
                   <span className="report-template-gallery-desc">
@@ -236,8 +270,14 @@ export function ReportTemplateGallery({
         {step === 'audience' ? (
           <div className="report-template-gallery-pick">
             <p className="report-template-gallery-pick-label">Audience</p>
+            <Input
+              value={audienceQuery}
+              placeholder="Search audiences"
+              aria-label="Search audiences"
+              onChange={event => setAudienceQuery(event.target.value)}
+            />
             <div className="report-template-gallery-chips">
-              {audiences.map(row => (
+              {shownAudiences.map(row => (
                 <Button
                   key={row.name}
                   type="button"
@@ -245,10 +285,13 @@ export function ReportTemplateGallery({
                   data-active={audienceName === row.name ? 'true' : 'false'}
                   onClick={() => setAudienceName(row.name)}
                 >
-                  {row.label || row.name}
+                  {groupLabel(row)}
                 </Button>
               ))}
             </div>
+            {shownAudiences.length === 0 ? (
+              <p className="report-template-gallery-empty">No audiences match that search.</p>
+            ) : null}
           </div>
         ) : null}
 
@@ -257,21 +300,30 @@ export function ReportTemplateGallery({
             <p className="report-template-gallery-pick-label">
               Groups (2–{picked?.max_groups || 4})
             </p>
+            <Input
+              value={groupQuery}
+              placeholder="Search groups"
+              aria-label="Search groups"
+              onChange={event => setGroupQuery(event.target.value)}
+            />
             <div className="report-template-gallery-groups">
-              {audiences.map(row => {
+              {shownGroups.map(row => {
                 const checked = groupNames.includes(row.name);
                 return (
                   <label key={row.name} className="report-template-gallery-group">
                     <Checkbox
                       checked={checked}
                       onCheckedChange={() => toggleGroup(row.name)}
-                      aria-label={row.label || row.name}
+                      aria-label={groupLabel(row)}
                     />
-                    <span>{row.label || row.name}</span>
+                    <span>{groupLabel(row)}</span>
                   </label>
                 );
               })}
             </div>
+            {shownGroups.length === 0 ? (
+              <p className="report-template-gallery-empty">No groups match that search.</p>
+            ) : null}
           </div>
         ) : null}
 
