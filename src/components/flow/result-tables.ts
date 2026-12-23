@@ -1573,7 +1573,37 @@ function stubBasesDiffer(bases: QuestionBaseBit[]): boolean {
   return keys.size > 1;
 }
 
+/** Pairwise complete-case n from a correlation book. Diagonal cells are empty. */
+function pairwiseCompleteN(record: Record<string, unknown>): number | null {
+  const matrix = record.n_matrix;
+  if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix)) return null;
+  let min: number | null = null;
+  for (const row of Object.values(matrix as Record<string, unknown>)) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    for (const cell of Object.values(row as Record<string, unknown>)) {
+      const n = wholeNumber(cell);
+      if (n == null || n <= 0) continue;
+      min = min == null ? n : Math.min(min, n);
+    }
+  }
+  return min;
+}
+
 function rememberTableBase(record: Record<string, unknown>, sample: SampleBits): void {
+  // TEN-292: correlation lead and table use the pairwise n. The weight block is
+  // the file base, and n_missing 0 would print "base = 800 (of 800, 0 missing)".
+  if (!sample.sawTotalColumn) {
+    const pairwise = pairwiseCompleteN(record);
+    if (pairwise != null) {
+      sample.tableUnweighted = pairwise;
+      sample.tableWeighted = null;
+      sample.sawTableBase = true;
+      sample.sawTotalColumn = true;
+      // File-level Kish ESS is not the effective base of the pairwise sample.
+      sample.tableEss = false;
+      return;
+    }
+  }
   // Prefer the audience column base when a named audience is on the book — never
   // the full-file weight block that would report the universe as the table base.
   if (!sample.sawTotalColumn && bannerRecord(record)) {
