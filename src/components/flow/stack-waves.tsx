@@ -343,6 +343,39 @@ export function columnOverlap(lists: WaveColumn[][]): {
 
 export const LOW_COLUMN_OVERLAP = 0.5;
 
+/**
+ * Files Stack starts ticked. The first upload is the reference. Another upload joins the
+ * default only when at least half the wider file's columns match, and a second copy of the
+ * same upload stays unticked.
+ */
+export function defaultStackPicks(
+  files: StackFile[],
+  columnsById: Record<string, WaveColumn[]>
+): string[] {
+  const ids = files.map(row => datasetRowId(row)).filter(Boolean);
+  if (!ids.length) return [];
+  const reference = columnsById[ids[0]];
+  if (!reference?.length) return [];
+  const picked = [ids[0]];
+  for (const row of files.slice(1)) {
+    const id = datasetRowId(row);
+    const columns = columnsById[id];
+    if (!id || !columns?.length) continue;
+    if (sharedColumnShare(reference, columns) < LOW_COLUMN_OVERLAP) continue;
+    const duplicate = picked.some(chosenId => {
+      const chosen = files.find(file => datasetRowId(file) === chosenId);
+      const chosenColumns = columnsById[chosenId];
+      if (!chosen || !chosenColumns?.length) return false;
+      return (
+        sharedColumnShare(chosenColumns, columns) === 1 &&
+        (chosen.n_rows ?? null) === (row.n_rows ?? null)
+      );
+    });
+    if (!duplicate) picked.push(id);
+  }
+  return picked;
+}
+
 /** An upload from another project is offered when at least half the wider file's columns match. */
 export function overlapsAny(columns: WaveColumn[], references: WaveColumn[][]): boolean {
   return references.some(reference => sharedColumnShare(columns, reference) >= 0.5);
@@ -571,20 +604,29 @@ export function StackWaves({
     })
   );
 
+  const hereColumnsReady =
+    here.length > 0 && here.every(row => Boolean(columnsById[datasetRowId(row)]?.length));
   useEffect(() => {
-    if (picked.length || here.length < 2) return;
-    setPicked(here.map(row => datasetRowId(row)));
-  }, [here, picked.length]);
+    if (picked.length || here.length < 2 || !hereColumnsReady) return;
+    setPicked(defaultStackPicks(here, columnsById));
+  }, [here, picked.length, hereColumnsReady, columnsById]);
 
   const pickedKey = picked.join('|');
   const pickedColumns = picked
     .map(id => columnsById[id])
     .filter((list): list is WaveColumn[] => Boolean(list?.length));
   const overlapSummary = columnOverlap(pickedColumns);
+  const noSharedColumns =
+    picked.length >= 2 && overlapSummary.widest > 0 && overlapSummary.matched === 0;
   const lowOverlap =
-    picked.length >= 2 && overlapSummary.widest > 0 && overlapSummary.share < LOW_COLUMN_OVERLAP;
+    picked.length >= 2 &&
+    overlapSummary.widest > 0 &&
+    overlapSummary.matched > 0 &&
+    overlapSummary.share < LOW_COLUMN_OVERLAP;
   useEffect(() => {
-    const missing = picked.filter(id => !columnsById[id]);
+    const missing = [...new Set([...here.map(row => datasetRowId(row)), ...picked])].filter(
+      id => id && !columnsById[id]
+    );
     if (!missing.length) return;
     let cancelled = false;
     void Promise.all(
@@ -603,9 +645,9 @@ export function StackWaves({
     return () => {
       cancelled = true;
     };
-    // pickedKey covers picked; columnsById only grows.
+    // hereIds and pickedKey cover the files whose columns are still missing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickedKey]);
+  }, [hereIds, pickedKey]);
 
   useEffect(() => {
     setConfirmLow(false);
@@ -758,6 +800,7 @@ export function StackWaves({
 
   const stack = () => {
     if (picked.length < 2 || clash || busy) return;
+    if (noSharedColumns) return;
     if (lowOverlap && !confirmLow) return;
     setBusy(true);
     setError(null);
@@ -859,8 +902,13 @@ export function StackWaves({
         </div>
       ) : null}
       {picked.length >= 2 && overlapSummary.widest > 0 ? (
-        <p className={lowOverlap ? 'flow-banner warn' : 'flow-muted'} role="status">
-          {overlapSummary.matched} of {overlapSummary.widest} columns match across these files.
+        <p
+          className={lowOverlap || noSharedColumns ? 'flow-banner warn' : 'flow-muted'}
+          role="status"
+        >
+          {noSharedColumns
+            ? 'These files share no columns. Pick files from the same study.'
+            : `${overlapSummary.matched} of ${overlapSummary.widest} columns match across these files.`}
           {lowOverlap && !confirmLow ? ' Confirm before stacking files that barely overlap.' : ''}
         </p>
       ) : null}
@@ -1067,7 +1115,13 @@ export function StackWaves({
         <Button
           className="flow-btn primary"
           type="button"
-          disabled={busy || picked.length < 2 || Boolean(clash) || (lowOverlap && !confirmLow)}
+          disabled={
+            busy ||
+            picked.length < 2 ||
+            Boolean(clash) ||
+            noSharedColumns ||
+            (lowOverlap && !confirmLow)
+          }
           onClick={stack}
         >
           {busy

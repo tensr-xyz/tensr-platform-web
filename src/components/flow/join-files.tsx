@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -456,6 +456,7 @@ export function JoinFiles({
   const [manualLeft, setManualLeft] = useState('');
   const [manualRight, setManualRight] = useState('');
   const [columnsById, setColumnsById] = useState<Record<string, JoinColumn[]>>({});
+  const joinDefaultSettled = useRef(false);
   const [report, setReport] = useState<MergeReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -481,7 +482,7 @@ export function JoinFiles({
   }));
 
   useEffect(() => {
-    const needed = [leftId, rightId].filter(Boolean);
+    const needed = files.map(file => datasetRowId(file)).filter(Boolean);
     const missing = needed.filter(id => !columnsById[id]);
     if (!missing.length) return;
     let cancelled = false;
@@ -501,7 +502,7 @@ export function JoinFiles({
     return () => {
       cancelled = true;
     };
-  }, [leftId, rightId, columnsById]);
+  }, [fileIdKey, columnsById]);
 
   const pairKey = leftId && rightId && leftId !== rightId ? `${leftId}|${rightId}` : '';
   useEffect(() => {
@@ -532,6 +533,42 @@ export function JoinFiles({
     [leftColumns, rightColumns, suggestions]
   );
   const noSharedColumn = columnsLoaded && !keyOptions.length;
+  useEffect(() => {
+    if (joinDefaultSettled.current) return;
+    if (!leftId || !rightId || !columnsLoaded || suggestionsPending) return;
+    if (keyOptions.length) {
+      joinDefaultSettled.current = true;
+      return;
+    }
+    const otherColumnsReady = files.every(file => {
+      const id = datasetRowId(file);
+      return !id || id === leftId || id === rightId || Boolean(columnsById[id]);
+    });
+    if (!otherColumnsReady) return;
+    const leftColumnsNow = columnsById[leftId] || [];
+    const better = files
+      .map(file => datasetRowId(file))
+      .find(id => {
+        if (!id || id === leftId || id === rightId) return false;
+        const other = columnsById[id];
+        return Boolean(other?.length) && sharedIdOptions(leftColumnsNow, other).length > 0;
+      });
+    if (better) {
+      setRightId(better);
+      return;
+    }
+    joinDefaultSettled.current = true;
+    // files is covered by fileIdKey. After the opening pair is settled, a later pick stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    leftId,
+    rightId,
+    columnsLoaded,
+    keyOptions.length,
+    suggestionsPending,
+    columnsById,
+    fileIdKey,
+  ]);
   const byHand = pairMode || noSharedColumn;
   const selectedKey =
     (byHand
