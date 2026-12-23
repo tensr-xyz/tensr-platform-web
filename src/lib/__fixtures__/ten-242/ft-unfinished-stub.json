@@ -1,0 +1,7 @@
+{
+  "file": "ft_sample.zsav",
+  "user": "What share of Young affluent urbanites read Global Ledger?",
+  "answer": "The reply did not finish. Ask again.",
+  "steps": [{ "name": "search_variables", "message": "Looking up variables" }],
+  "tool_results": [{ "name": "search_variables", "procedure": "search_variables" }]
+}
