@@ -1697,16 +1697,20 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
   }
   if (analysis === 'confirmatory_factor_analysis') {
     if (selectedCols.length < 2) throw new Error('Select at least two indicators');
-    if (!semModelSpec.trim()) throw new Error('Enter a factor structure (semopy syntax)');
+    const spec = semModelSpec.trim() || `F1 =~ ${selectedCols.join(' + ')}`;
     return {
       indicators: selectedCols,
-      model_spec: semModelSpec.trim(),
+      model_spec: spec,
+      model_spec_auto_generated: !semModelSpec.trim(),
     };
   }
   if (analysis === 'structural_equation_modelling') {
-    if (!semModelSpec.trim()) throw new Error('Enter a model specification (semopy syntax)');
+    if (selectedCols.length < 2 && !semModelSpec.trim()) {
+      throw new Error('Select at least two variables');
+    }
+    const spec = semModelSpec.trim() || `F1 =~ ${selectedCols.join(' + ')}`;
     return {
-      model_spec: semModelSpec.trim(),
+      model_spec: spec,
       columns: selectedCols.length ? selectedCols : undefined,
     };
   }
@@ -2091,7 +2095,7 @@ export function defaultFormFieldsFromSchema(
     acfMaxLags: '20',
     durationCol: num[0] ?? usable[0] ?? '',
     eventCol: num[1] ?? usable[Math.min(1, Math.max(0, usable.length - 1))] ?? '',
-    semModelSpec: 'F1 =~ item1 + item2 + item3',
+    semModelSpec: '',
     glmmFamily: 'binomial' as const,
     clusterByCol: '',
     randomSlopeCols: [] as string[],

@@ -165,6 +165,8 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Jaccard Drivers': 'jaccard jaccard coefficient drivers themes coded open end',
     'Hierarchical Bayes Drivers':
       'hb hierarchical bayes bayesian drivers stacked brands key drivers',
+    'Correspondence Analysis':
+      'mapping perceptual map brand map correspondence map correspondence analysis',
   };
   return blobs[menuName];
 }
@@ -363,6 +365,17 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   ],
   cox_proportional_hazards: ['cox', 'survival', 'proportional hazards', 'survival analysis'],
   nelson_aalen: ['nelson', 'aalen', 'survival', 'survival analysis'],
+  efa: ['efa', 'factor analysis', 'exploratory factor', 'exploratory factor analysis'],
+  pca: ['pca', 'principal components'],
+  confirmatory_factor_analysis: ['cfa', 'confirmatory', 'confirmatory factor analysis'],
+  structural_equation_modelling: [
+    'sem',
+    'structural equation',
+    'structural equation modelling',
+    'structural equation modeling',
+  ],
+  multidimensional_scaling: ['mds', 'mapping', 'perceptual map', 'multidimensional scaling'],
+  mca: ['mca', 'multiple correspondence', 'mapping'],
 };
 
 /** Lower-case and drop hyphens, spaces and punctuation: "T-Test" and "t test" both give "ttest". */
