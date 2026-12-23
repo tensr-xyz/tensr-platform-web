@@ -34,10 +34,14 @@ describe('ConnectSurveyDialog Import surface (TEN-158 C6)', () => {
     await waitFor(() => expect(screen.getByTestId('import-drop-zone')).toBeInTheDocument());
     expect(screen.getByText(/Triple-S, Dimensions, and Q packages/i)).toBeInTheDocument();
     const formats = screen.getByText(/\.sss\+\.asc/i);
+    expect(formats.textContent).toMatch(/\.sav/);
+    expect(formats.textContent).toMatch(/\.zsav/);
+    expect(formats.textContent).toMatch(/\.dta/);
     expect(formats.textContent).toMatch(/\.job/);
     expect(formats.textContent).toMatch(/\.sps/);
     expect(formats.textContent).toMatch(/\.mdd\+\.dzf/);
     expect(formats.textContent).toMatch(/\.qpack/);
+    expect(formats.textContent).not.toMatch(/\.por/);
     expect(screen.queryByText(/UNICOM/i)).toBeNull();
     expect(screen.queryByText(/Dynata/i)).toBeNull();
     expect(FALLBACK_CONNECTORS.map(row => row.id)).not.toContain('unicom');

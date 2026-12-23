@@ -34,7 +34,7 @@ export const ACCEPTED_UPLOAD_SHORT_LABEL =
 
 /** Project header → Import drop zone (Paper TEN-158 · Import). */
 export const IMPORT_UPLOAD_SHORT_LABEL =
-  '.sav .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax';
+  '.sav .zsav .dta .sss+.asc .job .sps .mdd+.dzf .qpack .xlsx · or paste SPSS syntax';
 
 /**
  * Setup files from other tools hold table definitions, not responses. They are not datasets,

@@ -1,6 +1,8 @@
 import {
   ACCEPTED_UPLOAD_ACCEPT,
+  ACCEPTED_UPLOAD_SHORT_LABEL,
   CHAT_ATTACHMENT_ACCEPT,
+  IMPORT_UPLOAD_SHORT_LABEL,
   isAcceptedChatAttachment,
   isAcceptedUploadExtension,
   isSetupFileName,
@@ -20,6 +22,11 @@ describe('accepted upload types', () => {
     expect(isAcceptedUploadExtension('wave.exe')).toBe(false);
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.sav');
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.zsav');
+    expect(ACCEPTED_UPLOAD_SHORT_LABEL).toContain('.zsav');
+    expect(ACCEPTED_UPLOAD_SHORT_LABEL).toContain('.dta');
+    expect(IMPORT_UPLOAD_SHORT_LABEL).toContain('.zsav');
+    expect(IMPORT_UPLOAD_SHORT_LABEL).toContain('.dta');
+    expect(IMPORT_UPLOAD_SHORT_LABEL).not.toContain('.por');
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.tsv');
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.dta');
     expect(ACCEPTED_UPLOAD_ACCEPT).toContain('.xlsb');
