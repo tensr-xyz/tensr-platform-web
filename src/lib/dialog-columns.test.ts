@@ -39,7 +39,13 @@ describe('columnOptions', () => {
 
   it('keeps a column the schema does not list selectable', () => {
     const options = columnOptions(['mystery'], schemaA);
-    expect(options[0]).toEqual({ name: 'mystery', label: 'mystery', numeric: true });
+    expect(options[0]).toEqual({
+      name: 'mystery',
+      label: 'mystery',
+      numeric: true,
+      valueLabels: {},
+      weight: false,
+    });
   });
 });
 

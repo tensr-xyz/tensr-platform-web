@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useAnalysisSetupStore } from '@/stores/analysis-setup-store';
 import {
   Dialog,
@@ -39,12 +39,15 @@ import {
   techniqueRun,
 } from '@/lib/survey-technique-report';
 import {
+  columnOptions,
   emptyColumnsMessage,
   labelFor,
   optionsForKind,
   type ColumnOption,
   type DialogColumnKind,
+  type SchemaColumn,
 } from '@/lib/dialog-columns';
+import { fetchDatasetMetadataDocument } from '@/lib/dataset-metadata';
 import { suggestedPassCodes, type StageAnswerRow } from '@/lib/brand-funnel-stage-codes';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
@@ -95,11 +98,14 @@ function AgencyDialog({
   trigger,
   children: fields,
   onRun,
+  runDisabled = false,
 }: {
   title: string;
   trigger: ReactNode;
   children: ReactNode;
   onRun: () => Promise<unknown>;
+  /** Keep Run off until the dialog has what the technique needs. */
+  runDisabled?: boolean;
 }) {
   const { datasetId: workspaceDatasetId, tabName } = useWorkspaceDataset();
   const [open, setOpen] = useState(false);
@@ -122,7 +128,7 @@ function AgencyDialog({
         {result ? <pre className="max-h-48 overflow-auto text-xs">{result}</pre> : null}
         <DialogFooter>
           <Button
-            disabled={busy}
+            disabled={busy || runDisabled}
             onClick={async () => {
               setBusy(true);
               setError(null);
@@ -422,6 +428,8 @@ function MultiColumnPicker({
   options,
   kind = 'any',
   loading = false,
+  searchable = false,
+  fileHasColumns,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -430,8 +438,19 @@ function MultiColumnPicker({
   options?: ColumnOption[];
   kind?: DialogColumnKind;
   loading?: boolean;
+  searchable?: boolean;
+  /** True when the file has columns, even if this picker offers none of them. */
+  fileHasColumns?: boolean;
 }) {
+  const [query, setQuery] = useState('');
   const offered = options ? optionsForKind(options, kind).map(option => option.name) : columns;
+  const needle = query.trim().toLowerCase();
+  const visible = needle
+    ? offered.filter(column => {
+        const shown = options ? labelFor(options, column) : column;
+        return shown.toLowerCase().includes(needle) || column.toLowerCase().includes(needle);
+      })
+    : offered;
   const selected = new Set(
     value
       .split(',')
@@ -439,31 +458,60 @@ function MultiColumnPicker({
       .filter(Boolean)
   );
   return (
-    <div className="max-h-40 space-y-1 overflow-auto rounded-md border border-border p-2">
-      {offered.length ? (
-        offered.map(column => (
-          <label key={column} className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={selected.has(column)}
-              onCheckedChange={checked => {
-                const next = new Set(selected);
-                if (checked === true) next.add(column);
-                else next.delete(column);
-                onChange(offered.filter(name => next.has(name)).join(', '));
-              }}
-            />
-            {options ? labelFor(options, column) : column}
-          </label>
-        ))
-      ) : loading ? (
-        <Loader size="sm" message="Loading columns" />
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {emptyColumnsMessage(kind, false, columns.length > 0)}
-        </p>
-      )}
+    <div className="space-y-1">
+      {searchable ? (
+        <Input
+          value={query}
+          placeholder="Search questions"
+          aria-label="Search questions"
+          onChange={event => setQuery(event.target.value)}
+        />
+      ) : null}
+      <div className="max-h-40 space-y-1 overflow-auto rounded-md border border-border p-2">
+        {visible.length ? (
+          visible.map(column => {
+            const shown = options ? labelFor(options, column) : column;
+            return (
+              <label key={column} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={selected.has(column)}
+                  aria-label={shown}
+                  onCheckedChange={checked => {
+                    const next = new Set(selected);
+                    if (checked === true) next.add(column);
+                    else next.delete(column);
+                    onChange(offered.filter(name => next.has(name)).join(', '));
+                  }}
+                />
+                {shown}
+              </label>
+            );
+          })
+        ) : loading ? (
+          <Loader size="sm" message="Loading columns" />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {needle && offered.length
+              ? 'No questions match that search.'
+              : emptyColumnsMessage(kind, false, fileHasColumns ?? columns.length > 0)}
+          </p>
+        )}
+      </div>
     </div>
   );
+}
+
+function schemaFromMetadata(document: {
+  columns?: unknown;
+  column_metadata?: Record<string, unknown>;
+}): SchemaColumn[] {
+  if (Array.isArray(document.columns) && document.columns.length) {
+    return document.columns as SchemaColumn[];
+  }
+  return Object.entries(document.column_metadata || {}).map(([name, info]) => ({
+    ...((info && typeof info === 'object' ? info : {}) as SchemaColumn),
+    name,
+  }));
 }
 
 function TechniqueColumnDialog({
@@ -800,16 +848,23 @@ export const NpsDialog = ({ children }: { children: ReactNode }) => (
 );
 export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNode }) {
   const { datasetId, columns, options, loadingColumns } = useWorkspaceColumns();
+  // /schema omits value labels, so the intent filter reads GET /metadata.
+  const [intentSchema, setIntentSchema] = useState<SchemaColumn[] | null>(null);
   const [picked, setPicked] = useState('');
   const [group, setGroup] = useState('');
   const [rows, setRows] = useState<CalibrationRow[]>([]);
   const [inputs, setInputs] = useState<CalibrationInputs>({});
   const [loadError, setLoadError] = useState<string | null>(null);
+  const seededFor = useRef<string | null>(null);
   const selected = picked
     .split(',')
     .map(item => item.trim())
     .filter(Boolean);
   const first = selected[0] ?? '';
+  const intentOptions = optionsForKind(columnOptions(columns, intentSchema), 'intent');
+  const intentColumns = intentOptions.map(option => option.name);
+  const intentKey = intentColumns.join('\0');
+  const intentLoading = loadingColumns || (Boolean(datasetId) && intentSchema === null);
 
   const loadAnswers = async (column: string) => {
     if (!datasetId || !column) {
@@ -834,10 +889,45 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
     }
   };
 
+  useEffect(() => {
+    if (!datasetId) {
+      setIntentSchema(null);
+      return;
+    }
+    let cancelled = false;
+    setIntentSchema(null);
+    seededFor.current = null;
+    void fetchDatasetMetadataDocument(datasetId)
+      .then(document => {
+        if (!cancelled) setIntentSchema(schemaFromMetadata(document));
+      })
+      .catch(() => {
+        if (!cancelled) setIntentSchema([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId]);
+
+  useEffect(() => {
+    if (!datasetId || intentSchema === null || seededFor.current === datasetId) return;
+    seededFor.current = datasetId;
+    const names = intentKey ? intentKey.split('\0') : [];
+    setPicked(names.join(', '));
+    if (names[0]) void loadAnswers(names[0]);
+    else {
+      setRows([]);
+      setInputs({});
+    }
+    // loadAnswers closes over datasetId; the seed runs once per dataset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datasetId, intentSchema, intentKey]);
+
   return (
     <AgencyDialog
       title="Calibrated purchase intent"
       trigger={children}
+      runDisabled={!selected.length}
       onRun={async () => {
         if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
         if (!selected.length) throw new Error('Choose at least one purchase intent question');
@@ -869,9 +959,12 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
               const nextFirst = next.split(',')[0]?.trim() ?? '';
               if (nextFirst !== first) void loadAnswers(nextFirst);
             }}
-            columns={columns}
-            options={options}
-            loading={loadingColumns}
+            columns={intentColumns}
+            options={intentOptions}
+            kind="intent"
+            loading={intentLoading}
+            searchable
+            fileHasColumns={columns.length > 0}
           />
         </div>
         <div>
