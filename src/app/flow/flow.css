@@ -4754,6 +4754,12 @@ a.chat-result-top {
   justify-content: space-between;
 }
 
+.themes-tools {
+  flex-wrap: wrap;
+  min-width: 0;
+  row-gap: 8px;
+}
+
 .themes h2 {
   margin: 2px 0;
   font-size: 20px;
@@ -9098,8 +9104,16 @@ a.chat-result-top {
 }
 
 .responses-sheet > .sheet-toolbar {
-  overflow: hidden;
+  flex-wrap: wrap;
+  overflow: visible;
   min-width: 0;
+  row-gap: 8px;
+}
+
+.responses-sheet > .sheet-toolbar .tables-weight {
+  width: auto;
+  max-width: 220px;
+  flex: 0 1 auto;
 }
 
 .sheet-analyse {
