@@ -1041,11 +1041,15 @@ export function ThemesPanel({
       storage_type?: string | null;
       open_end?: boolean | null;
       treat_as_wave?: boolean | null;
+      column_kind?: string | null;
     }[]
   >([]);
   const [stub, setStub] = useState(initialStub);
   const [banner, setBanner] = useState('');
   const [weight, setWeight] = useState('');
+  const [weightChoices, setWeightChoices] = useState<string[]>([]);
+  const [weightReady, setWeightReady] = useState(false);
+  const weightTouched = useRef(false);
   const [book, setBook] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
@@ -1061,9 +1065,12 @@ export function ThemesPanel({
   useEffect(() => {
     if (!datasetId) {
       setColumnsReady(true);
+      setWeightReady(true);
       return;
     }
     setColumnsReady(false);
+    setWeightReady(false);
+    weightTouched.current = false;
     void flowJson<{
       columns?: {
         name?: string;
@@ -1094,9 +1101,19 @@ export function ThemesPanel({
         storage_type?: string | null;
         open_end?: boolean | null;
         treat_as_wave?: boolean | null;
+        column_kind?: string | null;
       }[];
+      active_weight_column?: string | null;
+      weight_columns?: string[];
     }>(`/datasets/${datasetId}/metadata`)
       .then(meta => {
+        const active = meta.active_weight_column || '';
+        const choices = tableWeightChoices(meta.weight_columns, active);
+        setWeightChoices(choices);
+        if (!weightTouched.current) {
+          setWeight(defaultTableWeight(active, choices));
+        }
+        setWeightReady(true);
         setColumns(
           (meta.columns || [])
             .map(column => ({
@@ -1120,6 +1137,7 @@ export function ThemesPanel({
               storage_type: column.storage_type,
               open_end: column.open_end,
               treat_as_wave: column.treat_as_wave,
+              column_kind: column.column_kind || undefined,
             }))
             .filter(column => column.name)
         );
@@ -1127,6 +1145,7 @@ export function ThemesPanel({
       })
       .catch(() => {
         setColumns([]);
+        setWeightReady(true);
         setError('Could not load columns.');
         setColumnsReady(true);
       });
@@ -1143,6 +1162,30 @@ export function ThemesPanel({
   const themes = themeColumns(columns);
   const stubLabel = themes.find(item => item.value === stub)?.label || stubColumn?.label || stub;
   const openEnds = openEndColumns(pickerColumns(columns));
+  const weightLabel = weight
+    ? weightOptionLabel(weight, columns.find(column => column.name === weight)?.label || weight)
+    : 'Unweighted';
+  const themesWeightOptions = tableWeightChoices(weightChoices, weight).map(name => ({
+    value: name,
+    label: weightOptionLabel(name, columns.find(column => column.name === name)?.label || name),
+  }));
+  const themesFooter = book
+    ? tableBaseCopy({
+        base_label: book.base_label as string | null | undefined,
+        base_footer: (book.base_footer || book.baseFooter) as string | null | undefined,
+        respondent_n: book.respondent_n as number | null | undefined,
+        weight: book.weight as
+          | {
+              weight_aware?: boolean;
+              weighted_n?: number | null;
+              unweighted_n?: number | null;
+              column?: string | null;
+              label?: string | null;
+            }
+          | null
+          | undefined,
+      }).foot
+    : '';
   const frameColumn = stub || themes[0]?.value || openEnds[0] || '';
   const themeCount = ((book?.rows as { kind?: string }[]) || []).filter(
     row => row.kind !== 'net'
@@ -1211,12 +1254,12 @@ export function ThemesPanel({
       });
   };
   useEffect(() => {
-    if (!stub || !datasetId || !columnsReady) return;
+    if (!stub || !datasetId || !columnsReady || !weightReady) return;
     if (!columns.some(column => column.name === stub)) return;
     run();
     // run reads stub, banner, weight and column meta; rerun when any changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stub, banner, weight, datasetId, columnsReady, columns]);
+  }, [stub, banner, weight, datasetId, columnsReady, columns, weightReady]);
 
   return (
     <div className="themes">
@@ -1296,15 +1339,11 @@ export function ThemesPanel({
           aria-label="Weight"
           value={weight}
           onValueChange={value => {
+            weightTouched.current = true;
             setWeight(value);
             setBook(null);
           }}
-          options={[
-            { value: '', label: 'Unweighted' },
-            ...pickerColumns(columns)
-              .filter(column => acceptsWeightColumn(column))
-              .map(column => ({ value: column.name, label: column.label })),
-          ]}
+          options={[{ value: '', label: 'Unweighted' }, ...themesWeightOptions]}
         />
       </div>
       {scoring ? (
@@ -1320,13 +1359,9 @@ export function ThemesPanel({
             value: column.name,
             label: column.label,
           }))}
-          weightColumns={pickerColumns(columns)
-            .filter(column => acceptsWeightColumn(column))
-            .map(column => ({
-              value: column.name,
-              label: column.label,
-            }))}
+          weightColumns={themesWeightOptions}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          initialWeight={weight}
           onScored={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
@@ -1371,13 +1406,9 @@ export function ThemesPanel({
             value: column.name,
             label: column.label,
           }))}
-          weightColumns={pickerColumns(columns)
-            .filter(column => acceptsWeightColumn(column))
-            .map(column => ({
-              value: column.name,
-              label: column.label,
-            }))}
+          weightColumns={themesWeightOptions}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          initialWeight={weight}
           onSaved={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
@@ -1390,17 +1421,13 @@ export function ThemesPanel({
             value: name,
             label: columns.find(column => column.name === name)?.label || name,
           }))}
-          weightColumns={pickerColumns(columns)
-            .filter(column => acceptsWeightColumn(column))
-            .map(column => ({
-              value: column.name,
-              label: column.label,
-            }))}
+          weightColumns={themesWeightOptions}
           outcomeColumns={pickerColumns(columns).map(column => ({
             value: column.name,
             label: column.label,
           }))}
           initialColumn={stubColumn?.source_text_column || openEnds[0]}
+          initialWeight={weight}
           onSaved={nextId => onUseNewer?.(nextId)}
         />
       ) : null}
@@ -1413,7 +1440,7 @@ export function ThemesPanel({
           <h2>{stub ? stubLabel : 'Choose a theme'}</h2>
           <p className="flow-muted">
             {book
-              ? `${themeCount} theme${themeCount === 1 ? '' : 's'} · ${weight ? `weighted ${weight}` : 'unweighted'} · column %`
+              ? `${themeCount} theme${themeCount === 1 ? '' : 's'} · Weight: ${weightLabel} · column %`
               : 'Column % with significance letters'}
           </p>
           {coding.newerAvailable && coding.newerId ? (
@@ -1495,6 +1522,7 @@ export function ThemesPanel({
       ) : book ? (
         <div className="themes-grid-scroll">
           <BannerGrid book={book} onSelectCell={onSelectCell} baseAtEnd showQuotes digits={0} />
+          {themesFooter ? <p className="flow-muted themes-footer">{themesFooter}</p> : null}
         </div>
       ) : (
         <p className="flow-muted">Choose a theme and run it to see the table.</p>
@@ -4012,6 +4040,7 @@ export function TablesBuilder({
     book
       ? {
           base_label: book.base_label as string | null | undefined,
+          base_footer: (book.base_footer || book.baseFooter) as string | null | undefined,
           answered_n: book.answered_n as number | null | undefined,
           respondent_n: book.respondent_n as number | null | undefined,
           weight: book.weight as
@@ -4019,6 +4048,8 @@ export function TablesBuilder({
                 weight_aware?: boolean;
                 weighted_n?: number | null;
                 unweighted_n?: number | null;
+                column?: string | null;
+                label?: string | null;
               }
             | null
             | undefined,

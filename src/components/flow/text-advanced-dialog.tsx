@@ -23,6 +23,7 @@ export function TextAdvancedDialog({
   weightColumns,
   outcomeColumns,
   initialColumn,
+  initialWeight = '',
   initialKind = 'co_occurrence',
   open,
   onOpenChange,
@@ -33,6 +34,7 @@ export function TextAdvancedDialog({
   weightColumns: { value: string; label: string }[];
   outcomeColumns?: { value: string; label: string }[];
   initialColumn?: string;
+  initialWeight?: string;
   initialKind?: TextAdvancedKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,10 +55,11 @@ export function TextAdvancedDialog({
     if (open) {
       setKind(initialKind);
       setColumn(initialColumn || textColumns[0]?.value || '');
+      setWeight(initialWeight);
       setResult(null);
       setError('');
     }
-  }, [open, initialKind, initialColumn, textColumns]);
+  }, [open, initialKind, initialColumn, initialWeight, textColumns]);
 
   const blocker = textAdvancedBlocker({ kind, textColumn: column });
   const outcomes = outcomeColumns || weightColumns;
