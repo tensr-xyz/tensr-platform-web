@@ -1293,13 +1293,8 @@ export function InterviewsScreen({
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
-            passageId={active?.passage_id || null}
             title="Coding history"
-            subtitle={
-              active
-                ? 'Changes for the selected passage, newest first'
-                : 'Every change to codes, newest first'
-            }
+            subtitle="Every change to codes, newest first"
             refreshKey={auditTick}
           />
         ) : selected ? (
