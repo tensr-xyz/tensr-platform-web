@@ -1,0 +1,86 @@
+{
+  "source": "tests/acceptance/fixtures/coffee/coffee_tracker_demo.sav",
+  "n_rows": 800,
+  "columns": {
+    "region": {
+      "label": "Region",
+      "frequencies": [
+        {
+          "value": "1",
+          "label": "North",
+          "count": 154,
+          "unweighted_share": 0.1925
+        },
+        {
+          "value": "2",
+          "label": "Midlands",
+          "count": 131,
+          "unweighted_share": 0.16375
+        },
+        {
+          "value": "3",
+          "label": "South",
+          "count": 163,
+          "unweighted_share": 0.20375
+        },
+        {
+          "value": "4",
+          "label": "London",
+          "count": 249,
+          "unweighted_share": 0.31125
+        },
+        {
+          "value": "5",
+          "label": "Scotland & Wales",
+          "count": 103,
+          "unweighted_share": 0.12875
+        }
+      ],
+      "total_count": 800
+    },
+    "age_band": {
+      "label": "Age band",
+      "frequencies": [
+        {
+          "value": "1",
+          "label": "18-34",
+          "count": 360,
+          "unweighted_share": 0.45
+        },
+        {
+          "value": "2",
+          "label": "35-54",
+          "count": 265,
+          "unweighted_share": 0.33125
+        },
+        {
+          "value": "3",
+          "label": "55+",
+          "count": 175,
+          "unweighted_share": 0.21875
+        }
+      ],
+      "total_count": 800
+    }
+  },
+  "qa_17_dec_weighted": {
+    "region": {
+      "1": 0.2,
+      "2": 0.2,
+      "3": 0.2,
+      "4": 0.2,
+      "5": 0.2
+    },
+    "age_band": {
+      "1": 0.449,
+      "2": 0.335,
+      "3": 0.216
+    }
+  },
+  "satisfaction_labels": [
+    {
+      "name": "sat_reason",
+      "label": "Why did you give that satisfaction score?"
+    }
+  ]
+}
