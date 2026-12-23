@@ -56,14 +56,6 @@ function turnHasAnswer(turn: StoredChatTurn): boolean {
   return true;
 }
 
-/** A short saved reply that is only a placeholder, never a lead (TEN-277). */
-function isStubReply(text: string): boolean {
-  const stored = text.trim();
-  if (!stored) return true;
-  if (stored === EMPTY_TURN_ANSWER || stored === CONTINUING_TURN_ANSWER) return true;
-  return stored === UNFINISHED_TURN_ANSWER;
-}
-
 /**
  * A turn that ended with no answer a reader could use: still running, failed, or only a
  * stub, with no table or card on it. It offers no next steps (TEN-277).
@@ -101,16 +93,16 @@ export function turnEndedWithoutAnswer(turn: {
 /**
  * Text shown when reopening a chat. Prefer the stored reply; if it was lost or is only a
  * placeholder ("The results are ready."), use the result lead so a finished analysis is
- * not "did not finish" and not a bare stub.
+ * not "did not finish" and not a bare stub. An unfinished stub restores as continuing.
  */
 export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   if (!turn) return '';
   const stored = (turn.answer || '').trim();
   const lead = displayLead('', turn.tool_results).trim();
   if (lead) return lead;
-  if (stored && !isStubReply(stored)) return stored;
-  if (stored) return stored;
-  return turn.steps?.length ? EMPTY_TURN_ANSWER : '';
+  if (stored && !isUnfinishedStoredAnswer(stored)) return stored;
+  if (!stored && !(turn.steps?.length || 0)) return '';
+  return CONTINUING_TURN_ANSWER;
 }
 
 /** How many saved turns already answered this question. */
