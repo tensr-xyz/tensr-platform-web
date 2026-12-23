@@ -14,7 +14,7 @@ import {
 
 describe('find-replace helpers', () => {
   it('keeps at least one scope when toggling chips', () => {
-    expect(DEFAULT_FIND_REPLACE_SCOPES).toEqual(['report_text', 'table_labels']);
+    expect(DEFAULT_FIND_REPLACE_SCOPES).toEqual(['report_text', 'table_labels', 'variable_labels']);
     const dropped = toggleFindReplaceScope(['report_text'], 'report_text');
     expect(dropped).toEqual(['report_text']);
     expect(toggleFindReplaceScope(['report_text'], 'variable_labels')).toEqual([
