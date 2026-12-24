@@ -41,6 +41,10 @@ import {
   type InterviewSummary,
 } from '@/components/flow/interview-summary-panel';
 import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
+import {
+  InterviewsMediaPlayer,
+  interviewClockSeconds,
+} from '@/components/flow/interviews-media-player';
 import './interviews-coding-audit.css';
 import './interviews-side-layout.css';
 import {
@@ -107,6 +111,7 @@ export type InterviewRow = {
   counts_unreliable?: boolean;
   language?: string;
   media_kind?: string;
+  has_media?: boolean;
   status?: string;
   transcription_job_id?: string;
   speakers_found?: number;
@@ -197,6 +202,7 @@ export function InterviewsScreen({
   const [selectedId, setSelectedId] = useState('');
   const [passages, setPassages] = useState<Passage[] | null>(null);
   const [passageId, setPassageId] = useState('');
+  const [playNonce, setPlayNonce] = useState(0);
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
   const [mainView, setMainView] = useState<
@@ -1244,9 +1250,15 @@ export function InterviewsScreen({
                   ]}
                 />
               ) : null}
-              <span className="interviews-player" title="Audio playback is coming soon">
-                ▶ {active?.start || '0:00'} / audio soon
-              </span>
+              {selected ? (
+                <InterviewsMediaPlayer
+                  projectId={projectId}
+                  interviewId={selected.id}
+                  hasMedia={Boolean(selected.has_media) || isMediaFilename(selected.filename || '')}
+                  seekSeconds={interviewClockSeconds(active?.start)}
+                  playNonce={playNonce}
+                />
+              ) : null}
               <Button
                 className="interviews-chip"
                 type="button"
@@ -1325,6 +1337,7 @@ export function InterviewsScreen({
                 load();
                 setEditingTranscript(false);
               }}
+              hasMedia={Boolean(selected.has_media) || isMediaFilename(selected.filename || '')}
               onRedo={
                 isMediaFilename(selected.filename || '')
                   ? () => openRedoDialog([selected.id])
@@ -1403,7 +1416,10 @@ export function InterviewsScreen({
                       data-active={item.passage_id === active?.passage_id}
                       data-coded={coded || undefined}
                       data-testid={`transcript-row-${item.passage_id}`}
-                      onClick={() => setPassageId(item.passage_id)}
+                      onClick={() => {
+                        setPassageId(item.passage_id);
+                        setPlayNonce(current => current + 1);
+                      }}
                     >
                       <span className="interviews-stamp">{item.start || '—'}</span>
                       <span className="interviews-passage-body">
