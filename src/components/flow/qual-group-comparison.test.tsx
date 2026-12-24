@@ -60,7 +60,20 @@ describe('TEN-305 C46 QualGroupComparison', () => {
 
 describe('TEN-305 C46 QualSuggestedPrompts', () => {
   it('shows Explore through Verify tabs', () => {
-    render(<QualSuggestedPrompts />);
+    render(
+      <QualSuggestedPrompts
+        payload={{
+          groups: [
+            { name: 'Explore', prompts: ['What themes come up in these interviews?'] },
+            { name: 'Analyze', prompts: ['How do the groups differ?'] },
+            { name: 'Suggest', prompts: ['What follow-up would deepen this?'] },
+            { name: 'Test', prompts: ['Which themes look like outliers?'] },
+            { name: 'Write', prompts: ['Draft a finding with counts.'] },
+            { name: 'Verify', prompts: ['Check this claim against the interviews.'] },
+          ],
+        }}
+      />
+    );
     expect(screen.getByTestId('qual-suggested-prompts')).toBeInTheDocument();
     for (const name of ['Explore', 'Analyze', 'Suggest', 'Test', 'Write', 'Verify']) {
       expect(screen.getByRole('tab', { name })).toBeInTheDocument();
