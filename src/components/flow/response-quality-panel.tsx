@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ChoiceSelect } from '@/components/ui/select';
 import {
   applyResponseQualityRemovals,
   exportResponseQualityRemovalExcel,
@@ -253,39 +255,39 @@ export function ResponseQualityPanel({
           <div className="rq-trap">
             <label>
               Attention-check question
-              <select
+              <ChoiceSelect
                 aria-label="Attention-check question"
                 value={trapColumn}
-                onChange={event => {
-                  setTrapColumn(event.target.value);
+                onValueChange={value => {
+                  setTrapColumn(value);
                   setTrapAnswer('');
                 }}
-              >
-                <option value="">Pick a question</option>
-                {(report.trap_questions || []).map(item => (
-                  <option key={item.name} value={item.name}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Pick a question' },
+                  ...(report.trap_questions || []).map(item => ({
+                    value: item.name,
+                    label: item.label,
+                  })),
+                ]}
+              />
             </label>
             <label>
               Right answer
               {trapQuestion?.answers?.length ? (
-                <select
+                <ChoiceSelect
                   aria-label="Right answer"
                   value={trapAnswer}
-                  onChange={event => setTrapAnswer(event.target.value)}
-                >
-                  <option value="">Pick the right answer</option>
-                  {trapQuestion.answers.map(item => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setTrapAnswer}
+                  options={[
+                    { value: '', label: 'Pick the right answer' },
+                    ...trapQuestion.answers.map(item => ({
+                      value: item.code,
+                      label: item.label,
+                    })),
+                  ]}
+                />
               ) : (
-                <input
+                <Input
                   aria-label="Right answer"
                   value={trapAnswer}
                   onChange={event => setTrapAnswer(event.target.value)}

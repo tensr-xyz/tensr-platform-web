@@ -5463,10 +5463,8 @@ a.chat-result-top {
   color: var(--color-muted);
 }
 
-.rq-trap select,
-.rq-trap input {
+.rq-trap .rq-trap-control {
   min-width: 180px;
-  padding: 6px 8px;
 }
 
 .rq-since {
