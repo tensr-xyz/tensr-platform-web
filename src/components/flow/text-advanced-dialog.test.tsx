@@ -100,10 +100,43 @@ describe('TextAdvancedDialog', () => {
     );
     expect(screen.getByText(/Text analysis · Advanced/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(label, 'i') }));
+    if (label === 'Predictive tree') {
+      fireEvent.change(screen.getByLabelText('Predict outcome'), { target: { value: 'sat' } });
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(flowJson).toHaveBeenCalled());
     const [url] = flowJson.mock.calls[0];
     expect(String(url)).toContain(pathNeedle);
+  });
+
+  it('does not run the predictive tree until an outcome is chosen', async () => {
+    flowJson.mockResolvedValue({
+      ok: true,
+      seed: 'staff',
+      tree: { label: 'staff', weight: 10, children: [{ label: 'seem', weight: 4 }] },
+    });
+    render(
+      <TextAdvancedDialog
+        datasetId="ds1"
+        open
+        onOpenChange={() => undefined}
+        textColumns={[{ value: 'sat_reason', label: 'Why did you give that satisfaction score?' }]}
+        weightColumns={[{ value: 'design_weight', label: 'Design weight' }]}
+        outcomeColumns={[
+          { value: 'sat_brewco', label: 'How satisfied are you with Brew & Co overall?' },
+        ]}
+        initialColumn="sat_reason"
+        initialKind="word_tree"
+      />
+    );
+    expect(screen.getByLabelText('Predict outcome')).toHaveValue('');
+    expect(screen.getByText('Choose the outcome')).toBeInTheDocument();
+    expect(screen.queryByText('Next words only (no outcome)')).not.toBeInTheDocument();
+    const run = screen.getByRole('button', { name: 'Run' });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', 'Choose the outcome to predict.');
+    fireEvent.click(run);
+    expect(flowJson).not.toHaveBeenCalled();
   });
 
   it('sends the outcome column for a predictive tree', async () => {

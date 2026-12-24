@@ -58,7 +58,7 @@ export function TextAdvancedDialog({
     }
   }, [open, initialKind, initialColumn, textColumns]);
 
-  const blocker = textAdvancedBlocker({ kind, textColumn: column });
+  const blocker = textAdvancedBlocker({ kind, textColumn: column, outcomeColumn: outcome });
   const outcomes = outcomeColumns || weightColumns;
 
   async function run() {
@@ -154,7 +154,7 @@ export function TextAdvancedDialog({
                     value={outcome}
                     disabled={busy}
                     onValueChange={setOutcome}
-                    options={[{ value: '', label: 'Next words only (no outcome)' }, ...outcomes]}
+                    options={[{ value: '', label: 'Choose the outcome' }, ...outcomes]}
                   />
                 </label>
                 {!outcome ? (
