@@ -112,7 +112,8 @@ describe('Calibrated purchase intent dialog', () => {
       </CalibratedPurchaseIntentDialog>
     );
     fireEvent.click(screen.getByText('Open'));
-    fireEvent.click(await screen.findByText('How likely would you be to buy Concept A?'));
+    // The 5-point intent question is preselected, so the weights load before Run.
+    expect(await screen.findByText('How likely would you be to buy Concept A?')).toBeTruthy();
     await waitFor(() => {
       expect(run).toHaveBeenCalledWith('ds-choice', 'calibrated-purchase-intent/categories', {
         column: 'pi_concept_A',

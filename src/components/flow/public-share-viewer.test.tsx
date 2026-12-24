@@ -690,7 +690,12 @@ describe('PublicShareViewer page rail', () => {
         onApplyView={() => undefined}
       />
     );
-    expect(screen.getByRole('button', { name: `2 · ${title}` })).toBeInTheDocument();
+    // Readers see the title without the [NET] tag; the rail still wraps the whole line.
+    expect(
+      screen.getByRole('button', {
+        name: '2 · Audience profile · American C-suite executives (United States, C-suite)',
+      })
+    ).toBeInTheDocument();
     const css = readFileSync(join(__dirname, '../../app/invite/invite.css'), 'utf8');
     const rule = css.match(/\.pv-pages \.pv-page-item \{[^}]+\}/);
     expect(rule?.[0]).toMatch(/white-space:\s*normal/);

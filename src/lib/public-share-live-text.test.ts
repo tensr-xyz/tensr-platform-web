@@ -246,7 +246,7 @@ describe('refreshPublicReportLiveText (TEN-152 C2)', () => {
     ];
     const book = (percent: number, unweighted: number, weighted: number) => ({
       result: {
-        base_label: `Base: answered · ${weighted.toLocaleString('en-GB')} weighted (unweighted ${unweighted.toLocaleString('en-GB')})`,
+        base_footer: `Base: answered · ${weighted.toLocaleString('en-GB')} weighted (unweighted ${unweighted.toLocaleString('en-GB')})`,
         banner_columns: [
           {
             id: 'total',

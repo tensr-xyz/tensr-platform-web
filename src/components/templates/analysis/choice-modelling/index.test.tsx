@@ -36,11 +36,6 @@ jest.mock('@/hooks/use-workspace-dataset', () => ({
   }),
 }));
 
-async function markRole(column: string, role: string) {
-  fireEvent.click(screen.getByRole('combobox', { name: `Role for ${column}` }));
-  fireEvent.click(await screen.findByRole('option', { name: role }));
-}
-
 jest.mock('@/stores/analysis-setup-store', () => ({
   useAnalysisSetupStore: (select: (state: { setupInitialBody: null }) => unknown) =>
     select({ setupInitialBody: null }),
@@ -112,13 +107,12 @@ describe('choice modelling dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open MaxDiff' }));
     // Method defaults to Counting — same as chat preference-share MaxDiff.
     expect(screen.getByRole('combobox', { name: /Method/i })).toHaveTextContent('Counting');
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
-    await markRole('md_t1_best', 'best');
-    await markRole('md_t1_worst', 'worst');
-    await markRole('md_t1_shown1', 'shown');
-    await markRole('md_t2_best', 'best');
-    await markRole('md_t2_worst', 'worst');
-    await markRole('md_t2_shown1', 'shown');
+    // Every MaxDiff task is mapped when the dialog opens, so Run is ready.
+    expect(screen.getByRole('combobox', { name: 'Role for md_t1_best' })).toHaveTextContent('best');
+    expect(screen.getByRole('combobox', { name: 'Role for md_t2_worst' })).toHaveTextContent(
+      'worst'
+    );
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(apiClient.datasets.analyze.run).toHaveBeenCalled());
     expect(openAnalysisResultTab).toHaveBeenCalledWith(
