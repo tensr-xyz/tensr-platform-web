@@ -110,6 +110,132 @@ export function wideCbcLayout(columns: ChoiceColumn[]): WideCbcLayout | null {
   };
 }
 
+const MAXDIFF_LABEL_TASK =
+  /(?:max\s*diff|maxdiff)\s+task\s+(\d+)\s*:\s*(?:(most\s+important)|(least\s+important)|item\s+(\d+)\s+shown)/i;
+const MAXDIFF_NAME_TASK = /^(.*?)(\d+)_(best|worst|shown(\d+))$/i;
+
+export type WideMaxdiffLayout = {
+  tasks: number[];
+  best: Record<number, string>;
+  worst: Record<number, string>;
+  shown: string[];
+};
+
+/** A wide MaxDiff file stores best, worst, and shown columns for each task. */
+export function wideMaxdiffLayout(columns: ChoiceColumn[]): WideMaxdiffLayout | null {
+  const best: Record<number, string> = {};
+  const worst: Record<number, string> = {};
+  const shown: { task: number; slot: number; name: string }[] = [];
+  const labelled = columns.some(column => MAXDIFF_LABEL_TASK.test(choiceColumnLabel(column)));
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    const label = choiceColumnLabel(column);
+    const fromLabel = label.match(MAXDIFF_LABEL_TASK);
+    if (fromLabel) {
+      const task = Number(fromLabel[1]);
+      if (fromLabel[2]) best[task] = name;
+      else if (fromLabel[3]) worst[task] = name;
+      else shown.push({ task, slot: Number(fromLabel[4]), name });
+      continue;
+    }
+    if (labelled) continue;
+    const fromName = name.match(MAXDIFF_NAME_TASK);
+    if (!fromName) continue;
+    const task = Number(fromName[2]);
+    const role = fromName[3].toLowerCase();
+    if (role === 'best') best[task] = name;
+    else if (role === 'worst') worst[task] = name;
+    else shown.push({ task, slot: Number(fromName[4]), name });
+  }
+  const tasks = [...new Set([...Object.keys(best), ...Object.keys(worst)].map(Number))].sort(
+    (a, b) => a - b
+  );
+  if (!tasks.length) return null;
+  if (tasks.some(task => !best[task] || !worst[task])) return null;
+  shown.sort((a, b) => a.task - b.task || a.slot - b.slot);
+  return { tasks, best, worst, shown: shown.map(item => item.name) };
+}
+
+function maxdiffSideRole(
+  column: ChoiceColumn,
+  layout: WideMaxdiffLayout | null
+): ChoiceRole | null {
+  const name = choiceColumnName(column);
+  const label = choiceColumnLabel(column);
+  if (typeof column !== 'string' && columnKind(column) === 'weight') return 'weight';
+  if (/^weight$/i.test(label)) return 'weight';
+  if (/\bsegment\b/i.test(label) || (!label && /^segment$/i.test(name))) return 'segment';
+  if (typeof column !== 'string' && columnKind(column) === 'id') return 'respondent';
+  if (/\brespondent\b/i.test(label) || (!label && /^(resp_id|respondent)$/i.test(name))) {
+    return 'respondent';
+  }
+  if (!layout) return null;
+  return 'ignore';
+}
+
+/** Starting roles for the MaxDiff dialog. Every wide task is marked. */
+export function suggestMaxdiffRoles(columns: ChoiceColumn[]): Record<string, ChoiceRole> {
+  const base = suggestChoiceRoles(columns);
+  const layout = wideMaxdiffLayout(columns);
+  if (!layout) return base;
+  const best = new Set(Object.values(layout.best));
+  const worst = new Set(Object.values(layout.worst));
+  const shown = new Set(layout.shown);
+  const roles: Record<string, ChoiceRole> = {};
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    if (best.has(name)) roles[name] = 'best';
+    else if (worst.has(name)) roles[name] = 'worst';
+    else if (shown.has(name)) roles[name] = 'shown';
+    else roles[name] = maxdiffSideRole(column, layout) || base[name] || 'ignore';
+  }
+  return roles;
+}
+
+/** Why MaxDiff Run stays off. Null means the mapping can run. */
+export function maxdiffMappingProblem(
+  roles: Record<string, ChoiceRole>,
+  columns: ChoiceColumn[]
+): string | null {
+  const layout = wideMaxdiffLayout(columns);
+  if (layout) {
+    if (layout.tasks.some(task => roles[layout.best[task]] !== 'best')) {
+      return 'Mark every MaxDiff task as best';
+    }
+    if (layout.tasks.some(task => roles[layout.worst[task]] !== 'worst')) {
+      return 'Mark every MaxDiff task as worst';
+    }
+    return null;
+  }
+  const has = (role: ChoiceRole) => Object.values(roles).includes(role);
+  if (!has('best') || !has('worst')) return 'Mark the best and worst columns';
+  return null;
+}
+
+const MAXDIFF_LIST_RANK: Record<string, number> = {
+  best: 0,
+  worst: 1,
+  weight: 2,
+  segment: 3,
+  shown: 4,
+  respondent: 5,
+};
+
+/** Best and worst first, then shown, weight, and segment. Other questions follow. */
+export function maxdiffDialogColumns(
+  columns: string[],
+  roles: Record<string, ChoiceRole>
+): string[] {
+  return [...columns].sort((left, right) => {
+    const leftRank = MAXDIFF_LIST_RANK[roles[left] || ''] ?? 9;
+    const rightRank = MAXDIFF_LIST_RANK[roles[right] || ''] ?? 9;
+    if (leftRank !== rightRank) return leftRank - rightRank;
+    return columns.indexOf(left) - columns.indexOf(right);
+  });
+}
+
 /** Starting roles for the conjoint dialog. A wide choice file marks every task. */
 export function suggestConjointRoles(columns: ChoiceColumn[]): Record<string, ChoiceRole> {
   const base = suggestChoiceRoles(columns);

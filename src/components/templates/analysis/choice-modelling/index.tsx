@@ -31,11 +31,14 @@ import {
   choiceVariablesBody,
   choiceVariablesProblem,
   maxdiffAnalyzeBody,
+  maxdiffDialogColumns,
+  maxdiffMappingProblem,
   conjointAnalyzeBody,
   conjointMappingProblem,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
   suggestConjointRoles,
+  suggestMaxdiffRoles,
   wideCbcLayout,
   type ChoiceRole,
   type ChoiceVariableKey,
@@ -155,8 +158,13 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [sensitivity, setSensitivity] = useState('price=2, 3, 4');
 
   const suggestedRoles =
-    mode === 'cbc' ? suggestConjointRoles(roleColumns) : suggestChoiceRoles(roleColumns);
+    mode === 'cbc'
+      ? suggestConjointRoles(roleColumns)
+      : mode === 'maxdiff'
+        ? suggestMaxdiffRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
   const roleMap = Object.keys(roles).length ? roles : suggestedRoles;
+  const listedColumns = mode === 'maxdiff' ? maxdiffDialogColumns(columns, roleMap) : columns;
   const columnLabel = (column: string) => {
     const hit = schema?.find(item => item.name === column);
     const label = hit?.label?.trim();
@@ -303,11 +311,14 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       ? roles
       : mode === 'cbc'
         ? suggestConjointRoles(roleColumns)
-        : suggestChoiceRoles(roleColumns);
+        : mode === 'maxdiff'
+          ? suggestMaxdiffRoles(roleColumns)
+          : suggestChoiceRoles(roleColumns);
     const named = (role: ChoiceRole) =>
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
-      if (!named('best') || !named('worst')) throw new Error('Mark the best and worst columns');
+      const problem = maxdiffMappingProblem(current, roleColumns);
+      if (problem) throw new Error(problem);
       const choiceModel =
         estimate === 'latent_class'
           ? 'latent_class'
@@ -323,7 +334,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         roles: current,
         columns,
         items: '',
-        segment,
+        segment: named('segment') || segment,
         individual,
         savedOp:
           estimate === 'counting'
@@ -356,21 +367,8 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         item_labels?: Record<string, string>;
         preference_shares?: number[];
       };
-      const labels = raw.item_labels || {};
-      const ranked = (raw.rank || []).map(code => labels[String(code)] || String(code));
-      const topShare =
-        Array.isArray(raw.preference_shares) && raw.preference_shares.length && ranked[0]
-          ? `${ranked[0]} leads with preference share ${(Number(raw.preference_shares[0]) * 100).toFixed(1)}%`
-          : '';
-      setSummary(
-        raw.lead ||
-          raw.summary ||
-          raw.hb_note ||
-          raw.method_note ||
-          topShare ||
-          (ranked.length ? `Ranked ${ranked.slice(0, 5).join(', ')}` : 'MaxDiff finished')
-      );
-      // Same MaxDiff card as chat: focus the result tab (QA: not only the dialog line).
+      // One MaxDiff card, the same as chat. The dialog does not repeat a second summary.
+      setSummary('');
       openAnalysisResultTab({
         op,
         envelope: payload,
@@ -495,7 +493,9 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       ? roles
       : mode === 'cbc'
         ? suggestConjointRoles(roleColumns)
-        : suggestChoiceRoles(roleColumns);
+        : mode === 'maxdiff'
+          ? suggestMaxdiffRoles(roleColumns)
+          : suggestChoiceRoles(roleColumns);
     const segmentCount = Number(segments);
     const problem = choiceVariablesProblem({
       mode,
@@ -827,7 +827,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               </Label>
             ) : null}
             <ul className="max-h-72 space-y-2 overflow-auto">
-              {columns.map(column => (
+              {listedColumns.map(column => (
                 <li key={column} className="flex items-start gap-2">
                   <span className="min-w-0 flex-1 whitespace-normal break-words text-xs leading-snug">
                     {columnLabel(column)}
@@ -860,6 +860,13 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
             conjointMappingProblem(roleMap, roleColumns) ? (
               <p className="text-xs text-muted-foreground">
                 {conjointMappingProblem(roleMap, roleColumns)}
+              </p>
+            ) : null}
+            {mode === 'maxdiff' &&
+            pane === 'analyse' &&
+            maxdiffMappingProblem(roleMap, roleColumns) ? (
+              <p className="text-xs text-muted-foreground">
+                {maxdiffMappingProblem(roleMap, roleColumns)}
               </p>
             ) : null}
             <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
@@ -1136,7 +1143,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   const current = Object.keys(roles).length ? roles : roleMap;
                   const has = (role: ChoiceRole) => Object.values(current).includes(role);
                   return mode === 'maxdiff'
-                    ? !has('best') || !has('worst')
+                    ? Boolean(maxdiffMappingProblem(current, roleColumns))
                     : Boolean(conjointMappingProblem(current, roleColumns));
                 })())
             }
