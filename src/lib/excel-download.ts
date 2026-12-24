@@ -34,6 +34,16 @@ function fromRecord(record: Record<string, unknown>): ExcelDownload | null {
       downloadUrl: url,
     };
   }
+  if (typeof record.excel_screener_base64 === 'string' && record.excel_screener_base64) {
+    return {
+      filename:
+        typeof record.excel_filename === 'string' && record.excel_filename
+          ? record.excel_filename
+          : 'segment_typing_screener.xlsx',
+      mediaType: XLSX_TYPE,
+      excelBase64: record.excel_screener_base64,
+    };
+  }
   return null;
 }
 

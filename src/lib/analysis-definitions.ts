@@ -1235,10 +1235,11 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
   }
   if (analysis === 'segment_typing') {
     if (!groupCol.trim()) throw new Error('Select a segment column');
-    if (!independentCols.length) throw new Error('Add at least one candidate question');
+    const candidates = independentCols.length ? independentCols : selectedCols;
+    if (!candidates.length) throw new Error('Add at least one candidate question');
     return {
       group_column: groupCol,
-      candidates: independentCols,
+      candidates,
       ...membershipPayload(form),
     };
   }
@@ -2426,6 +2427,13 @@ export function formStateFromBody(
   }
   if (op === 'discriminant_analysis' || op === 'manova') {
     if (typeof body.group_column === 'string') state.groupCol = body.group_column;
+  }
+  if (op === 'segment_typing') {
+    if (typeof body.group_column === 'string') state.groupCol = body.group_column;
+    const candidates = (body.candidates || body.questions) as string[] | undefined;
+    if (candidates?.length) state.independentCols = candidates.map(String);
+    if (body.save_membership === false) state.saveMembership = false;
+    if (typeof body.membership_name === 'string') state.membershipName = body.membership_name;
   }
   if (op === 'cluster_analysis') {
     const method = body.method;
