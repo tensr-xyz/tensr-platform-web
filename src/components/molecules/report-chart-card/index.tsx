@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Download, Maximize2 } from 'lucide-react';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { ReportChart } from '@/components/molecules/report-chart';
@@ -25,6 +26,7 @@ export function ReportChartCard({ chart, onAnnotate, onExportError }: Props) {
   const fullscreenRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [exportMounted, setExportMounted] = useState(false);
   const [preset, setPreset] = useState<ChartStylePreset>('default');
   const title = chart.title || 'chart';
   const getSvg = (scope: 'inline' | 'fullscreen' | 'export') => {
@@ -38,6 +40,9 @@ export function ReportChartCard({ chart, onAnnotate, onExportError }: Props) {
   };
 
   const handleExport = async (format: 'svg' | 'png', scope: 'inline' | 'fullscreen' = 'inline') => {
+    if (scope !== 'fullscreen') {
+      flushSync(() => setExportMounted(true));
+    }
     const svg = getSvg(scope === 'fullscreen' ? 'fullscreen' : 'export') ?? getSvg(scope);
     if (!svg) {
       onExportError?.('Chart not ready to export');
@@ -51,6 +56,8 @@ export function ReportChartCard({ chart, onAnnotate, onExportError }: Props) {
       }
     } catch {
       onExportError?.('Failed to export chart');
+    } finally {
+      if (scope !== 'fullscreen') setExportMounted(false);
     }
   };
 
@@ -143,13 +150,15 @@ export function ReportChartCard({ chart, onAnnotate, onExportError }: Props) {
         </DialogContent>
       </Dialog>
 
-      <div
-        ref={exportRef}
-        className="pointer-events-none fixed -left-[10000px] top-0 w-[880px]"
-        aria-hidden
-      >
-        <ReportChart chart={chart} density="comfortable" preset={preset} />
-      </div>
+      {exportMounted ? (
+        <div
+          ref={exportRef}
+          className="pointer-events-none fixed -left-[10000px] top-0 w-[880px]"
+          aria-hidden
+        >
+          <ReportChart chart={chart} density="comfortable" preset={preset} />
+        </div>
+      ) : null}
     </>
   );
 }

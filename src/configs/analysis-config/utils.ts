@@ -306,6 +306,14 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   partial_correlation: ['correlation', 'partial corr', 'pearson'],
   linear_regression: ['regression', 'ols', 'linear model', 'lm', 'least squares', 'predict'],
   stepwise_regression: ['regression', 'stepwise', 'ols'],
+  neural_network_mlp: [
+    'deep learning',
+    'deep-learning',
+    'neural network',
+    'neural net',
+    'mlp',
+    'multilayer perceptron',
+  ],
   generalized_linear_model: [
     'glm',
     'generalized',

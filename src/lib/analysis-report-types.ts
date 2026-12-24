@@ -692,4 +692,7 @@ export type AnalyzeResponse = {
   convention?: Record<string, unknown>;
   /** Present when the gateway queued the 180s banner worker. */
   status?: string;
+  derived_dataset_id?: string;
+  derived_dataset?: Record<string, unknown>;
+  saved_variables?: Array<Record<string, unknown>>;
 };

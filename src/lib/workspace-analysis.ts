@@ -17,11 +17,21 @@ async function resolvePendingEnvelope(envelope: AnalyzeResponse): Promise<Analyz
   if (String(run.status || '') === 'failed') {
     throw new Error('The table could not be built.');
   }
+  const resolved = run as AnalyzeResponse & {
+    id?: string;
+    derived_dataset_id?: string;
+    derived_dataset?: Record<string, unknown>;
+    saved_variables?: Array<Record<string, unknown>>;
+  };
   return {
+    ...envelope,
     result: run.result,
     report: run.report,
     run_id: run.id,
-    provenance: run.provenance ?? undefined,
+    provenance: run.provenance ?? envelope.provenance,
+    derived_dataset_id: resolved.derived_dataset_id ?? envelope.derived_dataset_id,
+    derived_dataset: resolved.derived_dataset ?? envelope.derived_dataset,
+    saved_variables: resolved.saved_variables ?? envelope.saved_variables,
   };
 }
 
