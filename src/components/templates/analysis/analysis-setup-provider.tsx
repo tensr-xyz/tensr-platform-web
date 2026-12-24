@@ -198,7 +198,9 @@ export function AnalysisSetupHost() {
       setSchemaReady(true);
       return;
     }
-    setSchemaReady(fallback.length > 0);
+    // Sheet columns have no measure or weight kind. Wait for the API schema
+    // so a scale such as NPS is numeric and the survey weight stays out.
+    setSchemaReady(false);
     let cancelled = false;
     (async () => {
       try {

@@ -25,6 +25,7 @@ import {
   isWeightParam,
   namesForParam,
   paramLabel,
+  valuesFromSpec,
   type AnalysisSpec,
   type SpecParam,
 } from '@/lib/analysis-spec-setup';
@@ -37,6 +38,10 @@ type Props = {
   preview?: DatasetPreview | null;
   /** Descriptives waits to show the empty-variable error until Run or a change. */
   revealSelectionError?: boolean;
+  /** Active survey weight. A fresh dialog prefill of this column is not a change. */
+  activeWeight?: string | null;
+  /** A re-run keeps the spec defaults as the Changed baseline. */
+  storedBody?: boolean;
 };
 
 function asText(value: unknown): string {
@@ -164,6 +169,7 @@ function ParamField({
   preview,
   revealSelectionError,
   analysisKey,
+  seeded,
 }: {
   analysisKey?: string;
   param: SpecParam;
@@ -172,12 +178,13 @@ function ParamField({
   schema: SchemaColumn[];
   preview?: DatasetPreview | null;
   revealSelectionError?: boolean;
+  seeded?: unknown;
 }) {
-  const changed = fieldChanged(param, value);
+  const changed = fieldChanged(param, value, seeded);
   const label = paramLabel(param);
   const fieldId = `spec-${param.name}`;
 
-  if (param.type === 'column') {
+  if (param.type === 'column' || isWeightParam(param)) {
     return (
       <div className="flex flex-col gap-1.5">
         <FieldLabel param={param} changed={changed} htmlFor={fieldId} />
@@ -446,10 +453,13 @@ export function SpecDrivenSetup({
   schema,
   preview,
   revealSelectionError,
+  activeWeight = null,
+  storedBody = false,
 }: Props) {
   const required = spec.params.filter(param => param.role === 'required' && !param.report);
   const defaults = spec.params.filter(param => param.role === 'default' && !param.report);
   const advanced = spec.params.filter(param => param.role === 'advanced' && !param.report);
+  const seeded = storedBody ? undefined : valuesFromSpec(spec, null, activeWeight, schema, preview);
 
   return (
     <div className="space-y-4">
@@ -466,6 +476,7 @@ export function SpecDrivenSetup({
               schema={schema}
               preview={preview}
               revealSelectionError={spec.key === 'descriptives' ? revealSelectionError : undefined}
+              seeded={seeded?.[param.name]}
             />
           ))}
         </div>
@@ -477,7 +488,7 @@ export function SpecDrivenSetup({
         </p>
       ) : null}
       {defaults.length || advanced.length ? (
-        <AdvancedOptionsDisclosure changed={advancedChanged(spec, values)}>
+        <AdvancedOptionsDisclosure changed={advancedChanged(spec, values, seeded)}>
           {defaults.map(param => (
             <ParamField
               key={param.name}
@@ -487,6 +498,7 @@ export function SpecDrivenSetup({
               onChange={value => onChange(param.name, value)}
               schema={schema}
               preview={preview}
+              seeded={seeded?.[param.name]}
             />
           ))}
           {advanced.map(param => (
@@ -498,6 +510,7 @@ export function SpecDrivenSetup({
               onChange={value => onChange(param.name, value)}
               schema={schema}
               preview={preview}
+              seeded={seeded?.[param.name]}
             />
           ))}
         </AdvancedOptionsDisclosure>
