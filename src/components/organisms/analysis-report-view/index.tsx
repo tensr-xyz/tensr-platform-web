@@ -52,6 +52,8 @@ import { ReportChartCard } from '@/components/molecules/report-chart-card';
 import { Button } from '@/components/atoms/button';
 import { ReportExportMenu } from '@/components/organisms/analysis-report-view/export-menu';
 import { downloadExcelArtifact, excelDownloadFromResult } from '@/lib/excel-download';
+import { TypingShortForm } from '@/components/organisms/typing-short-form';
+import { typingShortFormFromResult } from '@/lib/segment-typing-short-form';
 import { downloadReportXlsx } from '@/lib/report-export';
 import { cn } from '@/utils';
 
@@ -601,6 +603,7 @@ export function AnalysisReportView({
       }),
     [report, places, styleId, rawResult]
   );
+  const typingForm = typingShortFormFromResult(rawResult);
   // The lead sentence stays the API text.
   const styledSummary = shown.summary;
   const styledAnswer = shown.answer;
@@ -977,6 +980,12 @@ export function AnalysisReportView({
           </div>
         )}
 
+        {typingForm && useBlockLayout ? (
+          <ReportSection sectionId="typing-short-form" label="Segment typing short form">
+            <TypingShortForm form={typingForm} hideTitle />
+          </ReportSection>
+        ) : null}
+
         {useBlockLayout ? (
           blocks.map((block, i) => (
             <BlockRenderer
@@ -1014,6 +1023,12 @@ export function AnalysisReportView({
                   </InterpretationBlock>
                 </div>
               )
+            ) : null}
+
+            {typingForm ? (
+              <ReportSection sectionId="typing-short-form" label="Segment typing short form">
+                <TypingShortForm form={typingForm} hideTitle />
+              </ReportSection>
             ) : null}
 
             {styledMetrics.length > 0 ? (

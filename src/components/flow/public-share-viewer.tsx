@@ -10,6 +10,8 @@ import {
   type PublicShareCalculatorDef,
 } from '@/components/flow/public-share-calculator';
 import { PublicShareSmallBase } from '@/components/flow/public-share-small-base';
+import { TypingShortForm } from '@/components/organisms/typing-short-form';
+import { typingShortFormFromResult } from '@/lib/segment-typing-short-form';
 import { runDocument } from '@/components/flow/run-document';
 import { PublicShareGroupRail } from '@/components/flow/public-share-group-rail';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
@@ -137,8 +139,10 @@ export function RunBlock({
   // All view without a book: never dump the analysis sentence, Stub/idx/DEFF grid,
   // or Equivalent R/SPSS syntax (TEN-171 C9 QA 12 Dec).
   const tables = (document?.tables || []).filter(isPublicCanvasTable);
+  const typingForm = typingShortFormFromResult(run.result);
   return (
     <>
+      {typingForm ? <TypingShortForm form={typingForm} /> : null}
       {tables.map(table => (
         <section key={table.title} className="output-section">
           <h2>{table.title}</h2>
