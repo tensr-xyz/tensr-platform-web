@@ -90,6 +90,47 @@ export function buildExplainThisPanel(input: {
   };
 }
 
+/** The warning, plus the output it came from, for a chat reply. */
+export function explainThisChatPrompt(input: {
+  title?: string;
+  lead?: string;
+  footnote?: string;
+  checks?: string[];
+  baseNote?: string;
+  warning?: string;
+}): string {
+  const panel = buildExplainThisPanel(input);
+  const warnings = (input.checks || []).map(check => clean(check)).filter(Boolean);
+  const warning = clean(input.warning) || warnings[0] || '';
+  const head = warning
+    ? `Explain this warning in plain language: ${warning}`
+    : `Explain this warning in plain language: ${panel.title}`;
+  const context = [
+    panel.title,
+    ...panel.sections.map(section => `${section.label}: ${section.body}`),
+    panel.basedOn,
+    ...warnings.filter(line => line !== warning),
+  ].filter(Boolean);
+  return [head, ...context].join('\n');
+}
+
+export function chatSendKey(projectId: string): string {
+  return `tensr-chat-send:${projectId}`;
+}
+
+/** Send Explain this to chat and open the project chat tab. */
+export function sendExplainToChat(projectId: string, prompt: string): string {
+  const text = String(prompt || '').trim();
+  if (!projectId || !text || typeof window === 'undefined') return '';
+  try {
+    window.sessionStorage.setItem(chatSendKey(projectId), text);
+  } catch {
+    // Chat still opens; the pending ask carries the prompt when the app is mounted.
+  }
+  window.dispatchEvent(new CustomEvent('tensr-chat-send', { detail: { projectId, prompt: text } }));
+  return `/flow/p/${projectId}/chat`;
+}
+
 /** Seed the chat composer and open the project chat tab. */
 export function seedChatDraft(projectId: string, prompt: string): string {
   const text = clean(prompt);

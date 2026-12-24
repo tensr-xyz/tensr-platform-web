@@ -3,7 +3,12 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { buildExplainThisPanel, seedChatDraft } from '@/lib/explain-this';
+import {
+  buildExplainThisPanel,
+  explainThisChatPrompt,
+  seedChatDraft,
+  sendExplainToChat,
+} from '@/lib/explain-this';
 import {
   chatPromptForWarnings,
   explainWarnings,
@@ -52,8 +57,26 @@ export function ExplainThisPanel({
   );
   const lines = useMemo(() => warningLines({ checkItems, checks }), [checkItems, checks]);
 
-  const openPanel = () => {
-    setOpen(true);
+  const care = lines.length
+    ? lines
+    : local.sections.find(section => section.label === 'Read with care')?.body;
+
+  const sendExplain = (warning?: string) => {
+    if (!projectId) return;
+    const prompt = explainThisChatPrompt({
+      title,
+      lead,
+      footnote,
+      checks: warning
+        ? [warning, ...lines.filter(line => line !== warning)]
+        : lines.length
+          ? lines
+          : checks,
+      baseNote,
+      warning: warning || (typeof care === 'string' && !lines.length ? care : undefined),
+    });
+    const href = sendExplainToChat(projectId, prompt);
+    if (href) router.push(href);
   };
 
   /** One warning per call, so each card carries its own explanation. */
@@ -123,7 +146,28 @@ export function ExplainThisPanel({
     <div className="explain-this">
       {!open ? (
         <div className="explain-this-toolbar">
-          <Button type="button" className="explain-this-btn" onClick={openPanel}>
+          <Button
+            type="button"
+            className="explain-this-btn"
+            disabled={!projectId}
+            onClick={() => {
+              if (lines.length > 1 && projectId) {
+                const prompt = [
+                  chatPromptForWarnings(lines, 'all'),
+                  title || '',
+                  lead || '',
+                  footnote || '',
+                  baseNote || '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                const href = sendExplainToChat(projectId, prompt);
+                if (href) router.push(href);
+                return;
+              }
+              sendExplain(lines.length === 1 ? lines[0] : undefined);
+            }}
+          >
             Explain this
           </Button>
           {lines.length ? (
@@ -131,7 +175,7 @@ export function ExplainThisPanel({
               type="button"
               className="explain-this-link"
               disabled={busy}
-              onClick={() => void explainLines(lines)}
+              onClick={() => (lines.length > 1 ? void explainLines(lines) : sendExplain(lines[0]))}
             >
               {lines.length > 1 ? 'Explain all warnings' : 'Explain this warning'}
             </Button>
@@ -183,16 +227,16 @@ export function ExplainThisPanel({
                       <span className="explain-warning-text">{line}</span>
                       {card?.phase === 'busy' ? (
                         <span className="explain-warning-status">Writing the explanation…</span>
-                      ) : !card || card.phase === 'error' ? (
+                      ) : (
                         <Button
                           type="button"
                           className="explain-this-btn"
                           aria-label={`Explain this warning: ${line}`}
-                          onClick={() => void explainLines([line])}
+                          onClick={() => sendExplain(line)}
                         >
                           Explain this
                         </Button>
-                      ) : null}
+                      )}
                     </div>
                     {card?.phase === 'error' ? <p className="flow-error">{card.text}</p> : null}
                     {card?.phase === 'done' ? (
