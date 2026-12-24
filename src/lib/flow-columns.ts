@@ -302,8 +302,9 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
   if (Object.keys(labels).length > 0) return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'scale' || measure === 'ordinal') return false;
-  // Unlabelled closed answers (a brand list, a region) stay categories, not open ends.
-  if (isTableTextCategorical(column)) return false;
+  // Short unlabelled lists (a brand, a region) stay categories. Tables also treats
+  // a longer unlabelled string as a category when it has at most 100 values.
+  // Repeated free-text answers sit in that band, so Themes uses the shorter cutoff.
   const nUnique = Number(column.n_unique);
   if (Number.isFinite(nUnique) && nUnique > 0 && nUnique <= 12) return false;
   return (

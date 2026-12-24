@@ -162,7 +162,7 @@ export function TextExtrasDialog({
                       </tr>
                     </thead>
                     <tbody>
-                      {waveTable.rows.slice(0, 12).map(row => (
+                      {waveTable.rows.map(row => (
                         <tr key={row.label}>
                           <th scope="row">{row.label}</th>
                           {row.cells.map((cell, index) => (

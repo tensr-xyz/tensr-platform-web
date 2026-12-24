@@ -178,6 +178,58 @@ describe('textExtrasSummary', () => {
     expect(textExtrasSummary(kind, result)).toContain(needle);
   });
 
+  it('keeps every entity, share, topic term, and wave in the result summary', () => {
+    const entities = textExtrasSummary('sentiment_by_entity', {
+      entities: [
+        {
+          entity: 'staff',
+          shares: [
+            { label: 'Positive', percent: 40 },
+            { label: 'Neutral', percent: 20 },
+            { label: 'Negative', percent: 40 },
+          ],
+        },
+        { entity: 'price', shares: [{ label: 'Negative', percent: 70 }] },
+        { entity: 'app', shares: [{ label: 'Positive', percent: 55 }] },
+        { entity: 'queue', shares: [{ label: 'Negative', percent: 80 }] },
+        { entity: 'seating', shares: [{ label: 'Neutral', percent: 50 }] },
+        { entity: 'oat milk', shares: [{ label: 'Positive', percent: 33 }] },
+      ],
+    });
+    expect(entities).toContain('oat milk (Positive 33%)');
+    expect(entities).toContain('staff (Positive 40%, Neutral 20%, Negative 40%)');
+
+    const shares = textExtrasSummary('list_items', {
+      shares: [
+        { label: 'Brand A', percent: 20 },
+        { label: 'Brand B', percent: 18 },
+        { label: 'Brand C', percent: 16 },
+        { label: 'Brand D', percent: 14 },
+        { label: 'Brand E', percent: 12 },
+        { label: 'Brand F', percent: 10 },
+        { label: 'Brand G', percent: 10 },
+      ],
+    });
+    expect(shares).toContain('Brand G 10%');
+
+    const topics = textExtrasSummary('topics', {
+      topics: [{ label: 'Service', terms: ['staff', 'queue', 'wait', 'rush', 'friendly'], n: 18 }],
+    });
+    expect(topics).toContain('friendly');
+
+    const waves = textExtrasSummary('wave_trends', {
+      waves: ['Wave 1', 'Wave 2'],
+      rows: ['Staff', 'Price', 'Queue', 'App', 'Seating'].map(label => ({
+        label,
+        cells: [
+          { wave: 'Wave 1', percent: 10, sig: '' },
+          { wave: 'Wave 2', percent: 12, sig: '' },
+        ],
+      })),
+    });
+    expect(waves).toContain('Seating');
+  });
+
   it('keyword summary includes counts and phrases, not a bare word list', () => {
     const summary = textExtrasSummary('keywords', {
       keywords: [

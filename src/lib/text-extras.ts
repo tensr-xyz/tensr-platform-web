@@ -221,10 +221,8 @@ export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, u
       [];
     if (!entities.length) return 'No entities were found to score by sentiment.';
     return entities
-      .slice(0, 5)
       .map(row => {
         const shares = (row.shares || [])
-          .slice(0, 3)
           .map(share => `${share.label} ${Math.round(Number(share.percent || 0) * 10) / 10}%`)
           .join(', ');
         return `${row.entity}${shares ? ` (${shares})` : ''}`;
@@ -235,7 +233,6 @@ export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, u
     const shares = (result.shares as { label?: string; percent?: number }[]) || [];
     if (!shares.length) return 'No items were found in these answers.';
     return shares
-      .slice(0, 6)
       .map(share => `${share.label} ${Math.round(Number(share.percent || 0) * 10) / 10}%`)
       .join(' · ');
   }
@@ -249,14 +246,13 @@ export function textExtrasSummary(kind: TextExtrasKind, result: Record<string, u
       .map(topic => {
         const n = Number(topic.n);
         const head = Number.isFinite(n) ? `${topic.label} (${n})` : topic.label;
-        return `${head}: ${(topic.terms || []).slice(0, 4).join(', ')}`;
+        return `${head}: ${(topic.terms || []).join(', ')}`;
       })
       .join(' · ');
   }
   const table = waveTrendTable(result);
   if (!table.rows.length) return 'No theme shares by wave.';
   return table.rows
-    .slice(0, 4)
     .map(row => {
       const cells = row.cells
         .map((cell, index) => {

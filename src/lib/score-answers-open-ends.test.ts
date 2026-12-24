@@ -184,6 +184,33 @@ describe('openTextOptionsForScoring', () => {
       want: ['why'],
     },
     {
+      name: 'coffee satisfaction reason stays scorable after n_unique is stamped',
+      options: [
+        { name: 'sat_reason', label: 'Why did you give that satisfaction score?', numeric: false },
+        { name: 'region', label: 'Region', numeric: false },
+      ],
+      schema: [
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          storage_type: 'string',
+          n_unique: 16,
+          n_rows: 800,
+        },
+        {
+          name: 'region',
+          label: 'Region',
+          type: 'categorical',
+          measure: 'nominal',
+          value_labels: { '1': 'North', '2': 'South' },
+        },
+      ],
+      want: ['sat_reason'],
+      wantLabels: ['Why did you give that satisfaction score?'],
+    },
+    {
       name: 'no open ends → empty, never Region/Gender',
       options: [
         { name: 'region', label: 'Region', numeric: false },
