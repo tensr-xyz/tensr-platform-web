@@ -34,6 +34,14 @@ export type ChartMetadata = {
     label?: string | null;
     value_labels?: Record<string, unknown> | null;
     binary_dichotomy?: boolean | null;
+    missing_count?: number | null;
+    n_unique?: number | null;
+    n_rows?: number | null;
+    role?: string | null;
+    column_kind?: string | null;
+    column_type?: string | null;
+    type?: string | null;
+    open_end?: boolean | null;
   }> | null;
   multiple_response_sets?: ReadonlyArray<{
     type?: string | null;
@@ -181,6 +189,123 @@ export function orderColumnsForMultivariate(
   }
   if (!attrs.length) return columns;
   return [...cases, ...attrs, ...other];
+}
+
+type SankeyColumnStat = {
+  missing: number | null;
+  unique: number | null;
+  labelled: boolean;
+  weight: boolean;
+  openEnd: boolean;
+};
+
+function sankeyStats(
+  columns: BuilderColumn[],
+  meta: ChartMetadata | null | undefined,
+  rows: ReadonlyArray<Record<string, unknown>> | undefined
+): Map<string, SankeyColumnStat> {
+  const byName = new Map((meta?.columns ?? []).map(column => [column.name, column]));
+  const weights = new Set<string>(meta?.weight_columns ?? []);
+  const active =
+    typeof meta?.active_weight_column === 'string' ? meta.active_weight_column.trim() : '';
+  if (active) weights.add(active);
+  const sample = rows?.slice(0, 800) ?? [];
+  const stats = new Map<string, SankeyColumnStat>();
+  for (const column of columns) {
+    const info = byName.get(column.id);
+    const role = String(info?.role || info?.column_kind || info?.column_type || info?.type || '')
+      .trim()
+      .toLowerCase();
+    let missing =
+      typeof info?.missing_count === 'number' && Number.isFinite(info.missing_count)
+        ? info.missing_count
+        : null;
+    let unique =
+      typeof info?.n_unique === 'number' && Number.isFinite(info.n_unique) ? info.n_unique : null;
+    if (sample.length && (missing === null || unique === null)) {
+      const seen = new Set<string>();
+      let blank = 0;
+      for (const row of sample) {
+        const value = row[column.id];
+        if (value === null || value === undefined || String(value).trim() === '') blank += 1;
+        else seen.add(String(value));
+      }
+      if (missing === null) missing = blank;
+      if (unique === null) unique = seen.size;
+    }
+    const labels = info?.value_labels;
+    stats.set(column.id, {
+      missing,
+      unique,
+      labelled: Boolean(labels && typeof labels === 'object' && Object.keys(labels).length > 0),
+      weight: weights.has(column.id) || role === 'weight',
+      openEnd: info?.open_end === true || role === 'open_end',
+    });
+  }
+  return stats;
+}
+
+function sankeyEligible(stat: SankeyColumnStat | undefined, nRows: number | undefined): boolean {
+  if (!stat || stat.weight || stat.openEnd) return false;
+  const rows = nRows && nRows > 0 ? nRows : 0;
+  if (stat.unique !== null && rows > 0 && stat.unique >= Math.max(20, Math.floor(rows * 0.5))) {
+    return false;
+  }
+  if (stat.unique !== null && stat.unique > 20 && !stat.labelled) return false;
+  if (stat.unique !== null && stat.unique < 2) return false;
+  return true;
+}
+
+/**
+ * Sankey starts on a routed pair: the source was asked of some respondents, and the
+ * target was asked of fewer of them. Coffee visit frequency then satisfaction is that
+ * pair. Demographics and the respondent id stay out. With no missing counts, the first
+ * two columns stay the fallback.
+ */
+export function defaultSankeyColumns(
+  columns: BuilderColumn[],
+  meta: ChartMetadata | null | undefined,
+  nRows?: number,
+  rows?: ReadonlyArray<Record<string, unknown>>
+): { x: string; y: string } {
+  const fallback = {
+    x: columns[0]?.id || '',
+    y: columns[1]?.id || columns[0]?.id || '',
+  };
+  const stats = sankeyStats(columns, meta, rows);
+  const known = [...stats.values()].some(stat => stat.missing !== null);
+  if (!known) return fallback;
+  const rowCount =
+    nRows ??
+    meta?.columns?.find(column => typeof column.n_rows === 'number')?.n_rows ??
+    rows?.length;
+  const eligible = columns.filter(column =>
+    sankeyEligible(stats.get(column.id), rowCount ?? undefined)
+  );
+  for (let i = 0; i < eligible.length; i += 1) {
+    const source = stats.get(eligible[i]!.id);
+    if (!source || source.missing === null || source.missing <= 0) continue;
+    for (let j = i + 1; j < eligible.length; j += 1) {
+      const target = stats.get(eligible[j]!.id);
+      if (!target || target.missing === null) continue;
+      if (target.missing > source.missing) {
+        return { x: eligible[i]!.id, y: eligible[j]!.id };
+      }
+    }
+  }
+  for (let i = 0; i < eligible.length; i += 1) {
+    const source = stats.get(eligible[i]!.id);
+    if (!source || source.missing === null) continue;
+    for (let j = i + 1; j < eligible.length; j += 1) {
+      const target = stats.get(eligible[j]!.id);
+      if (!target || target.missing === null) continue;
+      if (target.missing > source.missing) {
+        return { x: eligible[i]!.id, y: eligible[j]!.id };
+      }
+    }
+  }
+  if (eligible.length >= 2) return { x: eligible[0]!.id, y: eligible[1]!.id };
+  return fallback;
 }
 
 /** Default brand/case and first attribute for palm / parallel (numeric attribute when known). */
