@@ -1,18 +1,28 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InterviewExportDialog, interviewExportFilename } from './interview-export-dialog';
 
-jest.mock('@/lib/dataset-job', () => ({
-  downloadStartedJob: jest.fn(async () => ({})),
+jest.mock('@/lib/flow-api', () => ({
+  flowFetch: jest.fn(),
 }));
 
-import { downloadStartedJob } from '@/lib/dataset-job';
+jest.mock('@/lib/table-check-xlsx', () => ({
+  downloadBlobFile: jest.fn(),
+}));
 
-const mockDownload = downloadStartedJob as jest.MockedFunction<typeof downloadStartedJob>;
+import { flowFetch } from '@/lib/flow-api';
+import { downloadBlobFile } from '@/lib/table-check-xlsx';
+
+const mockFetch = flowFetch as jest.MockedFunction<typeof flowFetch>;
+const mockSave = downloadBlobFile as jest.MockedFunction<typeof downloadBlobFile>;
 
 describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
   beforeEach(() => {
-    mockDownload.mockReset();
-    mockDownload.mockResolvedValue({} as never);
+    mockFetch.mockReset();
+    mockSave.mockReset();
+    mockFetch.mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['xlsx-bytes'], { type: 'application/vnd.ms-excel' }),
+    } as Response);
   });
 
   it('names single and multi exports', () => {
@@ -58,7 +68,7 @@ describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
     );
   });
 
-  it('posts selected kinds and downloads the job file', async () => {
+  it('saves the file body the export route returns', async () => {
     const onOpenChange = jest.fn();
     render(
       <InterviewExportDialog
@@ -70,19 +80,21 @@ describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
     );
 
     expect(screen.getByText(/12 interviews · pseudonyms on/)).toBeInTheDocument();
-    // Uncheck quotes so we send a single kind.
     fireEvent.click(screen.getByLabelText(/Quotes · \.pptx/i));
     fireEvent.click(screen.getByRole('button', { name: /Export 1 file/i }));
 
-    await waitFor(() => expect(mockDownload).toHaveBeenCalled());
-    expect(mockDownload).toHaveBeenCalledWith(
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(mockFetch).toHaveBeenCalledWith(
       '/api/projects/proj-1/interviews/export',
-      'interview-passages.xlsx',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({ kinds: ['coded_passages'] }),
       })
     );
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][0]).toBe('interview-passages.xlsx');
+    expect(mockSave.mock.calls[0][1]).toBeInstanceOf(Blob);
+    expect(mockSave.mock.calls[0][1].size).toBeGreaterThan(0);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 

@@ -1305,7 +1305,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <InterviewsScreen
                       projectId={projectId}
                       datasetId={openDatasetId || activeDatasetId}
-                      canEdit={myRole !== 'asker' && myRole !== 'viewer'}
+                      canEdit={myRole === 'owner' || myRole === 'editor'}
                       onAskInChat={prompt => {
                         setPendingAsk(prompt);
                         if (projectId) router.push(`/flow/p/${projectId}/chat`);

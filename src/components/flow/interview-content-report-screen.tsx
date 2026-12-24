@@ -120,6 +120,7 @@ export function subThemeLine(subThemes: ReportSubTheme[] | undefined): string {
 type Props = {
   projectId: string;
   guideText?: string;
+  canEdit?: boolean;
   objectives?: { id: string; label: string; question_ids?: string[] }[];
   participants?: {
     id: string;
@@ -131,6 +132,7 @@ type Props = {
 export function InterviewContentReportScreen({
   projectId,
   guideText = '',
+  canEdit = true,
   objectives = [],
   participants = [],
 }: Props) {
@@ -340,24 +342,34 @@ export function InterviewContentReportScreen({
             No content report yet. Build one from the discussion guide — one page per guide
             question, with themes, participants and quotes.
           </p>
-          <Textarea
-            className="interview-content-report-guide"
-            aria-label="Discussion guide"
-            data-testid="interview-content-report-guide"
-            value={guideDraft}
-            onChange={event => setGuideDraft(event.target.value)}
-            rows={8}
-            placeholder={'## 1 Warm-up\nHow do you start?\n\n## 2 Drivers\nWhat makes you pick?'}
-          />
-          <Button
-            type="button"
-            className="interview-content-report-chip"
-            data-testid="interview-content-report-create"
-            disabled={busy || !guideDraft.trim()}
-            onClick={() => void createReport()}
-          >
-            Build content report
-          </Button>
+          {canEdit ? (
+            <>
+              <Textarea
+                className="interview-content-report-guide"
+                aria-label="Discussion guide"
+                data-testid="interview-content-report-guide"
+                value={guideDraft}
+                onChange={event => setGuideDraft(event.target.value)}
+                rows={8}
+                placeholder={
+                  '## 1 Warm-up\nHow do you start?\n\n## 2 Drivers\nWhat makes you pick?'
+                }
+              />
+              <Button
+                type="button"
+                className="interview-content-report-chip"
+                data-testid="interview-content-report-create"
+                disabled={busy || !guideDraft.trim()}
+                onClick={() => void createReport()}
+              >
+                Build content report
+              </Button>
+            </>
+          ) : (
+            <p className="interview-content-report-muted">
+              Viewers can read a content report. Building one needs an editor.
+            </p>
+          )}
           {error ? <p className="interview-content-report-muted">{error}</p> : null}
         </div>
       </section>

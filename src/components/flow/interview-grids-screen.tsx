@@ -317,9 +317,10 @@ export function overviewPercentsMatchPanel(
 type Props = {
   projectId: string;
   guideText?: string;
+  canEdit?: boolean;
 };
 
-export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
+export function InterviewGridsScreen({ projectId, guideText = '', canEdit = true }: Props) {
   const [grids, setGrids] = useState<GridListItem[] | null>(null);
   const [gridId, setGridId] = useState('');
   const [view, setView] = useState<GridView | null>(null);
@@ -813,14 +814,16 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
       <section className="interview-grids" data-testid="interview-grids">
         <div className="interview-grids-empty">
           <p>No grids yet. Build one from the discussion guide or add columns by hand.</p>
-          <Button
-            type="button"
-            className="interview-grids-chip-accent interview-grids-chip"
-            onClick={() => void createGrid()}
-            disabled={creating}
-          >
-            {creating ? 'Creating…' : 'New grid'}
-          </Button>
+          {canEdit ? (
+            <Button
+              type="button"
+              className="interview-grids-chip-accent interview-grids-chip"
+              onClick={() => void createGrid()}
+              disabled={creating}
+            >
+              {creating ? 'Creating…' : 'New grid'}
+            </Button>
+          ) : null}
           {error ? <p>{error}</p> : null}
         </div>
       </section>
@@ -846,13 +849,15 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 noun="grid"
               />
             </span>
-            <Button
-              type="button"
-              className="interview-grids-chip"
-              onClick={() => void createGrid()}
-            >
-              New
-            </Button>
+            {canEdit ? (
+              <Button
+                type="button"
+                className="interview-grids-chip"
+                onClick={() => void createGrid()}
+              >
+                New
+              </Button>
+            ) : null}
             <div className="interview-grids-spacer" />
             <div className="interview-grids-tools">
               {view?.sort?.column_id ? (
@@ -877,24 +882,28 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
               >
                 Display
               </Button>
-              <Button
-                type="button"
-                className="interview-grids-chip interview-grids-chip-accent"
-                data-testid="interview-grids-compute"
-                disabled={busyExtras}
-                onClick={() => void computeGrid()}
-              >
-                {busyExtras ? 'Computing…' : 'Compute grid'}
-              </Button>
-              <Button
-                type="button"
-                className="interview-grids-chip"
-                data-testid="interview-grids-build-brief"
-                disabled={busyExtras}
-                onClick={() => void buildFromBrief()}
-              >
-                From brief
-              </Button>
+              {canEdit ? (
+                <Button
+                  type="button"
+                  className="interview-grids-chip interview-grids-chip-accent"
+                  data-testid="interview-grids-compute"
+                  disabled={busyExtras}
+                  onClick={() => void computeGrid()}
+                >
+                  {busyExtras ? 'Computing…' : 'Compute grid'}
+                </Button>
+              ) : null}
+              {canEdit ? (
+                <Button
+                  type="button"
+                  className="interview-grids-chip"
+                  data-testid="interview-grids-build-brief"
+                  disabled={busyExtras}
+                  onClick={() => void buildFromBrief()}
+                >
+                  From brief
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 className="interview-grids-chip"
@@ -966,16 +975,18 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                           {column.scope_label}
                         </div>
                       ) : null}
-                      <Button
-                        type="button"
-                        className="interview-grids-col-menu-btn"
-                        data-testid={`interview-grids-col-menu-${column.id}`}
-                        onClick={() =>
-                          setColumnMenu(open => (open === column.id ? null : column.id))
-                        }
-                      >
-                        ⋯ duplicate · insert left/right
-                      </Button>
+                      {canEdit ? (
+                        <Button
+                          type="button"
+                          className="interview-grids-col-menu-btn"
+                          data-testid={`interview-grids-col-menu-${column.id}`}
+                          onClick={() =>
+                            setColumnMenu(open => (open === column.id ? null : column.id))
+                          }
+                        >
+                          ⋯ duplicate · insert left/right
+                        </Button>
+                      ) : null}
                       {columnMenu === column.id ? (
                         <div
                           className="interview-grids-col-menu"
@@ -1169,19 +1180,21 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                 ))}
               </div>
 
-              <div className="interview-grids-add">
-                <Button type="button" className="interview-grids-add-btn">
-                  + Row (participants, segments, AND/OR)
-                </Button>
-                <Button
-                  type="button"
-                  className="interview-grids-add-btn"
-                  data-testid="interview-grids-add-column"
-                  onClick={() => setAddColumnOpen(true)}
-                >
-                  + Column · {guideHint}
-                </Button>
-              </div>
+              {canEdit ? (
+                <div className="interview-grids-add">
+                  <Button type="button" className="interview-grids-add-btn">
+                    + Row (participants, segments, AND/OR)
+                  </Button>
+                  <Button
+                    type="button"
+                    className="interview-grids-add-btn"
+                    data-testid="interview-grids-add-column"
+                    onClick={() => setAddColumnOpen(true)}
+                  >
+                    + Column · {guideHint}
+                  </Button>
+                </div>
+              ) : null}
 
               {view.footnote ? (
                 <p className="interview-grids-footnote" data-testid="interview-grids-footnote">
@@ -1343,7 +1356,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                     </div>
                   ))
                 )}
-                {pendingAction ? (
+                {canEdit && pendingAction ? (
                   <div
                     className="interview-grids-chat-propose"
                     data-testid="interview-grids-chat-propose"
