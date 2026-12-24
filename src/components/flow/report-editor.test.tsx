@@ -3285,6 +3285,141 @@ describe('list bullets apply to every selected paragraph (TEN-143 C10)', () => {
       expect(paragraphs.every(p => (p.list_indent ?? p.listIndent ?? 0) >= 1)).toBe(true);
     });
   });
+
+  it('Coffee QA r21 List stepper bullets the shown line and the box grows so line 3 stays visible', async () => {
+    const lines = 'Level one\nLevel two\nLevel three';
+    const saved: Array<{
+      pages: Array<{
+        objects: Array<{
+          id: string;
+          text?: string;
+          frame?: { h?: number };
+          paragraphs?: Array<{ list_style?: string; listStyle?: string }>;
+        }>;
+      }>;
+    }> = [];
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-coffee',
+                title: 'Coffee QA r21',
+                layout_id: 'title_and_content',
+                objects: [
+                  {
+                    id: 'coffee-title',
+                    kind: 'text',
+                    slot_id: 'title',
+                    frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+                    text: 'Coffee QA r21',
+                    text_style: { font_size_pt: 28, bold: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      if (init?.method === 'PUT') {
+        const document = JSON.parse(String(init.body || '{}')).document;
+        saved.push(document);
+        return { ok: true, document, n_pages: document.pages.length };
+      }
+      return defaultFlowJson(path, init);
+    });
+
+    renderEditor(<ReportEditor datasetId="ds-coffee-r21" pins={[]} />);
+    await screen.findByRole('toolbar', { name: 'Report formatting' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text box' }));
+    const slideReady = (await screen.findByLabelText('Coffee QA r21')) as HTMLElement;
+    fireEvent.doubleClick(await within(slideReady).findByText('New text'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: lines } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+    const slide = screen.getByLabelText('Coffee QA r21') as HTMLElement;
+    await within(slide).findByText(/Level three/);
+
+    const created = within(slide)
+      .getByText(/Level three/)
+      .closest('.report-editor-object') as HTMLElement;
+    expect(created).toBeTruthy();
+    const paintedH = parseFloat(created.style.height) / 100;
+    // Headline 22 pt, three lines: the frame must be tall enough that line 3 is not clipped.
+    // 0.18 still lets a scaled page hide line 3 under padding; 0.20 keeps the third line inside.
+    expect(paintedH).toBeGreaterThanOrEqual(0.2);
+    expect(created.getAttribute('data-text-fit')).not.toBe('truncated');
+
+    fireEvent.click(within(slide).getByText(/Level one/));
+    const panel = await screen.findByTestId('report-list-panel');
+    const stepper = () => within(panel).getByText(/^\d of 3$/);
+    const setStepper = async (want: string) => {
+      for (let i = 0; i < 6; i++) {
+        if (stepper().textContent === want) return;
+        const now = Number((stepper().textContent || '1').split(' ')[0]);
+        const target = Number(want.split(' ')[0]);
+        // QA 17 Dec moved this stepper with the panel arrows, then clicked Bullets.
+        const next = within(panel).queryByRole('button', { name: 'Next line' });
+        const prev = within(panel).queryByRole('button', { name: 'Previous line' });
+        fireEvent.click(
+          target > now
+            ? next || within(panel).getByRole('button', { name: 'Increase indent' })
+            : prev || within(panel).getByRole('button', { name: 'Decrease indent' })
+        );
+      }
+      expect(stepper().textContent).toBe(want);
+    };
+
+    const bulletOnShownLine = async (shown: string, lineText: string) => {
+      await setStepper(shown);
+      fireEvent.click(within(panel).getByRole('button', { name: '• Bullets' }));
+      await waitFor(() => {
+        const para = within(slide).getByText(new RegExp(lineText)).closest('[data-list]');
+        expect(para?.getAttribute('data-list')).toBe('bullet');
+      });
+    };
+
+    await bulletOnShownLine('1 of 3', 'Level one');
+    await bulletOnShownLine('2 of 3', 'Level two');
+    await bulletOnShownLine('3 of 3', 'Level three');
+
+    const paras = [...created.querySelectorAll('.report-editor-text-para')];
+    expect(paras.map(node => node.getAttribute('data-list'))).toEqual([
+      'bullet',
+      'bullet',
+      'bullet',
+    ]);
+    expect(paras.map(node => (node.textContent || '').replace(/^[•–○]\s*/, ''))).toEqual([
+      'Level one',
+      'Level two',
+      'Level three',
+    ]);
+    expect(parseFloat(created.style.height) / 100).toBeGreaterThanOrEqual(0.2);
+
+    await setStepper('2 of 3');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Increase indent' }));
+    await waitFor(() => {
+      const lineTwo = within(slide)
+        .getByText(/Level two/)
+        .closest('.report-editor-text-para');
+      expect(lineTwo).toBeTruthy();
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      const body = JSON.parse(String(puts[puts.length - 1]?.[1]?.body));
+      const pages = body.document?.pages ?? body.pages;
+      const obj = pages
+        .flatMap((page: { objects: Record<string, unknown>[] }) => page.objects)
+        .find((item: { text?: string }) => item.text === lines);
+      const paragraphs = (obj?.paragraphs || []) as { list_indent?: number; listIndent?: number }[];
+      expect(paragraphs[1]?.list_indent ?? paragraphs[1]?.listIndent).toBe(1);
+      expect(paragraphs[0]?.list_indent ?? paragraphs[0]?.listIndent ?? 0).toBe(0);
+    });
+  });
 });
 
 describe('on-canvas titles follow report language (TEN-143 C3)', () => {
