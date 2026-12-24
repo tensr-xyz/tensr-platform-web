@@ -372,8 +372,17 @@ export function AnalysisResult({
           : maxdiff
             ? tables.filter(table => {
                 const title = String(table.title || '').trim();
+                const countScore = tables.some(
+                  other =>
+                    String(other.title || '')
+                      .trim()
+                      .toLowerCase() === 'preference score'
+                );
                 return (
-                  !MAXDIFF_PANEL_TABLES.includes(title) && !/^best and worst counts/i.test(title)
+                  !MAXDIFF_PANEL_TABLES.includes(title) &&
+                  !/^best and worst counts/i.test(title) &&
+                  !/^preference score$/i.test(title) &&
+                  !(countScore && /^utilities$/i.test(title))
                 );
               })
             : vanWestendorp

@@ -228,6 +228,78 @@ describe('AnalysisResult with a MaxDiff run', () => {
     }
   });
 
+  it('hides leftover utility tables when the share panel is on the card', () => {
+    render(
+      <AnalysisResult
+        tables={[
+          {
+            title: 'Utilities',
+            columns: ['Item', 'Utility', 'Score'],
+            rows: [
+              ['Price', '0.429', '1029.322'],
+              ['Taste', '0.279', '670.744'],
+            ],
+          },
+          {
+            title: 'Preference score',
+            columns: ['Item', 'Score (0-100)'],
+            rows: [
+              ['Price', '18.6'],
+              ['Taste', '16.0'],
+            ],
+          },
+          {
+            title: 'Preference share',
+            columns: ['Item', 'Share'],
+            rows: [
+              ['Price', '18.6%'],
+              ['Taste', '16.0%'],
+            ],
+          },
+          {
+            title: 'Best and worst counts',
+            columns: ['Item', 'Best', 'Worst'],
+            rows: [
+              ['Price', '12', '2'],
+              ['Taste', '8', '4'],
+            ],
+          },
+        ]}
+        lead="Price leads with preference share 18.6%."
+      />
+    );
+    expect(screen.getByTestId('maxdiff-panel')).toHaveTextContent('Preference share');
+    for (const title of ['Utilities', 'Preference score']) {
+      expect(
+        screen.queryByRole('heading', {
+          name: (_content, element) =>
+            element?.closest('.analysis-table') != null &&
+            (element.textContent || '').includes(title),
+        })
+      ).toBeNull();
+    }
+  });
+
+  it('keeps the utilities table when individual utilities have no share panel', () => {
+    render(
+      <AnalysisResult
+        tables={[
+          {
+            title: 'Utilities',
+            columns: ['Item', 'Utility'],
+            rows: [
+              ['Price', '1.20'],
+              ['Taste', '0.40'],
+            ],
+          },
+        ]}
+        lead="Individual utilities finished."
+      />
+    );
+    expect(screen.queryByTestId('maxdiff-panel')).toBeNull();
+    expect(screen.getByRole('heading', { name: /Utilities/ })).toBeInTheDocument();
+  });
+
   it('leaves an ordinary table output unchanged', () => {
     render(
       <AnalysisResult
