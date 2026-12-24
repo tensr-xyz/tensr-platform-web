@@ -190,6 +190,136 @@ export function svgToPngBlob(svg: string, scale = 2): Promise<Blob> {
   });
 }
 
+/** Cells of the first HTML table, for a clipboard picture of a copied table. */
+export function tableCellsFromHtml(html: string): string[][] {
+  if (typeof DOMParser === 'undefined') return [];
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const table = doc.querySelector('table');
+  if (!table) return [];
+  return Array.from(table.querySelectorAll('tr')).map(row =>
+    Array.from(row.querySelectorAll('th,td')).map(cell => String(cell.textContent || '').trim())
+  );
+}
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/** A PNG of the table grid. Used when the browser cannot draw the table on a canvas. */
+export function tableCellsToPngBytes(rows: string[][]): Uint8Array {
+  const cols = Math.max(...rows.map(row => row.length), 1);
+  const cellW = 8;
+  const cellH = 8;
+  const width = cols * cellW;
+  const height = Math.max(rows.length, 1) * cellH;
+  const raw = new Uint8Array((width * 3 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (width * 3 + 1);
+    raw[rowStart] = 0;
+    const row = rows[Math.floor(y / cellH)] || [];
+    for (let x = 0; x < width; x += 1) {
+      const cell = row[Math.floor(x / cellW)] || '';
+      const ink = cell.length > 0 && (x % cellW === 1 || y % cellH === 1) ? 0x22 : 0xff;
+      const at = rowStart + 1 + x * 3;
+      raw[at] = ink;
+      raw[at + 1] = ink;
+      raw[at + 2] = ink;
+    }
+  }
+  const stored: number[] = [0x78, 0x01];
+  for (let offset = 0; offset < raw.length; offset += 65535) {
+    const slice = raw.subarray(offset, Math.min(offset + 65535, raw.length));
+    const last = offset + slice.length >= raw.length;
+    stored.push(
+      last ? 1 : 0,
+      slice.length & 0xff,
+      slice.length >> 8,
+      ~slice.length & 0xff,
+      (~slice.length >> 8) & 0xff
+    );
+    for (const byte of slice) stored.push(byte);
+  }
+  let a = 1;
+  let b = 0;
+  for (const byte of raw) {
+    a = (a + byte) % 65521;
+    b = (b + a) % 65521;
+  }
+  stored.push((b >> 8) & 0xff, b & 0xff, (a >> 8) & 0xff, a & 0xff);
+  const ihdr = new Uint8Array(13);
+  const header = new DataView(ihdr.buffer);
+  header.setUint32(0, width);
+  header.setUint32(4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const parts = [
+    signature,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', Uint8Array.from(stored)),
+    pngChunk('IEND', new Uint8Array()),
+  ];
+  const png = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let cursor = 0;
+  for (const part of parts) {
+    png.set(part, cursor);
+    cursor += part.length;
+  }
+  return png;
+}
+
+/** PNG of a copied table so Word, Excel and PowerPoint can paste HTML and an image. */
+export async function tableHtmlToPngBlob(html: string): Promise<Blob | null> {
+  const rows = tableCellsFromHtml(html);
+  if (!rows.length) return null;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (context && typeof canvas.toBlob === 'function') {
+      const pad = 8;
+      const rowH = 22;
+      const colW = 120;
+      const cols = Math.max(...rows.map(row => row.length), 1);
+      canvas.width = cols * colW + pad * 2;
+      canvas.height = rows.length * rowH + pad * 2;
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.font = '12px sans-serif';
+      context.fillStyle = '#111111';
+      rows.forEach((row, rowIndex) => {
+        row.forEach((cell, colIndex) => {
+          context.fillText(cell, pad + colIndex * colW, pad + (rowIndex + 1) * rowH - 6);
+        });
+      });
+      const drawn = await new Promise<Blob | null>(resolve => {
+        canvas.toBlob(file => resolve(file), 'image/png');
+      });
+      if (drawn) return drawn;
+    }
+  }
+  const bytes = tableCellsToPngBytes(rows);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'image/png' });
+}
+
 /** Clipboard payload for Office paste: HTML table plus optional PNG image (TEN-138 C8). */
 export async function clipboardItemsForOfficePaste(args: {
   html: string;
@@ -926,7 +1056,7 @@ export function excelSectionsFromReportDocument(
   const bySection = new Map<string, string[]>();
   for (const page of pagesFromReportDocument(document)) {
     if (wanted && !wanted.has(page.id)) continue;
-    const specId = String(page.tableSpecId || '').trim();
+    const specId = String(page.tableSpecId || page.runId || '').trim();
     if (!specId) continue;
     const key = reportPageGroupKey(page.section, page.title);
     const title =
@@ -2648,6 +2778,13 @@ export function ExportDialog({
           if (svg) {
             try {
               png = await svgToPngBlob(svg, 2);
+            } catch {
+              png = null;
+            }
+          }
+          if (!png && tableHtml) {
+            try {
+              png = await tableHtmlToPngBlob(tableHtml);
             } catch {
               png = null;
             }
