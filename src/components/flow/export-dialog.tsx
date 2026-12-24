@@ -949,6 +949,25 @@ export function excelSectionsFromReportDocument(
   return order.map(title => ({ title, spec_ids: bySection.get(title) || [] }));
 }
 
+/** True when the ticked Report pages already hold a table or chart. */
+export async function reportHasTablePages(datasetId: string, pageIds: string[]): Promise<boolean> {
+  if (!datasetId) return false;
+  try {
+    const stored = await flowJson<{
+      document?: { pages?: { id?: string; objects?: { kind?: string }[] }[] } | null;
+    }>(`/datasets/${datasetId}/report/document`);
+    const pages = stored.document?.pages || [];
+    const wanted = new Set(pageIds.map(id => String(id || '').trim()).filter(Boolean));
+    return pages.some(page => {
+      const id = String(page.id || '').trim();
+      if (wanted.size && id && !wanted.has(id)) return false;
+      return (page.objects || []).some(obj => obj.kind === 'table' || obj.kind === 'chart');
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Body field for the banner-book export route. */
 export function excelOptionsPayload(
   options: ExcelExportOptions,
@@ -1472,12 +1491,27 @@ export function ExportDialog({
           soon: source === 'none',
           note:
             source === 'none' ? `Open a file or pin a saved analysis to export ${ext}` : meta.note,
-          run: () => {
+          run: async () => {
             if (source === 'pins') {
               if (format !== 'docx' && format !== 'pdf') {
                 throw new Error(`Open a file to export ${meta.label}.`);
               }
               return serverFor(format, `${stem}.${fileExt}`, chosenRuns);
+            }
+            // A title-only Report has no tables. Word then exports the banner book, with methods.
+            if (
+              format === 'docx' &&
+              datasetId &&
+              !(await reportHasTablePages(datasetId, totalPageCount > 0 ? selectedPageIds : []))
+            ) {
+              return bannerBookFromTables(datasetId, stem, {
+                pageIds: selectedPageIds,
+                projectId,
+                everySaved: true,
+                format: 'docx',
+                reportFilter: reportFilterPicks || undefined,
+                onProgress: message => setBusy(message),
+              });
             }
             const request = reportFileRequest({
               datasetId: datasetId || '',
@@ -1505,12 +1539,22 @@ export function ExportDialog({
                 : meta.note
             : 'Open a file to build a deck',
           soon: !datasetId,
-          run: () => {
+          run: async () => {
             if (perGroup) {
               const values = Object.entries(pickedGroups)
                 .filter(([, on]) => on)
                 .map(([value]) => value);
               return deckBatchFromTables(datasetId || '', stem, groupColumn, values);
+            }
+            // A title-only Report has no tables. The banner book is the PowerPoint of the saved tables.
+            if (datasetId && !(await reportHasTablePages(datasetId, selectedPageIds))) {
+              return bannerBookFromTables(datasetId, stem, {
+                projectId,
+                everySaved: true,
+                format: 'pptx',
+                reportFilter: reportFilterPicks || undefined,
+                onProgress: message => setBusy(message),
+              });
             }
             return deckFromTables(datasetId || '', stem, {
               pageIds: selectedPageIds,
