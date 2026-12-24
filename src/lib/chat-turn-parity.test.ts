@@ -53,6 +53,24 @@ describe('numberedNextStepsFromTurn', () => {
     expect(steps.some(step => step.label === 'Add to the report')).toBe(true);
   });
 
+  it('does not offer Split by a timestamp or id column', () => {
+    const steps = numberedNextStepsFromTurn({
+      toolResults: [
+        {
+          name: 'run_analysis',
+          procedure: 'build_client_deck',
+          result: { ok: false, procedure: 'build_client_deck' },
+        },
+      ],
+      columnLabels: ['Response ID', 'Submitted On', 'Brand', 'Region'],
+    });
+    expect(steps.some(step => /Submitted On|Response ID/i.test(step.label))).toBe(false);
+    expect(steps.some(step => step.label === 'Split by Region')).toBe(true);
+    expect(steps.find(step => step.label === 'Split by Region')?.prompt).toBe(
+      'Split the same analysis by Region.'
+    );
+  });
+
   it.each([
     {
       name: 'analysis with output',

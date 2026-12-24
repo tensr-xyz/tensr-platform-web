@@ -27,6 +27,23 @@ export type ChatTurnChange = {
   reportDatasetId?: string;
 };
 
+/** Admin, id, and timestamp labels are not banners. Names and labels are compared only here. */
+const ADMIN_SPLIT_RE =
+  /^(response|respondent|record|case|participant|panel|user|row|serial|unique)?(id|uuid|no|number|serial)$|^(respondent|pid|psid|panelid|respid)$|^(start|end|recorded|submitted)(date|on|at)?$|^(ip|location)(address|latitude|longitude)?$|^(status|progress|finished|duration.*|distributionchannel|userlanguage|recipient(lastname|firstname|email)|external(data)?reference|tags?|tickets?)$/i;
+
+function splitFieldKey(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+/** True when a next-step "Split by" label is an id, admin field, or timestamp. */
+export function isAdminSplitLabel(label: string): boolean {
+  const key = splitFieldKey(label);
+  return Boolean(key) && ADMIN_SPLIT_RE.test(key);
+}
+
 /** Generic fillers so a finished turn always offers three numbered next steps. */
 const NEXT_STEP_FILLERS: Array<{ label: string; prompt: string }> = [
   {
@@ -127,7 +144,8 @@ export function numberedNextStepsFromTurn(opts: {
       label: 'Explain this result',
       prompt: 'Explain this result in plain language, including what drives it and any caveats.',
     });
-    const splitLabel = labels.find((_, index) => index > 0) || labels[0];
+    const splitChoices = labels.filter(label => !isAdminSplitLabel(label));
+    const splitLabel = splitChoices.find((_, index) => index > 0) || splitChoices[0];
     if (splitLabel && !opts.askOnly) {
       candidates.push({
         label: `Split by ${splitLabel}`,
