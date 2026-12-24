@@ -148,6 +148,8 @@ export const ANALYSIS_COMPONENTS: Record<string, AnalysisComponent> = {
   // Non-parametric Tests
   'Mann-Whitney U': MannWhitneyLauncher,
   'Wilcoxon Signed-Rank': L('wilcoxon_signed_rank'),
+  'One-Sample Wilcoxon': L('wilcoxon_one_sample'),
+  'F-Test of Two Variances': L('f_test_variances'),
   'Kruskal-Wallis H': KruskalLauncher,
   'Independent Samples T-Test': IndependentTLauncher,
   'Paired Samples T-Test': PairedTLauncher,

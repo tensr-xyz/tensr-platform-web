@@ -55,6 +55,11 @@ type TraceTest = {
   significant?: boolean;
   p_adjusted?: number | null;
   p_value?: number | null;
+  statistic?: number | null;
+  left_n?: number | null;
+  right_n?: number | null;
+  comparison_type?: string;
+  banner_id?: string;
 };
 
 function finiteNumber(value: unknown): number | null {
@@ -181,7 +186,21 @@ export function significanceTrace(
     const p = formatTraceP(test?.p_adjusted ?? test?.p_value);
     parts.push(`Higher than ${bannerHeading(other)}${p ? ` (${p})` : ''}`);
   }
-  return parts.length ? parts.join('; ') : 'None';
+  if (parts.length) return parts.join('; ');
+  const any = tests.find(
+    item =>
+      item.stub_row_id === rowId && (item.left === bannerId || item.right === bannerId)
+  );
+  if (!any) return 'None';
+  const otherId = any.left === bannerId ? any.right : any.left;
+  const other = columns.find(column => column.id === otherId);
+  const bits = [
+    any.statistic != null ? `statistic ${any.statistic}` : '',
+    formatTraceP(any.p_adjusted ?? any.p_value) || '',
+    any.left_n != null && any.right_n != null ? `bases ${any.left_n} and ${any.right_n}` : '',
+    other ? `compared with ${bannerHeading(other)}` : otherId ? `compared with ${otherId}` : '',
+  ].filter(Boolean);
+  return bits.length ? bits.join(' · ') : 'None';
 }
 
 function rCheckRow(book: Record<string, unknown>): NumberTraceRow | null {

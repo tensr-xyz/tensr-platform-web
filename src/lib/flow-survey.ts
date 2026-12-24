@@ -49,6 +49,7 @@ export type BannerCell = {
   mean?: number | null;
   /** Standard deviation when the API stamped one on a mean/sd cell. */
   sd?: number | null;
+  untested_symbol?: string;
   low_base?: boolean;
   column_unweighted_n?: number;
   column_weighted_n?: number;

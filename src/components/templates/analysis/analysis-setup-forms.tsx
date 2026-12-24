@@ -2852,6 +2852,17 @@ export function renderAnalysisForm(analysis: AnalysisKey, props: FormSliceProps)
       return <KruskalWallisForm {...props} />;
     case 'wilcoxon_signed_rank':
       return <PairedTTestForm {...props} />;
+    case 'wilcoxon_one_sample':
+      return <OneSampleTTestForm {...props} />;
+    case 'f_test_variances':
+      return (
+        <GroupNumericForm
+          {...props}
+          outcomeFirst
+          outcomeLabel="Test variable"
+          groupingLabel="Grouping variable"
+        />
+      );
     case 'friedman':
       return <FriedmanForm {...props} />;
     case 'kolmogorov_smirnov':

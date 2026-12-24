@@ -4,6 +4,10 @@ export type SigShowAs = 'letters' | 'arrows' | 'off';
 export type SigConfidence = 90 | 95 | 99;
 export type SigMcc = 'none' | 'bonferroni' | 'fdr';
 export type SigMeansPostHoc = 'tukey' | 'fisher_lsd' | 'dunnett' | 'duncan' | 'snk';
+export type SigTail = 'two_tailed' | 'one_tailed';
+export type SigVarianceFormula = 'sample' | 'population';
+export type SigWeightMethod = 'q_taylor_srs' | 'q_kish_ess' | 'typed_deff' | 'q_unweighted_n';
+export type SigPreset = '' | 'spss' | 'quantum' | 'survey_reporter';
 
 export type TableSignificanceSettings = {
   showAs: SigShowAs;
@@ -12,6 +16,23 @@ export type TableSignificanceSettings = {
   meansPostHoc: SigMeansPostHoc;
   dunnettControl: string;
   asProjectDefault: boolean;
+  tail: SigTail;
+  rowComparisons: boolean;
+  compareColumnIds: string[];
+  comparePairs: [string, string][];
+  includeNet: boolean;
+  cellVsRest: boolean;
+  combinedPValues: boolean;
+  finitePopulation: string;
+  varianceFormula: SigVarianceFormula;
+  minTestBase: string;
+  besselMeans: boolean;
+  equalVarianceBase: string;
+  twoLetterLevels: boolean;
+  untestedSymbol: string;
+  weightMethod: SigWeightMethod;
+  typedDesignEffect: string;
+  testingPreset: SigPreset;
 };
 
 export const DEFAULT_TABLE_SIGNIFICANCE: TableSignificanceSettings = {
@@ -22,6 +43,23 @@ export const DEFAULT_TABLE_SIGNIFICANCE: TableSignificanceSettings = {
   meansPostHoc: 'tukey',
   dunnettControl: '',
   asProjectDefault: false,
+  tail: 'two_tailed',
+  rowComparisons: false,
+  compareColumnIds: [],
+  comparePairs: [],
+  includeNet: false,
+  cellVsRest: false,
+  combinedPValues: false,
+  finitePopulation: '',
+  varianceFormula: 'sample',
+  minTestBase: '',
+  besselMeans: true,
+  equalVarianceBase: '',
+  twoLetterLevels: true,
+  untestedSymbol: '',
+  weightMethod: 'q_taylor_srs',
+  typedDesignEffect: '',
+  testingPreset: '',
 };
 
 export const MCC_OPTIONS: { value: SigMcc; label: string }[] = [
@@ -118,6 +156,33 @@ export function significanceRequestFields(
   if (settings.meansPostHoc === 'dunnett' && settings.dunnettControl.trim()) {
     fields.post_hoc_control = settings.dunnettControl.trim();
   }
+  fields.significance_tail = settings.tail;
+  fields.row_comparisons = settings.rowComparisons;
+  fields.compare_column_ids = settings.compareColumnIds;
+  fields.compare_pairs = settings.comparePairs;
+  fields.include_net_in_comparisons = settings.includeNet;
+  fields.cell_vs_rest = settings.cellVsRest;
+  fields.combined_p_values = settings.combinedPValues;
+  fields.variance_formula = settings.varianceFormula;
+  fields.letter_levels = settings.twoLetterLevels ? 2 : 1;
+  if (settings.finitePopulation.trim()) fields.finite_population = Number(settings.finitePopulation);
+  if (settings.minTestBase.trim()) fields.min_test_base = Number(settings.minTestBase);
+  if (settings.equalVarianceBase.trim()) {
+    fields.equal_variance_base = Number(settings.equalVarianceBase);
+  }
+  if (settings.untestedSymbol.trim()) fields.untested_symbol = settings.untestedSymbol.trim();
+  if (settings.testingPreset) fields.testing_preset = settings.testingPreset;
+  const varianceMode =
+    settings.weightMethod === 'typed_deff' ? 'q_taylor_srs' : settings.weightMethod;
+  const extraDeff =
+    settings.weightMethod === 'typed_deff' && settings.typedDesignEffect.trim()
+      ? Number(settings.typedDesignEffect)
+      : 1;
+  fields.convention = {
+    variance_mode: varianceMode,
+    extra_deff: extraDeff,
+    bessel_means: settings.besselMeans,
+  };
   return fields;
 }
 
@@ -141,7 +206,64 @@ export function settingsFromSpec(
       : fallback.meansPostHoc) as SigMeansPostHoc,
     dunnettControl: String(spec.post_hoc_control || fallback.dunnettControl || ''),
     asProjectDefault: fallback.asProjectDefault,
+    tail: spec.significance_tail === 'one_tailed' ? 'one_tailed' : fallback.tail,
+    rowComparisons: Boolean(spec.row_comparisons),
+    compareColumnIds: Array.isArray(spec.compare_column_ids)
+      ? spec.compare_column_ids.map(String)
+      : [],
+    comparePairs: Array.isArray(spec.compare_pairs)
+      ? spec.compare_pairs
+          .filter((pair): pair is [string, string] => Array.isArray(pair) && pair.length >= 2)
+          .map(pair => [String(pair[0]), String(pair[1])] as [string, string])
+      : [],
+    includeNet: Boolean(spec.include_net_in_comparisons),
+    cellVsRest: Boolean(spec.cell_vs_rest),
+    combinedPValues: Boolean(spec.combined_p_values),
+    finitePopulation:
+      spec.finite_population == null || spec.finite_population === ''
+        ? ''
+        : String(spec.finite_population),
+    varianceFormula: spec.variance_formula === 'population' ? 'population' : 'sample',
+    minTestBase: spec.min_test_base ? String(spec.min_test_base) : '',
+    besselMeans:
+      spec.convention && typeof spec.convention === 'object'
+        ? (spec.convention as { bessel_means?: boolean }).bessel_means !== false
+        : fallback.besselMeans,
+    equalVarianceBase: spec.equal_variance_base ? String(spec.equal_variance_base) : '',
+    twoLetterLevels: spec.letter_levels == null ? true : Number(spec.letter_levels) >= 2,
+    untestedSymbol: String(spec.untested_symbol || ''),
+    weightMethod: weightMethodFromSpec(spec, fallback.weightMethod),
+    typedDesignEffect: typedDeffFromSpec(spec),
+    testingPreset:
+      spec.testing_preset === 'spss' ||
+      spec.testing_preset === 'quantum' ||
+      spec.testing_preset === 'survey_reporter'
+        ? spec.testing_preset
+        : '',
   };
+}
+
+function weightMethodFromSpec(
+  spec: Record<string, unknown>,
+  fallback: SigWeightMethod
+): SigWeightMethod {
+  const convention =
+    spec.convention && typeof spec.convention === 'object'
+      ? (spec.convention as { variance_mode?: string; extra_deff?: number })
+      : null;
+  if (convention?.extra_deff != null && Number(convention.extra_deff) !== 1) return 'typed_deff';
+  const mode = String(convention?.variance_mode || '');
+  if (mode === 'q_kish_ess' || mode === 'q_unweighted_n' || mode === 'q_taylor_srs') return mode;
+  return fallback;
+}
+
+function typedDeffFromSpec(spec: Record<string, unknown>): string {
+  const convention =
+    spec.convention && typeof spec.convention === 'object'
+      ? (spec.convention as { extra_deff?: number })
+      : null;
+  if (convention?.extra_deff == null || Number(convention.extra_deff) === 1) return '';
+  return String(convention.extra_deff);
 }
 
 export function loadProjectSignificance(

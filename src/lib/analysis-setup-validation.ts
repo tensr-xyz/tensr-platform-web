@@ -158,6 +158,7 @@ function appendRequiredFieldErrors(
     }
     case 'ttest_independent':
     case 'mann_whitney_u':
+    case 'f_test_variances':
     case 'anova_oneway':
     case 'kruskal_wallis':
       require(WIZARD_FIELD.groupCol, !!form.groupCol?.trim(), 'Select a grouping variable.');
@@ -185,6 +186,7 @@ function appendRequiredFieldErrors(
       }
       break;
     case 'ttest_one_sample':
+    case 'wilcoxon_one_sample':
       require(WIZARD_FIELD.oneSampleCol, !!form.oneSampleCol?.trim(), 'Select a test variable.');
       require(WIZARD_FIELD.hypothesizedMean, form.hypothesizedMean.trim() !== '' &&
         !Number.isNaN(Number(form.hypothesizedMean)), 'Enter a valid hypothesized mean.');
@@ -880,6 +882,7 @@ export function computeWizardFieldErrors(
       break;
     case 'ttest_independent':
     case 'mann_whitney_u':
+    case 'f_test_variances':
     case 'anova_oneway':
     case 'kruskal_wallis':
       if (form.groupCol)
@@ -932,6 +935,7 @@ export function computeWizardFieldErrors(
       }
       break;
     case 'ttest_one_sample':
+    case 'wilcoxon_one_sample':
       checkColumnSlot(errors, WIZARD_FIELD.oneSampleCol, schema, form.oneSampleCol, 'numeric');
       break;
     case 'linear_regression':
@@ -1190,6 +1194,7 @@ export function analysisRequiredFieldsSatisfied(
     }
     case 'ttest_independent':
     case 'mann_whitney_u':
+    case 'f_test_variances':
     case 'anova_oneway':
     case 'kruskal_wallis':
       return !!(form.groupCol?.trim() && form.valueCol?.trim());
@@ -1212,6 +1217,7 @@ export function analysisRequiredFieldsSatisfied(
         form.pairedBeforeCol !== form.pairedAfterCol
       );
     case 'ttest_one_sample':
+    case 'wilcoxon_one_sample':
       return !!(
         form.oneSampleCol?.trim() &&
         form.hypothesizedMean.trim() !== '' &&
