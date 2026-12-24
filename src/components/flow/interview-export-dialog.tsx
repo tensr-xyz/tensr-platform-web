@@ -7,8 +7,8 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { flowFetch, readableApiError } from '@/lib/flow-api';
-import { downloadBlobFile } from '@/lib/table-check-xlsx';
+import { downloadJobFile, pollDatasetJob, type DatasetJob } from '@/lib/dataset-job';
+import { flowJson } from '@/lib/flow-api';
 import './interview-export-dialog.css';
 
 export type InterviewExportKind =
@@ -83,17 +83,18 @@ export function InterviewExportDialog({
     setBusy(true);
     setError(null);
     try {
-      const response = await flowFetch(`/api/projects/${projectId}/interviews/export`, {
+      // The export route starts a file job and returns the job, never the spreadsheet.
+      const started = await flowJson<DatasetJob>(`/api/projects/${projectId}/interviews/export`, {
         method: 'POST',
         body: JSON.stringify({ kinds }),
       });
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(readableApiError(text, response.statusText, response.status));
-      }
-      const blob = await response.blob();
-      if (!blob.size) throw new Error('The export came back empty.');
-      downloadBlobFile(interviewExportFilename(kinds), blob);
+      const jobId = String(started.job_id || '').trim();
+      if (!jobId) throw new Error('The export did not start. Try again.');
+      const finished = await pollDatasetJob(projectId, {
+        ...started,
+        poll_url: `/api/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}`,
+      });
+      await downloadJobFile(finished, finished.filename || interviewExportFilename(kinds));
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed');
