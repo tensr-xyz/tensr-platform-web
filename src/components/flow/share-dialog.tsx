@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton, Switch } from '@/components/ui/rest';
+import { Loader } from '@/components/molecules/loading';
 import { flowJson } from '@/lib/flow-api';
 import { ensureMe } from '@/hooks/api/use-project-data';
 import { projectQueryKeys } from '@/lib/project-query-cache';
@@ -500,6 +501,7 @@ export function ShareDialog({
     return `Invited ${days} days ago`;
   };
   const count = (people || []).length + invites.length;
+  const canInvite = Boolean(email.trim());
 
   return (
     <>
@@ -533,7 +535,12 @@ export function ShareDialog({
                     ]}
                   />
                 </div>
-                <Button className="flow-btn primary" type="button" onClick={invite}>
+                <Button
+                  className="flow-btn primary"
+                  type="button"
+                  disabled={!canInvite}
+                  onClick={invite}
+                >
                   Invite
                 </Button>
               </div>
@@ -548,8 +555,10 @@ export function ShareDialog({
                   Answers always use the project&apos;s weight and the definitions your team set up.
                 </span>
               </p>
-              <span className="share-label">People with access · {count}</span>
-              {people === null ? <Skeleton className="h-16" /> : null}
+              <span className="share-label">
+                {people === null ? 'People with access' : `People with access · ${count}`}
+              </span>
+              {people === null ? <Loader size="sm" message="Loading people" /> : null}
               {(people || []).map(person => (
                 <div key={person.user_id} className="share-person">
                   <span className="share-mark">{mark(person.name || person.email)}</span>
