@@ -47,6 +47,9 @@ import {
 } from '@/lib/dialog-columns';
 import { suggestedPassCodes, type StageAnswerRow } from '@/lib/brand-funnel-stage-codes';
 import { WORKSPACE_DATASET_REQUIRED } from '@/lib/workspace-dataset';
+import { flowJson } from '@/lib/flow-api';
+import type { SchemaColumn } from '@/lib/dialog-columns';
+import { columnOptions } from '@/lib/dialog-columns';
 import { useWorkspaceDataset } from '@/hooks/use-workspace-dataset';
 import { Loader } from '@/components/molecules/loading';
 
@@ -422,6 +425,7 @@ function MultiColumnPicker({
   options,
   kind = 'any',
   loading = false,
+  fileHasColumns,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -430,6 +434,8 @@ function MultiColumnPicker({
   options?: ColumnOption[];
   kind?: DialogColumnKind;
   loading?: boolean;
+  /** True when the file has columns, even if this picker offers none of them. */
+  fileHasColumns?: boolean;
 }) {
   const offered = options ? optionsForKind(options, kind).map(option => option.name) : columns;
   const selected = new Set(
@@ -459,7 +465,7 @@ function MultiColumnPicker({
         <Loader size="sm" message="Loading columns" />
       ) : (
         <p className="text-xs text-muted-foreground">
-          {emptyColumnsMessage(kind, false, columns.length > 0)}
+          {emptyColumnsMessage(kind, false, fileHasColumns ?? columns.length > 0)}
         </p>
       )}
     </div>
@@ -800,6 +806,41 @@ export const NpsDialog = ({ children }: { children: ReactNode }) => (
 );
 export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNode }) {
   const { datasetId, columns, options, loadingColumns } = useWorkspaceColumns();
+  // /schema omits value labels, so the 5-point filter reads GET /metadata.
+  const [intentSchema, setIntentSchema] = useState<SchemaColumn[] | null>(null);
+  useEffect(() => {
+    if (!datasetId) {
+      setIntentSchema(null);
+      return;
+    }
+    let cancelled = false;
+    setIntentSchema(null);
+    void flowJson<{
+      columns?: SchemaColumn[];
+      column_metadata?: Record<string, SchemaColumn>;
+    }>(`/datasets/${datasetId}/metadata`)
+      .then(meta => {
+        if (cancelled) return;
+        if (Array.isArray(meta.columns) && meta.columns.length) {
+          setIntentSchema(meta.columns);
+          return;
+        }
+        const mapped = Object.entries(meta.column_metadata || {}).map(([name, info]) => ({
+          ...info,
+          name,
+        }));
+        setIntentSchema(mapped);
+      })
+      .catch(() => {
+        if (!cancelled) setIntentSchema([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId]);
+  const intentOptions = optionsForKind(columnOptions(columns, intentSchema), 'intent');
+  const intentColumns = intentOptions.map(option => option.name);
+  const intentLoading = loadingColumns || (Boolean(datasetId) && intentSchema === null);
   const [picked, setPicked] = useState('');
   const [group, setGroup] = useState('');
   const [rows, setRows] = useState<CalibrationRow[]>([]);
@@ -869,9 +910,11 @@ export function CalibratedPurchaseIntentDialog({ children }: { children: ReactNo
               const nextFirst = next.split(',')[0]?.trim() ?? '';
               if (nextFirst !== first) void loadAnswers(nextFirst);
             }}
-            columns={columns}
-            options={options}
-            loading={loadingColumns}
+            columns={intentColumns}
+            options={intentOptions}
+            kind="intent"
+            loading={intentLoading}
+            fileHasColumns={columns.length > 0}
           />
         </div>
         <div>

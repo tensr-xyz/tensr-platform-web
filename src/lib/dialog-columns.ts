@@ -26,7 +26,7 @@ export type SchemaColumn = {
   open_end?: boolean | null;
 };
 
-export type DialogColumnKind = 'any' | 'volume';
+export type DialogColumnKind = 'any' | 'volume' | 'intent';
 
 export type ColumnOption = {
   name: string;
@@ -34,6 +34,8 @@ export type ColumnOption = {
   label: string;
   /** Numeric means a count or an amount, not a coded choice. */
   numeric: boolean;
+  /** How many stored answer labels the column has. Zero when the file stores none. */
+  valueLabelCount: number;
 };
 
 /**
@@ -49,20 +51,31 @@ export function columnOptions(
   return names.map(name => {
     const column = byName.get(name);
     const label = (column?.label ?? '').toString().trim();
+    const labels = column?.value_labels;
     return {
       name,
       label: label || name,
       numeric: schema ? (column ? column.type === 'numeric' : true) : false,
+      valueLabelCount: labels ? Object.keys(labels).length : 0,
     };
   });
 }
 
-/** The options a dialog field may offer. `volume` keeps counts and amounts only. */
+/**
+ * The options a dialog field may offer.
+ * `volume` keeps counts and amounts. `intent` keeps 5-point questions.
+ * A SAV often stores those codes as numbers, so the filter uses the answer
+ * labels and leaves out weights, which have none.
+ */
 export function optionsForKind(
   options: readonly ColumnOption[],
   kind: DialogColumnKind = 'any'
 ): ColumnOption[] {
-  return kind === 'volume' ? options.filter(option => option.numeric) : [...options];
+  if (kind === 'volume') return options.filter(option => option.numeric);
+  if (kind === 'intent') {
+    return options.filter(option => option.valueLabelCount === 5);
+  }
+  return [...options];
 }
 
 /** The label to show for a column name, falling back to the name itself. */
@@ -76,6 +89,9 @@ export function emptyColumnsMessage(kind: DialogColumnKind, loading: boolean, ha
   if (!hasColumns) return 'Open a dataset to choose columns.';
   if (kind === 'volume') {
     return 'This file has no numeric volume or spend questions. Share of wallet needs a count or an amount for each brand.';
+  }
+  if (kind === 'intent') {
+    return 'This file has no 5-point purchase intent questions.';
   }
   return 'This file has no questions this can use.';
 }

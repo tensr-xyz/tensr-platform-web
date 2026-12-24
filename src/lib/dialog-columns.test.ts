@@ -39,7 +39,12 @@ describe('columnOptions', () => {
 
   it('keeps a column the schema does not list selectable', () => {
     const options = columnOptions(['mystery'], schemaA);
-    expect(options[0]).toEqual({ name: 'mystery', label: 'mystery', numeric: true });
+    expect(options[0]).toEqual({
+      name: 'mystery',
+      label: 'mystery',
+      numeric: true,
+      valueLabelCount: 0,
+    });
   });
 });
 
@@ -61,6 +66,35 @@ describe('optionsForKind', () => {
   it('works for a file with a single numeric question', () => {
     const one = columnOptions(['spend'], [{ name: 'spend', label: 'Spend', type: 'numeric' }]);
     expect(optionsForKind(one, 'volume')).toHaveLength(1);
+  });
+
+  it('intent keeps 5-point questions and drops weights', () => {
+    const five = {
+      '1': 'Definitely not',
+      '2': 'Probably not',
+      '3': 'Might',
+      '4': 'Probably',
+      '5': 'Definitely',
+    };
+    const options = columnOptions(
+      ['pi_concept_a', 'segment', 'weight'],
+      [
+        {
+          name: 'pi_concept_a',
+          label: 'How likely would you be to buy Concept A?',
+          type: 'numeric',
+          value_labels: five,
+        },
+        {
+          name: 'segment',
+          label: 'Shopper segment',
+          type: 'categorical',
+          value_labels: { '1': 'A', '2': 'B' },
+        },
+        { name: 'weight', label: 'Weight', type: 'numeric' },
+      ]
+    );
+    expect(optionsForKind(options, 'intent').map(option => option.name)).toEqual(['pi_concept_a']);
   });
 });
 
