@@ -18,7 +18,7 @@ describe('FlowApp Interviews tab wiring (TEN-301 C96)', () => {
   });
 
   it('mounts Interviews as its own tab pane, not under Sources', () => {
-    expect(FLOW_APP).toContain("visitedTabs.has('interviews')");
+    expect(FLOW_APP).toContain("mountedTabs.has('interviews')");
     expect(FLOW_APP).toContain('data-project-tab="interviews"');
     expect(FLOW_APP).toContain("hidden={page !== 'interviews'}");
     expect(FLOW_APP).not.toMatch(

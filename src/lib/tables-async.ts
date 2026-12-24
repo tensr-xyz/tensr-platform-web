@@ -175,6 +175,11 @@ export async function resolveTablePayload(
     intervalMs: 400,
     maxIntervalMs: 1000,
   });
+  if (opts?.signal?.aborted) {
+    const err = new Error('The table request timed out');
+    err.name = 'TimeoutError';
+    throw err;
+  }
   const status = String(run?.status || '').toLowerCase();
   if (status === 'failed') {
     throw tableOpenErrorFromFailedRun(run);

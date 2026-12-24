@@ -50,6 +50,8 @@ describe('project tabs', () => {
     expect([...first]).toEqual(['chat']);
     const second = markVisitedProjectTab(first, 'report');
     expect([...second].sort()).toEqual(['chat', 'report']);
+    // Chat → Report mounts Report on that same visit, not after a blank paint (TEN-287).
+    expect(markVisitedProjectTab(first, 'report').has('report')).toBe(true);
     expect(markVisitedProjectTab(second, 'report')).toBe(second);
     const withInterviews = markVisitedProjectTab(second, 'interviews');
     expect([...withInterviews].sort()).toEqual(['chat', 'interviews', 'report']);
