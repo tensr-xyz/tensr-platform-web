@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import {
   MCC_OPTIONS,
@@ -16,15 +17,19 @@ export function TableSignificancePanel({
   onChange,
   onClose,
   controlOptions,
+  columnOptions = [],
 }: {
   settings: TableSignificanceSettings;
   onChange: (next: TableSignificanceSettings) => void;
   /** Escape dismisses the panel (retest finding on TEN-165). */
   onClose?: () => void;
   controlOptions: { value: string; label: string }[];
+  columnOptions?: { value: string; label: string }[];
 }) {
   const set = (patch: Partial<TableSignificanceSettings>) => onChange({ ...settings, ...patch });
   const dunnett = settings.meansPostHoc === 'dunnett';
+  const pairLeft = settings.comparePairs[0]?.[0] || '';
+  const pairRight = settings.comparePairs[0]?.[1] || '';
 
   useEffect(() => {
     if (!onClose) return;
@@ -125,6 +130,194 @@ export function TableSignificancePanel({
           placeholder="Pick a column"
           onValueChange={value => set({ dunnettControl: value })}
           options={[{ value: '', label: 'Pick a column' }, ...controlOptions]}
+        />
+      </div>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Tails</span>
+        <ChoiceSelect
+          className="tables-sig-select"
+          aria-label="Tails"
+          value={settings.tail}
+          onValueChange={value => set({ tail: value as TableSignificanceSettings['tail'] })}
+          options={[
+            { value: 'two_tailed', label: 'Two-tailed' },
+            { value: 'one_tailed', label: 'One-tailed' },
+          ]}
+        />
+      </div>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.rowComparisons}
+          onCheckedChange={checked => set({ rowComparisons: checked === true })}
+        />
+        <span>Compare rows inside each column</span>
+      </label>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.includeNet}
+          onCheckedChange={checked => set({ includeNet: checked === true })}
+        />
+        <span>Include the NET column</span>
+      </label>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.cellVsRest}
+          onCheckedChange={checked => set({ cellVsRest: checked === true })}
+        />
+        <span>Test each cell against the rest</span>
+      </label>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.combinedPValues}
+          onCheckedChange={checked => set({ combinedPValues: checked === true })}
+        />
+        <span>Combined p-values</span>
+      </label>
+
+      {columnOptions.length >= 2 ? (
+        <div className="tables-sig-field">
+          <span className="tables-sig-label">Planned pair</span>
+          <ChoiceSelect
+            className="tables-sig-select"
+            aria-label="Planned pair left"
+            value={pairLeft}
+            placeholder="First column"
+            onValueChange={value =>
+              set({ comparePairs: value && pairRight ? [[value, pairRight]] : [] })
+            }
+            options={columnOptions}
+          />
+          <ChoiceSelect
+            className="tables-sig-select"
+            aria-label="Planned pair right"
+            value={pairRight}
+            placeholder="Second column"
+            onValueChange={value =>
+              set({ comparePairs: pairLeft && value ? [[pairLeft, value]] : [] })
+            }
+            options={columnOptions}
+          />
+          <span className="tables-sig-hint">Only this pair is tested and corrected. Clear both to test every pair.</span>
+        </div>
+      ) : null}
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Finite population</span>
+        <Input
+          aria-label="Finite population"
+          value={settings.finitePopulation}
+          onChange={event => set({ finitePopulation: event.target.value })}
+        />
+      </div>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Variance and SD</span>
+        <ChoiceSelect
+          className="tables-sig-select"
+          aria-label="Variance and SD"
+          value={settings.varianceFormula}
+          onValueChange={value =>
+            set({ varianceFormula: value as TableSignificanceSettings['varianceFormula'] })
+          }
+          options={[
+            { value: 'sample', label: 'Sample' },
+            { value: 'population', label: 'Population' },
+          ]}
+        />
+      </div>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Minimum base for testing</span>
+        <Input
+          aria-label="Minimum base for testing"
+          value={settings.minTestBase}
+          onChange={event => set({ minTestBase: event.target.value })}
+        />
+      </div>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.besselMeans}
+          onCheckedChange={checked => set({ besselMeans: checked === true })}
+        />
+        <span>Bessel correction</span>
+      </label>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Equal-variance base</span>
+        <Input
+          aria-label="Equal-variance base"
+          value={settings.equalVarianceBase}
+          onChange={event => set({ equalVarianceBase: event.target.value })}
+        />
+      </div>
+
+      <label className="tables-sig-default">
+        <Checkbox
+          checked={settings.twoLetterLevels}
+          onCheckedChange={checked => set({ twoLetterLevels: checked === true })}
+        />
+        <span>Two levels, lower and upper case</span>
+      </label>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Untested cell symbol</span>
+        <Input
+          aria-label="Untested cell symbol"
+          value={settings.untestedSymbol}
+          onChange={event => set({ untestedSymbol: event.target.value })}
+        />
+      </div>
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Weights in tests</span>
+        <ChoiceSelect
+          className="tables-sig-select"
+          aria-label="Weights in tests"
+          value={settings.weightMethod}
+          onValueChange={value =>
+            set({ weightMethod: value as TableSignificanceSettings['weightMethod'] })
+          }
+          options={[
+            { value: 'q_taylor_srs', label: 'Taylor series' },
+            { value: 'q_kish_ess', label: 'Kish' },
+            { value: 'typed_deff', label: 'Typed design effect' },
+            { value: 'q_unweighted_n', label: 'Unweighted bases' },
+          ]}
+        />
+      </div>
+
+      {settings.weightMethod === 'typed_deff' ? (
+        <div className="tables-sig-field">
+          <span className="tables-sig-label">Design effect</span>
+          <Input
+            aria-label="Design effect"
+            value={settings.typedDesignEffect}
+            onChange={event => set({ typedDesignEffect: event.target.value })}
+          />
+        </div>
+      ) : null}
+
+      <div className="tables-sig-field">
+        <span className="tables-sig-label">Preset</span>
+        <ChoiceSelect
+          className="tables-sig-select"
+          aria-label="Testing preset"
+          value={settings.testingPreset}
+          onValueChange={value =>
+            set({ testingPreset: value as TableSignificanceSettings['testingPreset'] })
+          }
+          options={[
+            { value: '', label: 'None' },
+            { value: 'spss', label: 'SPSS' },
+            { value: 'quantum', label: 'Quantum' },
+            { value: 'survey_reporter', label: 'Survey Reporter' },
+          ]}
         />
       </div>
 

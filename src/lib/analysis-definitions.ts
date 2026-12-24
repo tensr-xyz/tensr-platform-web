@@ -13,6 +13,8 @@ export type AnalysisKey =
   | 'mann_whitney_u'
   | 'kruskal_wallis'
   | 'wilcoxon_signed_rank'
+  | 'wilcoxon_one_sample'
+  | 'f_test_variances'
   | 'friedman'
   | 'kolmogorov_smirnov'
   | 'reliability_cronbach'
@@ -128,6 +130,8 @@ export const ANALYSIS_LABELS: Record<AnalysisKey, string> = {
   mann_whitney_u: 'Mann-Whitney U',
   kruskal_wallis: 'Kruskal-Wallis H',
   wilcoxon_signed_rank: 'Wilcoxon Signed-Rank',
+  wilcoxon_one_sample: 'One-Sample Wilcoxon',
+  f_test_variances: 'F-Test of Two Variances',
   friedman: 'Friedman Test',
   kolmogorov_smirnov: 'Kolmogorov-Smirnov',
   reliability_cronbach: 'Reliability Analysis',
@@ -237,6 +241,8 @@ export const SPSS_MENU_PATHS: Record<AnalysisKey, string> = {
   mann_whitney_u: 'Analyze → Nonparametric Tests → 2 Independent Samples',
   kruskal_wallis: 'Analyze → Nonparametric Tests → K Independent Samples',
   wilcoxon_signed_rank: 'Analyze → Nonparametric Tests → 2 Related Samples',
+  wilcoxon_one_sample: 'Analyze → Nonparametric Tests → One-Sample Wilcoxon',
+  f_test_variances: 'Analyze → Compare Means → F-Test of Two Variances',
   friedman: 'Analyze → Nonparametric Tests → K Related Samples',
   kolmogorov_smirnov: 'Analyze → Nonparametric Tests → K-S',
   reliability_cronbach: 'Analyze → Scale → Reliability Analysis',
@@ -363,6 +369,8 @@ export const ANALYSIS_PALETTE_CATEGORY: Record<AnalysisKey, PaletteCategoryId> =
   mann_whitney_u: 'compare',
   kruskal_wallis: 'compare',
   wilcoxon_signed_rank: 'compare',
+  wilcoxon_one_sample: 'compare',
+  f_test_variances: 'compare',
   friedman: 'compare',
   kolmogorov_smirnov: 'compare',
   reliability_cronbach: 'describe',
@@ -675,10 +683,10 @@ export function applyBodyToForm(
     if (typeof body.column_a === 'string') setPairedBeforeCol(body.column_a);
     if (typeof body.column_b === 'string') setPairedAfterCol(body.column_b);
   }
-  if (op === 'ttest_one_sample') {
+  if (op === 'ttest_one_sample' || op === 'wilcoxon_one_sample') {
     if (typeof body.value_column === 'string') setOneSampleCol(body.value_column);
-    if (typeof body.hypothesized_mean === 'number')
-      setHypothesizedMean(String(body.hypothesized_mean));
+    const hypothesized = body.hypothesized_mean ?? body.hypothesized_value;
+    if (typeof hypothesized === 'number') setHypothesizedMean(String(hypothesized));
     if (typeof body.confidence_level === 'number') {
       const cl = body.confidence_level;
       if (cl === 0.9) setConfidenceLevel('0.9');
@@ -828,6 +836,12 @@ export function formatVariablesLine(op: AnalysisKey, body: Record<string, unknow
   }
   if (op === 'ttest_one_sample') {
     return `${body.value_column} vs μ = ${body.hypothesized_mean}`;
+  }
+  if (op === 'wilcoxon_one_sample') {
+    return `${body.value_column} vs ${body.hypothesized_value ?? body.hypothesized_mean}`;
+  }
+  if (op === 'f_test_variances') {
+    return `${body.value_column} by ${body.group_column}`;
   }
   return '';
 }
@@ -1065,6 +1079,20 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
     return {
       before_column: pairedBeforeCol,
       after_column: pairedAfterCol,
+      confidence_level: confidenceLevelNumber(confidenceLevel),
+    };
+  }
+  if (analysis === 'wilcoxon_one_sample') {
+    return {
+      value_column: oneSampleCol,
+      hypothesized_value: Number(hypothesizedMean),
+      confidence_level: confidenceLevelNumber(confidenceLevel),
+    };
+  }
+  if (analysis === 'f_test_variances') {
+    return {
+      value_column: valueCol,
+      group_column: groupCol,
       confidence_level: confidenceLevelNumber(confidenceLevel),
     };
   }
@@ -2607,6 +2635,12 @@ export const ANALYSIS_WIZARD_META: Record<AnalysisKey, AnalysisWizardMeta> = {
   },
   wilcoxon_signed_rank: {
     summary: 'Compare two related measurements using ranks (nonparametric paired test).',
+  },
+  wilcoxon_one_sample: {
+    summary: 'Test whether one numeric variable differs from a specified value, using ranks.',
+  },
+  f_test_variances: {
+    summary: 'Test whether two groups have the same variance.',
   },
   friedman: {
     summary: 'Compare three or more related measures on the same cases.',

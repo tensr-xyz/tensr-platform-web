@@ -933,7 +933,7 @@ export function BannerGrid({
                                 weighted={weighted}
                                 isProjection={isProjection}
                                 statistics={cellStatistics}
-                                letter={letter || undefined}
+                                letter={letter || cell?.untested_symbol || undefined}
                                 rowKind={row.kind}
                               />
                               {markLowBase && cell?.low_base ? ' *' : ''}
@@ -5255,6 +5255,14 @@ export function TablesBuilder({
                 value: column,
                 label: labelFor(column),
               }))}
+              columnOptions={(
+                (book?.banner_columns as { id?: string; label?: string }[] | undefined) || []
+              )
+                .filter(column => column.id && column.id !== 'total')
+                .map(column => ({
+                  value: String(column.id),
+                  label: String(column.label || column.id),
+                }))}
             />
           ) : (
             <SidePanel id="tables-agent" defaultWidth={320} className="tables-agent">

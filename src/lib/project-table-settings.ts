@@ -97,6 +97,7 @@ export function significanceFromTableSettings(
   const testing = settings?.testing;
   if (!testing) return null;
   return {
+    ...DEFAULT_TABLE_SIGNIFICANCE,
     showAs: testing.show_as || DEFAULT_TABLE_SIGNIFICANCE.showAs,
     confidence: testing.confidence || DEFAULT_TABLE_SIGNIFICANCE.confidence,
     multipleComparison:
