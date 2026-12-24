@@ -655,12 +655,7 @@ export function SourcesScreen({
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
-        // Org uploads also join Team files so another project can reuse them (TEN-160 C7).
-        const orgId =
-          typeof window !== 'undefined' ? localStorage.getItem('activeOrganizationId') : null;
-        if (orgId && orgId !== PERSONAL_ACCOUNT_KEY) {
-          await markTeamFile(token, result.dataset_id).catch(() => undefined);
-        }
+        // TEN-160 C7: Team files stay opt-in. Mark from the file menu, not on upload.
         // A Q/Displayr table book is Report tables on the open respondent file, not a 1-row dataset.
         const qTables =
           note?.kind === 'structure' &&

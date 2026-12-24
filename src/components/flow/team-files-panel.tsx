@@ -81,8 +81,7 @@ export function TeamFilesPanel({
         </p>
       ) : files.length === 0 ? (
         <p className="flow-muted sources-none">
-          None yet. Open any file&apos;s ··· menu and choose Mark as a Team file — or upload with
-          this organisation workspace open.
+          None yet. Open any file&apos;s ··· menu and choose Mark as a Team file.
         </p>
       ) : (
         <ul className="team-files-list">

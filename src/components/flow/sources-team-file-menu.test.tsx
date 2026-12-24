@@ -15,6 +15,8 @@ const push = jest.fn();
 const onChanged = jest.fn();
 const markTeamFile = jest.fn();
 const listTeamFiles = jest.fn(async () => []);
+const uploadDatasetFile = jest.fn();
+const moveDatasetToProject = jest.fn(async () => undefined);
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
@@ -43,10 +45,20 @@ jest.mock('@/lib/upload-dataset', () => {
   const actual = jest.requireActual('@/lib/upload-dataset') as Record<string, unknown>;
   return {
     ...actual,
-    uploadDatasetFile: jest.fn(),
+    uploadDatasetFile: (...args: unknown[]) => uploadDatasetFile(...args),
     pendingUploadPrep: jest.fn(async () => null),
   };
 });
+
+jest.mock('@/components/flow/move-dataset', () => ({
+  moveDatasetToProject: (...args: unknown[]) => moveDatasetToProject(...args),
+}));
+
+jest.mock('@/lib/text-encoding', () => ({
+  readFileHead: jest.fn(async () => new Uint8Array([0x61, 0x2c, 0x62, 0x0a])),
+  needsEncodingPicker: jest.fn(() => false),
+  detectTextEncoding: jest.fn(() => 'utf-8'),
+}));
 
 jest.mock('@/lib/survey-connectors', () => {
   const actual = jest.requireActual('@/lib/survey-connectors') as Record<string, unknown>;
@@ -134,6 +146,8 @@ describe('Sources Team file menu (TEN-160 C7)', () => {
       shared_in_projects: ['proj-team'],
     });
     listTeamFiles.mockReset().mockResolvedValue([]);
+    uploadDatasetFile.mockReset();
+    moveDatasetToProject.mockReset().mockResolvedValue(undefined);
     window.localStorage.setItem('activeOrganizationId', 'org-team-trial');
   });
 
@@ -207,4 +221,26 @@ describe('Sources Team file menu (TEN-160 C7)', () => {
       )
     ).toBeInTheDocument();
   });
+
+  it.each([
+    { name: 'qa_coffee.zsav', datasetId: 'ds-zsav' },
+    { name: 'qa_zip_source.sav', datasetId: 'ds-sav' },
+  ])(
+    'does not mark $name as a Team file just because it was uploaded',
+    async ({ name, datasetId }) => {
+      uploadDatasetFile.mockResolvedValue({ dataset_id: datasetId, prep: null });
+      renderSources([]);
+      const file = new File([new Uint8Array(8)], name);
+      fireEvent.change(screen.getByLabelText('Upload file'), { target: { files: [file] } });
+      await waitFor(() => expect(uploadDatasetFile).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(moveDatasetToProject).toHaveBeenCalledWith('proj-team', datasetId)
+      );
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+      expect(markTeamFile).not.toHaveBeenCalled();
+      expect(
+        screen.getByText("None yet. Open any file's ··· menu and choose Mark as a Team file.")
+      ).toBeInTheDocument();
+    }
+  );
 });
