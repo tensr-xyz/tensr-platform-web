@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import { chartSeriesFromBook, type BannerChartSeries } from '@/lib/flow-survey';
+import { measureTextWidth } from '@/lib/text-fit';
 
 jest.mock('@/components/flow/table-chart-panel', () => ({
   TableChartPanel: () => <div data-testid="chart" />,
@@ -2384,6 +2385,269 @@ describe('TableBars TEN-146 C14 families', () => {
     const { unmount } = render(<TableBars series={shareByGender} />);
     pick('Line');
     expect(await screen.findByRole('combobox', { name: 'Trend test' })).toBeTruthy();
+    unmount();
+  });
+});
+
+/** Coffee round 19, How satisfied are you with Brew & Co overall? × Region, Column %. */
+const SATISFACTION_BY_REGION: BannerChartSeries[] = [
+  {
+    label: 'Very dissatisfied',
+    values: [
+      { name: 'North', value: 2.5, n: 154 },
+      { name: 'Midlands', value: 0, n: 131 },
+      { name: 'South', value: 1.5, n: 163 },
+      { name: 'London', value: 2.2, n: 249, letter: 'B' },
+      { name: 'Scotland & Wales', value: 0, n: 103 },
+    ],
+  },
+  {
+    label: 'Dissatisfied',
+    values: [
+      { name: 'North', value: 8.6, n: 154 },
+      { name: 'Midlands', value: 4.3, n: 131 },
+      { name: 'South', value: 12.4, n: 163 },
+      { name: 'London', value: 17.4, n: 249, letter: 'Be' },
+      { name: 'Scotland & Wales', value: 3.7, n: 103 },
+    ],
+  },
+  {
+    label: 'Neither',
+    values: [
+      { name: 'North', value: 21.7, n: 154 },
+      { name: 'Midlands', value: 37.0, n: 131 },
+      { name: 'South', value: 41.9, n: 163 },
+      { name: 'London', value: 33.1, n: 249 },
+      { name: 'Scotland & Wales', value: 24.5, n: 103, letter: 'cd' },
+    ],
+  },
+  {
+    label: 'Satisfied',
+    values: [
+      { name: 'North', value: 45.3, n: 154 },
+      { name: 'Midlands', value: 41.2, n: 131 },
+      { name: 'South', value: 34.6, n: 163 },
+      { name: 'London', value: 37.0, n: 249, letter: 'a' },
+      { name: 'Scotland & Wales', value: 50.2, n: 103, letter: 'd' },
+    ],
+  },
+  {
+    label: 'Very satisfied',
+    values: [
+      { name: 'North', value: 21.7, n: 154, letter: 'cd' },
+      { name: 'Midlands', value: 17.5, n: 131 },
+      { name: 'South', value: 9.6, n: 163 },
+      { name: 'London', value: 10.3, n: 249 },
+      { name: 'Scotland & Wales', value: 21.5, n: 103 },
+    ],
+  },
+];
+
+const SATISFACTION_FOOTNOTE =
+  'Column proportions test at 95%. Lowercase letters mark a difference at 95%; uppercase at 99%. A letter marks a value significantly higher than that column.';
+
+function paintedText(node: Element | null): string {
+  if (!node) return '';
+  return Array.from(node.childNodes)
+    .filter(child => child.nodeType === Node.TEXT_NODE)
+    .map(child => child.textContent || '')
+    .join('')
+    .trim();
+}
+
+describe('TEN-146 live chart layout', () => {
+  it('keeps the satisfaction radar legend and footnote readable', () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
+      />
+    );
+    pick('Radar');
+    const svg = container.querySelector('[data-chart-kind="radar"]');
+    expect(svg).toBeTruthy();
+    const legend = svg?.querySelector('[data-chart-legend="series"]');
+    const legendNames = Array.from(legend?.querySelectorAll('text') || []).map(paintedText);
+    expect(legendNames).toContain('Scotland & Wales');
+    unmount();
+  });
+
+  it('keeps the satisfaction radar footnote inside the chart', () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
+      />
+    );
+    pick('Radar');
+    const svg = container.querySelector('[data-chart-kind="radar"]');
+    expect(svg).toBeTruthy();
+    const viewBox = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const width = viewBox[2] || 0;
+    const footnotes = Array.from(svg?.querySelectorAll('[data-chart-footnote]') || []);
+    expect(footnotes.length).toBeGreaterThan(0);
+    const painted = footnotes.map(node => paintedText(node)).join(' ');
+    expect(painted).toContain('Column proportions test at 95%');
+    for (const node of footnotes) {
+      expect(measureTextWidth(paintedText(node), 12)).toBeLessThanOrEqual(width - 64);
+    }
+    unmount();
+  });
+
+  it('shows the full satisfaction secondary-axis title', async () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+      />
+    );
+    pick('Line');
+    fireEvent.click(await screen.findByRole('button', { name: 'Secondary Y' }));
+    expect(paintedText(container.querySelector('[data-secondary-y-label]'))).toBe(
+      'Dissatisfied, Neither, Satisfied, Very satisfied'
+    );
+    unmount();
+  });
+
+  it('keeps satisfaction line data labels from overprinting', async () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
+      />
+    );
+    pick('Line');
+    fireEvent.click(await screen.findByRole('button', { name: 'Secondary Y' }));
+    pick('Data labels');
+    const marks = Array.from(
+      container.querySelectorAll('[data-chart-data-label], [data-chart-letter]')
+    ).map(node => {
+      const font = Number.parseFloat(
+        (node.getAttribute('style') || '').match(/font-size:\s*([\d.]+)/)?.[1] || '11'
+      );
+      const text = paintedText(node);
+      const x = Number(node.getAttribute('x') || 0);
+      const y = Number(node.getAttribute('y') || 0);
+      const width = Math.max(font, text.length * font * 0.62);
+      // SVG text y is the baseline. The live North labels were 19px tall and 14px apart.
+      return {
+        text,
+        left: x - width / 2,
+        right: x + width / 2,
+        top: y - font,
+        bottom: y + font * 0.35,
+      };
+    });
+    expect(marks.length).toBeGreaterThan(5);
+    const hits: string[] = [];
+    for (let i = 0; i < marks.length; i += 1) {
+      for (let j = i + 1; j < marks.length; j += 1) {
+        const a = marks[i]!;
+        const b = marks[j]!;
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          hits.push(`${a.text} / ${b.text}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+    const categoryLabels = Array.from(container.querySelectorAll('[data-chart-kind="line"] text'))
+      .filter(node => /^(North|Midlands|South|London|Scotland & Wales)$/.test(paintedText(node)))
+      .map(node => ({
+        text: paintedText(node),
+        x: Number(node.getAttribute('x') || 0),
+        y: Number(node.getAttribute('y') || 0),
+      }));
+    const axisHits: string[] = [];
+    for (const mark of marks) {
+      for (const category of categoryLabels) {
+        // Rotated region names start just under the axis. A 0% label used to sit on them.
+        if (Math.abs(mark.left + (mark.right - mark.left) / 2 - category.x) < 36) {
+          if (mark.bottom > category.y - 8) axisHits.push(`${mark.text} / ${category.text}`);
+        }
+      }
+    }
+    expect(axisHits).toEqual([]);
+    unmount();
+  });
+
+  it('keeps the satisfaction line footnote inside the chart', async () => {
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        significanceNote={SATISFACTION_FOOTNOTE}
+      />
+    );
+    pick('Line');
+    fireEvent.click(await screen.findByRole('button', { name: 'Secondary Y' }));
+    const svg = container.querySelector('[data-chart-kind="line"]');
+    const viewBox = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
+    const width = viewBox[2] || 0;
+    const footnotes = Array.from(svg?.querySelectorAll('[data-chart-footnote]') || []);
+    expect(footnotes.map(node => paintedText(node)).join(' ')).toContain(
+      'significantly higher than that column'
+    );
+    for (const node of footnotes) {
+      expect(measureTextWidth(paintedText(node), 12)).toBeLessThanOrEqual(width - 48);
+    }
+    unmount();
+  });
+
+  it('puts traffic thresholds on the satisfaction line key', async () => {
+    const { saveChartViewSettings } = await import('@/lib/chart-view-settings');
+    saveChartViewSettings('table:sat-traffic', { conditionalColour: 'traffic' });
+    const { container, unmount } = render(
+      <TableBars
+        series={SATISFACTION_BY_REGION}
+        title="How satisfied are you with Brew & Co overall? × Region"
+        settingsKey="table:sat-traffic"
+      />
+    );
+    pick('Line');
+    await waitFor(() => {
+      expect(container.querySelector('[data-conditional-key="traffic"]')).toBeTruthy();
+    });
+    const key = container.querySelector('[data-conditional-key="traffic"]')?.textContent || '';
+    expect(key).toMatch(/Low/);
+    expect(key).toMatch(/\d/);
+    unmount();
+  });
+
+  it('titles each monthly-spend histogram panel with the spend unit', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: [
+          { name: 'Total', value: 35.5, sd: 12, n: 800 },
+          { name: 'North', value: 34.8, sd: 11, n: 154 },
+          { name: 'Midlands', value: 31.8, sd: 11, n: 131 },
+          { name: 'South', value: 35.9, sd: 12, n: 163 },
+          { name: 'London', value: 43.2, sd: 14, n: 249 },
+          { name: 'Scotland & Wales', value: 34.3, sd: 12, n: 103 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(
+      <TableBars
+        series={series}
+        axisLabel="Monthly spend on coffee out of home (GBP)"
+        title="Monthly spend on coffee out of home (GBP) × Region"
+      />
+    );
+    pick('Histogram');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    const panels = Array.from(container.querySelectorAll('[data-chart-kind="histogram"]'));
+    expect(panels).toHaveLength(6);
+    for (const panel of panels) {
+      const texts = Array.from(panel.querySelectorAll('text')).map(node => node.textContent || '');
+      expect(texts.some(text => /^Mean\b/.test(text))).toBe(false);
+      expect(texts.some(text => /…|\.\.\./.test(text))).toBe(false);
+      expect(texts.some(text => text === 'Spend (£)')).toBe(true);
+    }
     unmount();
   });
 });

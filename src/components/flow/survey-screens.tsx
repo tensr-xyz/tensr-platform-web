@@ -95,6 +95,7 @@ import {
   type ColumnKindRecord,
 } from '@/lib/column-kind';
 import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
+import { chartViewSettingsKey } from '@/lib/chart-view-settings';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
@@ -3754,7 +3755,10 @@ export function TablesBuilder({
           stub,
           title: String(book?.title || labelFor(stub) || 'Chart'),
           significanceNote: chartSignificanceNote(book),
-          runKey: book?.run_id ? String(book.run_id) : specId ? `table:${specId}` : undefined,
+          runKey: chartViewSettingsKey({
+            specId,
+            runId: book?.run_id ? String(book.run_id) : undefined,
+          }),
         });
       }
       return 'chart';
@@ -4972,14 +4976,12 @@ export function TablesBuilder({
                             significanceNote={
                               chartFreeze?.significanceNote || chartSignificanceNote(book)
                             }
-                            settingsKey={
-                              chartFreeze?.runKey ||
-                              (book.run_id
-                                ? String(book.run_id)
-                                : specId
-                                  ? `table:${specId}`
-                                  : undefined)
-                            }
+                            settingsKey={chartViewSettingsKey({
+                              specId,
+                              runId:
+                                chartFreeze?.runKey ||
+                                (book.run_id ? String(book.run_id) : undefined),
+                            })}
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'
                                 ? book.highlight_answer

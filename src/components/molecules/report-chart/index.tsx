@@ -18,7 +18,8 @@ import {
 } from '@/lib/chart-data-labels';
 import { stackEndLabelYs } from '@/lib/chart-end-label-layout';
 import { layoutWordCloud } from '@/lib/word-cloud-layout';
-import { fitLabel } from '@/lib/text-fit';
+import { fitLabel, wrapTextLines } from '@/lib/text-fit';
+import { trafficCuts } from '@/lib/chart-banner-axis-settings';
 import {
   type ChartDensity,
   type ChartLayout,
@@ -351,7 +352,19 @@ function AxisFrame({
           transform={`rotate(90 ${layout.width - 12} ${padT + plotH / 2})`}
           data-secondary-y-label
         >
-          {clipped(y2AxisLabel, layout.density === 'comfortable' ? 40 : 28)}
+          {(() => {
+            const fitted = fitLabel(y2AxisLabel, {
+              widthPt: Math.max(24, plotH),
+              fontPt: fontSize,
+              minFontPt: Math.max(9, fontSize - 2),
+            });
+            return (
+              <>
+                {fitted.truncated ? <title>{y2AxisLabel}</title> : null}
+                {fitted.text}
+              </>
+            );
+          })()}
         </text>
       ) : null}
     </g>
@@ -486,6 +499,11 @@ function clipped(label: string, maxChars: number) {
       {shown}
     </>
   );
+}
+
+function wrappedFootnoteLines(chart: AnalysisReportChart, layout: ChartLayout): string[] {
+  const width = Math.max(24, layout.width - layout.padL - layout.padR);
+  return chartFootnoteLines(chart).flatMap(line => wrapTextLines(line, layout.fontSize, width));
 }
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
@@ -1311,7 +1329,7 @@ function ChartBody({
       value: v,
       x: sx(v),
     }));
-    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLines = wrappedFootnoteLines(chart, layout);
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const letterSize = Math.max(9, layout.fontSize - 1);
@@ -1878,7 +1896,7 @@ function ChartBody({
       ? ticksInDomain(minV2, maxV2, layout.maxTicksY).map(v => ({ value: v, y: sy2(v) }))
       : undefined;
     const xs = categories.map((_, i) => padL + i * groupW + groupW / 2);
-    const footnoteLines = chartFootnoteLines(chart);
+    const footnoteLines = wrappedFootnoteLines(chart, layout);
     const footnoteLineH = layout.fontSize + 4;
     const footnoteH = footnoteLines.length ? footnoteLines.length * footnoteLineH + 6 : 0;
     const capHalf = Math.max(2, Math.min(6, barW * 0.2));
@@ -1902,6 +1920,44 @@ function ChartBody({
       chart.conditional_colour &&
       chart.conditional_colour !== 'none' &&
       series.some(ser => ser.point_fills?.length);
+    const trafficBand =
+      showConditionalKey && chart.conditional_colour === 'traffic'
+        ? trafficCuts(series.flatMap(ser => ser.values.filter(Number.isFinite)))
+        : null;
+    const bandText = (value: number) =>
+      percentY ? formatChartPercent(value, 1) : formatChartValue(value, 1, valueFormat);
+    const dataLabelY = new Map<string, number>();
+    if (showLabels && isLine) {
+      categories.forEach((_, gi) => {
+        const items = series.map((ser, index) => {
+          const v = isStackedArea ? (stackedTops[index]?.[gi] ?? 0) : (ser.values[gi] ?? 0);
+          const markY = yOf(ser, v);
+          const letter = String(ser.letters?.[gi] || '').trim();
+          return {
+            index,
+            y:
+              verticalBarLabelY(labelPosition, markY, yZero, letterSize) -
+              (letter && (labelPosition ?? 'outside') === 'outside' ? letterSize + 2 : 0),
+            label: ser.name,
+          };
+        });
+        // Live boxes are about 19px tall. letterSize+3 left 21.7% on 21.9%.
+        // A letter sits under its own percent, clear of that box, so the stack
+        // gap covers the percent, the letter, and the next percent.
+        const anyLetter = series.some(ser => String(ser.letters?.[gi] || '').trim());
+        const labelGap = anyLetter ? letterSize * 3 + 6 : letterSize * 2 + 8;
+        const placed = stackEndLabelYs(items, labelGap);
+        // Stacking only moves labels down. A 0% stack then lands on the region name.
+        const lowest = placed.reduce((most, item) => {
+          const letter = String(series[item.index]?.letters?.[gi] || '').trim();
+          return Math.max(most, item.y + (letter ? letterSize + 5 : 0));
+        }, 0);
+        const shift = lowest > yZero - 2 ? lowest - (yZero - 2) : 0;
+        for (const item of placed) {
+          dataLabelY.set(`${item.index}-${gi}`, item.y - shift);
+        }
+      });
+    }
     const bottomLegendH = (showLegend && useSecondaryY ? 22 : 0) + (showConditionalKey ? 18 : 0);
 
     return (
@@ -2039,10 +2095,11 @@ function ChartBody({
                             data-label-position={labelPosition || 'outside'}
                             x={xs[gi]}
                             y={
+                              dataLabelY.get(`${si}-${gi}`) ??
                               verticalBarLabelY(labelPosition, markY, yZero, letterSize) -
-                              (letter && (labelPosition ?? 'outside') === 'outside'
-                                ? letterSize + 2
-                                : 0)
+                                (letter && (labelPosition ?? 'outside') === 'outside'
+                                  ? letterSize + 2
+                                  : 0)
                             }
                             textAnchor="middle"
                             fill="#52525b"
@@ -2055,7 +2112,11 @@ function ChartBody({
                           <text
                             data-chart-letter
                             x={xs[gi]}
-                            y={markY - 6}
+                            y={
+                              showLabels && dataLabelY.has(`${si}-${gi}`)
+                                ? (dataLabelY.get(`${si}-${gi}`) ?? markY) + letterSize + 5
+                                : markY - 6
+                            }
                             textAnchor="middle"
                             fill="#27272a"
                             style={{ fontSize: letterSize, fontWeight: 600 }}
@@ -2308,16 +2369,30 @@ function ChartBody({
             </text>
             {(chart.conditional_colour === 'traffic'
               ? [
-                  { fill: '#A1A1AA', label: 'Low' },
-                  { fill: '#A15C12', label: 'Mid' },
-                  { fill: '#1E6B58', label: 'High' },
+                  {
+                    fill: '#A1A1AA',
+                    label: trafficBand ? `Low ≤ ${bandText(trafficBand.lo)}` : 'Low',
+                  },
+                  {
+                    fill: '#A15C12',
+                    label: trafficBand
+                      ? `Mid ${bandText(trafficBand.lo)}–${bandText(trafficBand.hi)}`
+                      : 'Mid',
+                  },
+                  {
+                    fill: '#1E6B58',
+                    label: trafficBand ? `High ≥ ${bandText(trafficBand.hi)}` : 'High',
+                  },
                 ]
               : [
                   { fill: '#A1A1AA', label: 'Below mean' },
                   { fill: '#1E6B58', label: 'Above mean' },
                 ]
             ).map((item, index) => (
-              <g key={item.label} transform={`translate(${56 + index * 72} 0)`}>
+              <g
+                key={item.label}
+                transform={`translate(${56 + index * (chart.conditional_colour === 'traffic' ? 118 : 72)} 0)`}
+              >
                 <circle cx={5} cy={3} r={4} fill={item.fill} />
                 <text
                   x={14}

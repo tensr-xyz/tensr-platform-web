@@ -279,6 +279,7 @@ export function TableBars({
       setHydrated(true);
       return;
     }
+    setHydrated(false);
     const stored = loadChartViewSettings(settingsKey);
     if (stored) {
       if (stored.sort) setSort(stored.sort);
@@ -437,13 +438,14 @@ export function TableBars({
                 title: panel.label,
                 significanceNote,
                 highlightAnswer: activeHighlight,
+                axisLabel,
               }),
               { ...chartStyle, legend: false },
               panel.series
             ),
           }))
         : [],
-    [splitting, panels, kind, significanceNote, activeHighlight, chartStyle]
+    [splitting, panels, kind, significanceNote, activeHighlight, chartStyle, axisLabel]
   );
   const seriesColors =
     kind === 'ranked' || palette === 'default'
