@@ -1650,6 +1650,7 @@ export function SourcesScreen({
             projectId={projectId}
             datasets={datasets}
             projectNames={projectNames}
+            activeDatasetId={activeId}
             onChanged={onChanged}
             onStacked={nextId => {
               showDatasetVersionUndoToast({

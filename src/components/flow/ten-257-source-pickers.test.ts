@@ -1,5 +1,5 @@
-import { defaultJoinPicks } from './join-files';
-import { otherProjectFiles, type StackFile } from './stack-waves';
+import { defaultJoinPicks, joinPartnerId } from './join-files';
+import { defaultStackPicks, otherProjectFiles, type StackFile } from './stack-waves';
 
 const file = (id: string, project: string): StackFile =>
   ({ dataset_id: id, original_filename: `${id}.sav`, project_id: project }) as StackFile;
@@ -79,5 +79,50 @@ describe('defaultJoinPicks', () => {
     expect(defaultJoinPicks(['a', 'b', 'c'], 'c', 'a')).toEqual({ left: 'c', right: 'a' });
     expect(defaultJoinPicks(['a'], '', '')).toEqual({ left: 'a', right: '' });
     expect(defaultJoinPicks([], '', '')).toEqual({ left: '', right: '' });
+  });
+});
+
+describe('joinPartnerId', () => {
+  it('skips the next listed file when it shares no ID column', () => {
+    expect(
+      joinPartnerId('coffee', ['coffee', 'comments', 'weights'], {
+        coffee: [
+          { name: 'id', label: 'Respondent ID' },
+          { name: 'sat', label: 'Satisfaction' },
+        ],
+        comments: [
+          { name: 'note', label: 'Comment' },
+          { name: 'theme', label: 'Theme' },
+        ],
+        weights: [
+          { name: 'id', label: 'Respondent ID' },
+          { name: 'weight', label: 'Panel weight' },
+        ],
+      })
+    ).toBe('weights');
+  });
+});
+
+describe('defaultStackPicks', () => {
+  it('opens on the file in use and leaves unrelated uploads unticked', () => {
+    const coffee = Array.from({ length: 15 }, (_, index) => ({ name: `q${index}` }));
+    expect(
+      defaultStackPicks(['coffee', 'comments', 'cars'], 'coffee', {
+        coffee,
+        comments: [{ name: 'note' }],
+        cars: [{ name: 'brand' }],
+      })
+    ).toEqual(['coffee']);
+  });
+
+  it('also ticks another upload that shares most of those columns', () => {
+    const wave = [{ name: 'id' }, { name: 'sat' }, { name: 'region' }];
+    expect(
+      defaultStackPicks(['w1', 'w2', 'comments'], 'w1', {
+        w1: wave,
+        w2: wave,
+        comments: [{ name: 'note' }],
+      })
+    ).toEqual(['w1', 'w2']);
   });
 });
