@@ -111,9 +111,10 @@ export function restoredChatAnswer(turn: StoredChatTurn | undefined): string {
   const lead = displayLead(finding, turn.tool_results).trim();
   if (lead) return lead;
   if (stored && !isStubReply(stored)) return stored;
+  // An unfinished stub with steps is still running, so a reopen resumes it.
   if (stored && isUnfinishedStoredAnswer(stored)) return CONTINUING_TURN_ANSWER;
   if (stored) return stored;
-  return turn.steps?.length ? EMPTY_TURN_ANSWER : '';
+  return turn.steps?.length ? CONTINUING_TURN_ANSWER : '';
 }
 
 /** How many saved turns already answered this question. */
