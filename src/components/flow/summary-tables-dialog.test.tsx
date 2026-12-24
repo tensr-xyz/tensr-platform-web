@@ -19,6 +19,8 @@ describe('SummaryTablesDialog', () => {
       <SummaryTablesDialog datasetId="ds-1" open onOpenChange={() => undefined} onSaved={onSaved} />
     );
     expect(screen.getByText('Summary tables')).toBeInTheDocument();
+    expect(screen.getByText(/summary report/i)).toBeInTheDocument();
+    expect(screen.queryByText(/can go on a report page/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run summary tables' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mockedFlowJson).toHaveBeenCalledWith(
