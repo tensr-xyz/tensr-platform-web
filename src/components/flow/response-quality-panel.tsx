@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   applyResponseQualityRemovals,
+  exportResponseQualityRemovalExcel,
   fetchResponseQualityReport,
+  saveResponseQualityTrap,
   type ResponseQualityReport,
 } from '@/lib/dataset-data-ops';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
@@ -13,7 +15,6 @@ import {
   filterQualityRows,
   qualityScoreOutOf100,
   qualityWhy,
-  removalCsv,
   type QualityDecision,
   type QualityFilter,
   type QualityRow,
@@ -45,8 +46,13 @@ function checkCards(summary: ResponseQualityReport['summary'] | undefined): Chec
       label: 'Duplicates / near-duplicates',
     },
     {
+      key: 'trap',
+      count: Number(s.trap_rows || 0),
+      label: 'Failed the attention check',
+    },
+    {
       key: 'contradiction',
-      count: 0,
+      count: Number(s.contradiction_rows || 0),
       label: 'Contradictions (e.g. never used, rated it)',
     },
   ];
@@ -87,6 +93,19 @@ export function ResponseQualityPanel({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [trapColumn, setTrapColumn] = useState('');
+  const [trapAnswer, setTrapAnswer] = useState('');
+
+  const loadReport = (payload: ResponseQualityReport) => {
+    setReport(payload);
+    setRows(toRows(payload));
+    setTrapColumn(payload.quality_trap?.column || '');
+    setTrapAnswer(payload.quality_trap?.answer || '');
+    const counts = countByDecision(toRows(payload));
+    if (counts.review > 0) setFilter('review');
+    else if (counts.remove > 0) setFilter('remove');
+    else setFilter('keep');
+  };
 
   useEffect(() => {
     const bearer = getStytchBearerForTensrApi();
@@ -101,12 +120,7 @@ export function ResponseQualityPanel({
     void fetchResponseQualityReport(datasetId, bearer)
       .then(payload => {
         if (cancelled) return;
-        setReport(payload);
-        setRows(toRows(payload));
-        const counts = countByDecision(toRows(payload));
-        if (counts.review > 0) setFilter('review');
-        else if (counts.remove > 0) setFilter('remove');
-        else setFilter('keep');
+        loadReport(payload);
       })
       .catch(err => {
         if (!cancelled) {
@@ -137,15 +151,48 @@ export function ResponseQualityPanel({
   };
 
   const exportList = () => {
-    const body = removalCsv(rows);
-    const blob = new Blob([body], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'removal-list.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    const removeRows = rows
+      .filter(row => row.decision === 'remove')
+      .map(row => ({ respondent_id: row.respondent_id, reasons: row.reasons }));
+    if (!removeRows.length) {
+      setError('Mark at least one respondent as Remove before exporting.');
+      return;
+    }
+    const bearer = getStytchBearerForTensrApi();
+    if (!bearer) {
+      setError('Sign in again to export the removal list.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void exportResponseQualityRemovalExcel(datasetId, removeRows, bearer)
+      .catch(err =>
+        setError(err instanceof Error ? err.message : 'The removal list did not download.')
+      )
+      .finally(() => setBusy(false));
   };
+
+  const applyTrap = () => {
+    if (!trapColumn || !trapAnswer) {
+      setError('Pick the attention-check question and its right answer.');
+      return;
+    }
+    const bearer = getStytchBearerForTensrApi();
+    if (!bearer) {
+      setError('Sign in again to check the attention question.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void saveResponseQualityTrap(datasetId, { column: trapColumn, answer: trapAnswer }, bearer)
+      .then(payload => loadReport(payload))
+      .catch(err =>
+        setError(err instanceof Error ? err.message : 'The attention check did not run.')
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const trapQuestion = (report?.trap_questions || []).find(item => item.name === trapColumn);
 
   const applyRemovals = () => {
     const removeIds = rows.filter(row => row.decision === 'remove').map(row => row.respondent_id);
@@ -186,7 +233,7 @@ export function ResponseQualityPanel({
             onClick={exportList}
             disabled={!rows.length}
           >
-            Export removal list
+            Export removal list (Excel)
           </Button>
           <Button type="button" className="flow-btn" onClick={onClose}>
             Close
@@ -203,6 +250,73 @@ export function ResponseQualityPanel({
 
       {!loading && report ? (
         <>
+          <div className="rq-trap">
+            <label>
+              Attention-check question
+              <select
+                aria-label="Attention-check question"
+                value={trapColumn}
+                onChange={event => {
+                  setTrapColumn(event.target.value);
+                  setTrapAnswer('');
+                }}
+              >
+                <option value="">Pick a question</option>
+                {(report.trap_questions || []).map(item => (
+                  <option key={item.name} value={item.name}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Right answer
+              {trapQuestion?.answers?.length ? (
+                <select
+                  aria-label="Right answer"
+                  value={trapAnswer}
+                  onChange={event => setTrapAnswer(event.target.value)}
+                >
+                  <option value="">Pick the right answer</option>
+                  {trapQuestion.answers.map(item => (
+                    <option key={item.code} value={item.code}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  aria-label="Right answer"
+                  value={trapAnswer}
+                  onChange={event => setTrapAnswer(event.target.value)}
+                />
+              )}
+            </label>
+            <Button type="button" className="flow-btn" disabled={busy} onClick={applyTrap}>
+              Check attention question
+            </Button>
+          </div>
+          {report.open_end_error ? (
+            <p className="flow-banner warn" role="alert">
+              {report.open_end_error}
+            </p>
+          ) : null}
+          {report.since_last_error ? (
+            <p className="flow-banner warn" role="alert">
+              {report.since_last_error}
+            </p>
+          ) : null}
+          {report.since_last ? (
+            <p className="rq-since">
+              {report.since_last.new.toLocaleString('en-GB')} new since last time
+              {report.since_last.fails
+                ? ` · ${Object.entries(report.since_last.fails)
+                    .filter(([, count]) => count > 0)
+                    .map(([key, count]) => `${count} ${key}`)
+                    .join(' · ')}`
+                : ''}
+            </p>
+          ) : null}
           <div className="rq-checks">
             {cards.map(card => (
               <div key={card.key} className="rq-check">

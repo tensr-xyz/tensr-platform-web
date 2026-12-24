@@ -489,7 +489,22 @@ export type ResponseQualityReport = {
     would_remove?: number;
     would_review?: number;
     respondents?: number;
+    contradiction_rows?: number;
   };
+  trap_questions?: Array<{
+    name: string;
+    label: string;
+    answers: Array<{ code: string; label: string }>;
+  }>;
+  quality_trap?: { column: string; answer: string } | null;
+  since_last?: {
+    previous: number;
+    new: number;
+    fails: Record<string, number>;
+    new_ids: string[];
+  } | null;
+  open_end_error?: string | null;
+  since_last_error?: string | null;
   rows: Array<{
     row_index: number;
     respondent_id: string;
@@ -512,6 +527,34 @@ export async function fetchResponseQualityReport(datasetId: string, token?: stri
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json() as Promise<ResponseQualityReport>;
+}
+
+export function saveResponseQualityTrap(
+  datasetId: string,
+  payload: { column: string; answer: string },
+  token?: string | null
+) {
+  return authedJson<ResponseQualityReport>(
+    `/datasets/${datasetId}/response-quality/trap`,
+    payload,
+    token
+  );
+}
+
+export async function exportResponseQualityRemovalExcel(
+  datasetId: string,
+  rows: Array<{ respondent_id: string; reasons: string[] }>,
+  token?: string | null
+) {
+  const { pollDatasetJob, downloadJobFile } = await import('@/lib/dataset-job');
+  const started = await authedJson<{
+    job_id?: string;
+    poll_url?: string;
+    download_url?: string;
+    filename?: string;
+  }>(`/datasets/${datasetId}/response-quality/removal-list.xlsx`, { rows }, token);
+  const job = await pollDatasetJob(datasetId, started);
+  await downloadJobFile(job, 'removal-list.xlsx');
 }
 
 export function applyResponseQualityRemovals(

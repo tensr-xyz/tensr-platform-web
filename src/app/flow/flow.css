@@ -5446,11 +5446,41 @@ a.chat-result-top {
   padding: 18px 28px;
 }
 
+.rq-trap,
+.rq-since {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  padding: 14px 28px 0;
+}
+
+.rq-trap label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.rq-trap select,
+.rq-trap input {
+  min-width: 180px;
+  padding: 6px 8px;
+}
+
+.rq-since {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
 .rq-checks {
   display: flex;
   gap: 12px;
   padding: 18px 28px;
   border-bottom: 1px solid var(--color-line);
+  flex-wrap: wrap;
 }
 
 .rq-check {
