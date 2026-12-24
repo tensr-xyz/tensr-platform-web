@@ -1261,9 +1261,9 @@ export function InterviewsScreen({
           ) : null}
         </div>
         {mainView === 'grids' ? (
-          <InterviewGridsScreen projectId={projectId} />
+          <InterviewGridsScreen projectId={projectId} guideText={guideText} />
         ) : mainView === 'content-report' ? (
-          <InterviewContentReportScreen projectId={projectId} />
+          <InterviewContentReportScreen projectId={projectId} guideText={guideText} />
         ) : mainView === 'quote-finder' ? (
           <QuoteFinderPanel projectId={projectId} onAskInChat={onAskInChat} />
         ) : mainView === 'scorecard' ? (
