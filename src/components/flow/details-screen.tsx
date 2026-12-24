@@ -92,13 +92,43 @@ function displayedMeasure(column: FlowColumn): { measure: string; source: string
   return { measure: 'nominal', source: 'unlabelled text' };
 }
 
-function measureSourceLabel(source: string | null | undefined): string {
+export function measureSourceLabel(source: string | null | undefined): string {
   if (source === 'override') return 'Set in Details';
-  if (source === 'stored') return 'Stored measure';
+  if (source === 'stored') return 'Measure stored on the file';
   if (source === 'labelled codes') return 'From the labelled codes';
   if (source === 'unlabelled number') return 'Unlabelled number';
   if (source === 'unlabelled text') return 'Unlabelled text';
   return 'Classified from the file';
+}
+
+type MultiSet = {
+  columns?: (string | { column?: string })[];
+  variables?: string[];
+};
+
+/** Columns that belong to a multi-response set. Grids and other sets stay out. */
+export function detailsMultiNames(meta: {
+  multiple_response_sets?: MultiSet[] | null;
+  variable_sets?: { kind?: string | null; columns?: string[] | null }[] | null;
+}): Set<string> {
+  const names = new Set<string>();
+  for (const set of meta.multiple_response_sets || []) {
+    for (const entry of set.columns || []) {
+      const name = typeof entry === 'string' ? entry : String(entry.column || '');
+      if (name) names.add(name);
+    }
+    for (const name of set.variables || []) {
+      if (name) names.add(String(name));
+    }
+  }
+  for (const set of meta.variable_sets || []) {
+    const kind = String(set.kind || '').toLowerCase();
+    if (kind !== 'multiple_response' && kind !== 'brand_list') continue;
+    for (const column of set.columns || []) {
+      if (column) names.add(String(column));
+    }
+  }
+  return names;
 }
 
 export type WorkspacePerson = { userId: string; email: string; name: string };
@@ -310,17 +340,7 @@ export function DetailsScreen({
       };
     }
     const { headers, rows } = previewColumns(preview);
-    const multi = new Set(
-      (meta.multiple_response_sets || []).flatMap(set => [
-        ...(set.columns || []).map(entry =>
-          typeof entry === 'string' ? entry : String(entry.column || '')
-        ),
-        ...(set.variables || []),
-      ])
-    );
-    for (const set of meta.variable_sets || []) {
-      for (const column of set.columns || []) multi.add(String(column));
-    }
+    const multi = detailsMultiNames(meta);
     const nextKinds: Record<string, string> = {};
     for (const column of meta.columns || []) {
       const index = headers.findIndex(header => header === column.name || header === column.label);
@@ -904,6 +924,7 @@ export function DetailsScreen({
                         </span>
                       ) : (
                         <ChoiceSelect
+                          className="details-q-measure"
                           aria-label={`Measurement level for ${question.label}`}
                           value={shown.measure}
                           options={[
@@ -937,7 +958,14 @@ export function DetailsScreen({
                           }}
                         />
                       )}
-                      <span className="flow-muted">
+                      <span
+                        className="flow-muted details-q-source"
+                        title={
+                          shown.source === 'stored'
+                            ? 'The file stored this measurement level.'
+                            : undefined
+                        }
+                      >
                         {setOnly ? '' : measureSourceLabel(shown.source)}
                       </span>
                     </div>

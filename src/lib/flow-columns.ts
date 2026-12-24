@@ -977,6 +977,8 @@ export function questionKind(
     if (looksLikeRatingScale(column, min, max, distinct)) {
       return `scale ${min}-${max}`;
     }
+    // A stored scale stays a scale even when this preview page missed an endpoint.
+    if (measure === 'scale' && !labels.length) return `scale ${min}-${max}`;
     if (labels.length || distinct <= 12) return 'single';
   }
   if (labels.length) return 'single';
@@ -1000,11 +1002,17 @@ export function questionKind(
     return 'open';
   }
   const unique = new Set(seen).size;
+  const rows = Number(column.n_rows);
+  // One preview page is not the file. Many repeated phrases on that page are
+  // still an open end when the distinct count for the file has not arrived.
+  const partialPage =
+    !Number.isFinite(nUniqueMeta) && Number.isFinite(rows) && rows > seen.length && unique > 8;
   if (
     seen.length &&
     unique <= 12 &&
     unique < seen.length / 2 &&
-    (!Number.isFinite(nUniqueMeta) || nUniqueMeta <= 12)
+    (!Number.isFinite(nUniqueMeta) || nUniqueMeta <= 12) &&
+    !partialPage
   ) {
     return 'single';
   }

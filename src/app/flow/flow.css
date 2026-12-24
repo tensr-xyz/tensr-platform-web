@@ -10262,10 +10262,19 @@ a.chat-result-top {
 
 .details-q-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto minmax(8.5rem, 9.5rem) minmax(11rem, auto);
   align-items: center;
-  gap: 4px;
+  gap: 4px 8px;
   padding: 4px 0;
+}
+
+.details-q-measure {
+  min-width: 8.5rem;
+  width: 100%;
+}
+
+.details-q-source {
+  white-space: nowrap;
 }
 
 .details-q-num {
@@ -10389,7 +10398,7 @@ a.chat-result-top {
 
 .details-page .details-q {
   display: block;
-  column-count: 2;
+  column-count: 1;
   column-gap: 28px;
 }
 
@@ -15071,12 +15080,12 @@ a.chat-result-top {
   font-variant-numeric: tabular-nums;
 }
 
-.details-q-kind[data-kind=\"multi\"] {
+.details-q-kind[data-kind='multi'] {
   background: #ecebf5;
   color: #4b4580;
 }
 
-.details-q-kind[data-kind=\"numeric\"] {
+.details-q-kind[data-kind='numeric'] {
   background: var(--color-well);
 }
 
