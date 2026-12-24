@@ -542,7 +542,9 @@ describe('result tables', () => {
       'Base 191 · Filter: Region = London · Weight: Design weight · Frequencies'
     );
     const namedWeight = resultViewFromToolResults({ weight: { column: 'weight' } });
-    expect(resultFootnote(namedWeight, '', 'Frequencies', columns)).toBe('Weight: Weight · Frequencies');
+    expect(resultFootnote(namedWeight, '', 'Frequencies', columns)).toBe(
+      'Weight: Weight · Frequencies'
+    );
   });
 
   it('adds the base, the weight, the effective n, and a small-base caution', () => {

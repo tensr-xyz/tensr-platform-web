@@ -158,6 +158,22 @@ describe('choice column roles', () => {
       'worst_column',
     ]);
 
+    const latent = maxdiffAnalyzeBody({
+      roles: logit.roles,
+      columns: ['best', 'worst'],
+      items: logit.items,
+      individual: false,
+      savedOp: 'maxdiff_mnl',
+      savedSetColumns: logit.setColumns,
+      choiceModel: 'latent_class',
+      nClasses: 3,
+    });
+    expect(latent.op).toBe('maxdiff_mnl');
+    expect(latent.body).toMatchObject({
+      choice_model: 'latent_class',
+      n_classes: 3,
+    });
+
     const conjoint = rolesFromSavedChoiceBody({
       __op: 'conjoint_mnl',
       chosen_column: 'chosen',

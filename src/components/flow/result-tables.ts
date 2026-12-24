@@ -1780,7 +1780,10 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
     } else {
       const column = realWeightToken(block.column);
       const label = stripCodeBrackets(cell(block.label), column);
-      if (label && (label.toLowerCase() === 'weight' || label.toLowerCase() !== column.toLowerCase())) {
+      if (
+        label &&
+        (label.toLowerCase() === 'weight' || label.toLowerCase() !== column.toLowerCase())
+      ) {
         sample.weight = label;
       } else if (column) sample.weight = column;
     }

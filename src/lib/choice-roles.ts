@@ -222,6 +222,8 @@ export function rolesFromSavedChoiceBody(body: Record<string, unknown>): {
   individual: boolean;
   savedOp?: string;
   setColumns: string[];
+  choiceModel: string;
+  nClasses?: number;
 } {
   const roles: Record<string, ChoiceRole> = {};
   const assign = (role: ChoiceRole, value: unknown) => {
@@ -241,12 +243,16 @@ export function rolesFromSavedChoiceBody(body: Record<string, unknown>): {
     ? body.set_columns.map(item => String(item))
     : [];
   const savedOp = typeof body.__op === 'string' ? body.__op : undefined;
+  const choiceModel = typeof body.choice_model === 'string' ? body.choice_model : '';
+  const nClasses = typeof body.n_classes === 'number' ? body.n_classes : undefined;
   return {
     roles,
     items,
     individual: savedOp === 'maxdiff_hb' || savedOp === 'conjoint_hb',
     savedOp,
     setColumns,
+    choiceModel,
+    nClasses,
   };
 }
 
@@ -264,6 +270,11 @@ const MAXDIFF_MNL_KEYS = [
   'set_columns',
   'items',
   'weight_column',
+  'respondent_column',
+  'n_classes',
+  'choice_model',
+  'covariate_column',
+  'rank_columns',
 ] as const;
 const MAXDIFF_INDIVIDUAL_KEYS = [
   'best_column',
@@ -272,6 +283,8 @@ const MAXDIFF_INDIVIDUAL_KEYS = [
   'items',
   'respondent_column',
   'weight_column',
+  'n_classes',
+  'choice_model',
 ] as const;
 
 export function maxdiffAnalyzeBody(input: {
@@ -282,6 +295,9 @@ export function maxdiffAnalyzeBody(input: {
   individual: boolean;
   savedOp?: string;
   savedSetColumns?: string[];
+  choiceModel?: string;
+  nClasses?: number;
+  covariateColumn?: string;
 }): { op: 'maxdiff_count' | 'maxdiff_mnl' | 'maxdiff_hb'; body: Record<string, unknown> } {
   const named = (role: ChoiceRole) =>
     Object.entries(input.roles).find(([, value]) => value === role)?.[0];
@@ -291,14 +307,23 @@ export function maxdiffAnalyzeBody(input: {
       .map(([column]) => column);
   const shownColumns = all('shown');
   const setColumns = input.savedSetColumns?.length ? input.savedSetColumns : shownColumns;
-  const op =
-    input.individual || input.savedOp === 'maxdiff_hb'
-      ? 'maxdiff_hb'
-      : input.savedOp === 'maxdiff_count'
-        ? 'maxdiff_count'
-        : setColumns.length && named('best')
-          ? 'maxdiff_mnl'
-          : 'maxdiff_count';
+  const choiceModel = (input.choiceModel || '').trim();
+  const wantsHb =
+    input.individual || input.savedOp === 'maxdiff_hb' || choiceModel === 'multiclass_hb';
+  const wantsMnl =
+    !wantsHb &&
+    (input.savedOp === 'maxdiff_mnl' ||
+      choiceModel === 'latent_class' ||
+      choiceModel === 'rank_ordered' ||
+      Boolean(input.covariateColumn) ||
+      (setColumns.length && named('best')));
+  const op = wantsHb
+    ? 'maxdiff_hb'
+    : input.savedOp === 'maxdiff_count' && !choiceModel && !input.covariateColumn
+      ? 'maxdiff_count'
+      : wantsMnl
+        ? 'maxdiff_mnl'
+        : 'maxdiff_count';
   const itemList = input.items
     .split(',')
     .map(item => item.trim())
@@ -317,7 +342,19 @@ export function maxdiffAnalyzeBody(input: {
   } else if (setColumns.length) {
     body.set_columns = setColumns;
   }
-  if (op === 'maxdiff_hb') body.respondent_column = named('respondent') || 'respondent';
+  if (op === 'maxdiff_hb' || op === 'maxdiff_mnl') {
+    const respondent = named('respondent');
+    if (respondent) body.respondent_column = respondent;
+    else if (op === 'maxdiff_hb') body.respondent_column = 'respondent';
+  }
+  if (choiceModel && (op === 'maxdiff_mnl' || op === 'maxdiff_hb')) body.choice_model = choiceModel;
+  if (input.nClasses && input.nClasses >= 2 && (op === 'maxdiff_mnl' || op === 'maxdiff_hb')) {
+    body.n_classes = input.nClasses;
+  }
+  if (input.covariateColumn && op === 'maxdiff_mnl') body.covariate_column = input.covariateColumn;
+  if (choiceModel === 'rank_ordered' && op === 'maxdiff_mnl' && setColumns.length) {
+    body.rank_columns = setColumns;
+  }
   const allowed: readonly string[] =
     op === 'maxdiff_count'
       ? MAXDIFF_COUNT_KEYS
@@ -442,6 +479,7 @@ export function choiceVariablesBody(input: {
   kAlternatives?: number;
   topItems?: number;
   segments?: number;
+  rlhCutoff?: number;
 }): Record<string, unknown> {
   const named = (role: ChoiceRole) =>
     Object.entries(input.roles).find(([, value]) => value === role)?.[0];
@@ -480,6 +518,9 @@ export function choiceVariablesBody(input: {
     input.segments
   ) {
     body.n_classes = input.segments;
+  }
+  if (input.kinds.includes('rlh') && input.rlhCutoff && input.rlhCutoff > 0) {
+    body.rlh_cutoff = input.rlhCutoff;
   }
   return body;
 }
