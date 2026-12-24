@@ -77,6 +77,65 @@ describe('ReportTemplateGallery', () => {
     expect(cards.every(card => card.hasAttribute('disabled'))).toBe(true);
   });
 
+  it('draws a layout sketch in each template thumb', async () => {
+    flowJson.mockResolvedValueOnce(catalog);
+    render(<ReportTemplateGallery open onOpenChange={() => undefined} datasetId="ds-1" />);
+    const cards = await screen.findAllByRole('listitem');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      const thumb = card.querySelector('.report-template-gallery-thumb');
+      expect(thumb).toBeTruthy();
+      expect(thumb?.querySelectorAll('.report-template-gallery-thumb-bar').length).toBeGreaterThan(
+        0
+      );
+    }
+  });
+
+  it('filters audience chips by search and keeps one audience selected', async () => {
+    flowJson.mockResolvedValueOnce(catalog);
+    render(<ReportTemplateGallery open onOpenChange={() => undefined} datasetId="ds-1" />);
+    const cards = await screen.findAllByRole('listitem');
+    fireEvent.click(cards[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    const search = await screen.findByLabelText('Search audiences');
+    expect(screen.getByRole('button', { name: 'Alpha buyers' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Beta buyers' })).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'beta' } });
+    expect(screen.queryByRole('button', { name: 'Alpha buyers' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Beta buyers' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Beta buyers' }));
+    fireEvent.change(search, { target: { value: 'gamma' } });
+    expect(screen.queryByRole('button', { name: 'Beta buyers' })).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Beta buyers' })).toHaveAttribute(
+      'data-active',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Alpha buyers' })).toHaveAttribute(
+      'data-active',
+      'false'
+    );
+  });
+
+  it('filters comparison groups by search and keeps ticked groups', async () => {
+    flowJson.mockResolvedValueOnce(catalog);
+    render(<ReportTemplateGallery open onOpenChange={() => undefined} datasetId="ds-1" />);
+    const cards = await screen.findAllByRole('listitem');
+    fireEvent.click(cards[1]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    const dialog = await screen.findByTestId('report-template-gallery');
+    fireEvent.click(within(dialog).getByLabelText('Alpha buyers'));
+    const search = within(dialog).getByLabelText('Search groups');
+    fireEvent.change(search, { target: { value: 'gamma' } });
+    expect(within(dialog).queryByLabelText('Alpha buyers')).toBeNull();
+    expect(within(dialog).getByLabelText('Gamma buyers')).toBeTruthy();
+    fireEvent.click(within(dialog).getByLabelText('Gamma buyers'));
+    fireEvent.change(search, { target: { value: '' } });
+    expect(within(dialog).getByLabelText('Alpha buyers')).toBeChecked();
+    expect(within(dialog).getByLabelText('Gamma buyers')).toBeChecked();
+    expect(within(dialog).getByLabelText('Beta buyers')).not.toBeChecked();
+  });
+
   it.each([
     { label: 'Alpha buyers', name: 'alpha' },
     { label: 'Beta buyers', name: 'beta' },
