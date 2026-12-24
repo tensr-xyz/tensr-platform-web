@@ -81,6 +81,8 @@ export const PRODUCTION_MENU_ITEMS: MenuItems = {
         'Pivot table',
         'Summary tables',
         'Interesting tables',
+        'Table of differences',
+        'Table of means',
       ],
       'Compare Means': [
         'Independent-Samples T Test',

@@ -142,6 +142,8 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Merge Datasets': 'merge datasets stack append add cases add rows join',
     'Summary tables': 'summary tables one way frequencies all questions missing',
     'Interesting tables': 'interesting tables identify interesting crosstabs ranked significance',
+    'Table of differences': 'table of differences wave vs wave segment vs total significance',
+    'Table of means': 'table of means numeric questions average by group',
     Sentiment: 'text analysis sentiment score answers positive neutral negative emotion',
     Classifier: 'text analysis classifier custom labels score answers emotion intent mentions',
     'List of items': 'text analysis list of items brands multi-response',
