@@ -1,7 +1,8 @@
 export type ExcelDownload = {
   filename: string;
   mediaType: string;
-  downloadUrl: string;
+  downloadUrl?: string;
+  excelBase64?: string;
 };
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -32,6 +33,16 @@ function fromRecord(record: Record<string, unknown>): ExcelDownload | null {
             : 'banner.xlsx',
       mediaType: XLSX_TYPE,
       downloadUrl: url,
+    };
+  }
+  if (typeof record.excel_screener_base64 === 'string' && record.excel_screener_base64) {
+    return {
+      filename:
+        typeof record.excel_filename === 'string' && record.excel_filename
+          ? record.excel_filename
+          : 'segment_typing_screener.xlsx',
+      mediaType: XLSX_TYPE,
+      excelBase64: record.excel_screener_base64,
     };
   }
   return null;
@@ -137,6 +148,20 @@ export async function openSignedDownload(file: ExportDownload): Promise<void> {
 
 export async function downloadExcelArtifact(file: ExcelDownload): Promise<void> {
   if (typeof document === 'undefined') return;
+  if (file.excelBase64) {
+    const bytes = Uint8Array.from(atob(file.excelBase64), ch => ch.charCodeAt(0));
+    const blob = new Blob([bytes], { type: file.mediaType });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = file.filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+    return;
+  }
+  if (!file.downloadUrl) return;
   const { downloadJobFile } = await import('@/lib/dataset-job');
   await downloadJobFile({ download_url: file.downloadUrl, filename: file.filename }, file.filename);
 }

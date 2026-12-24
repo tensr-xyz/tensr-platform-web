@@ -40,6 +40,7 @@ import {
   resolveCode,
   resolveWeightedTotal,
   shareLabel,
+  unweightedShare,
   sharesMissHundred,
   targetSum,
   type WeightCode,
@@ -971,96 +972,101 @@ export function WeightPanel({
               {groups.length === 0 ? (
                 <p className="weight-empty">Add a target variable below to set its shares.</p>
               ) : null}
-              {groups.map(group => (
-                <section key={group.column} className="weight-group">
-                  <h3>{columnLabel(columns, group.column)}</h3>
-                  {targetUnit === 'percent' &&
-                  sharesMissHundred(
-                    targetSum(
-                      group.codes.map(code => ({
-                        code: code.code,
-                        percent: percentFor(group.column, code.code),
-                      }))
-                    )
-                  ) &&
-                  !forceTo100 ? (
-                    <p className="weight-hint" role="status">
-                      These add up to{' '}
-                      {Math.round(
-                        (targetSum(
-                          group.codes.map(code => ({
-                            code: code.code,
-                            percent: percentFor(group.column, code.code),
-                          }))
-                        ) || 0) * 10
-                      ) / 10}
-                      %. Tick &quot;Make each variable add up to 100%&quot; to scale them.
-                    </p>
-                  ) : null}
-                  {group.codes.map(code => {
-                    const cell = editingGroup
-                      ? undefined
-                      : previewCell(preview, group.column, code.code);
-                    const margin =
-                      cell || editingGroup
+              {groups.map(group => {
+                const answered = group.codes.reduce((sum, row) => sum + row.count, 0);
+                return (
+                  <section key={group.column} className="weight-group">
+                    <h3>{columnLabel(columns, group.column)}</h3>
+                    {targetUnit === 'percent' &&
+                    sharesMissHundred(
+                      targetSum(
+                        group.codes.map(code => ({
+                          code: code.code,
+                          percent: percentFor(group.column, code.code),
+                        }))
+                      )
+                    ) &&
+                    !forceTo100 ? (
+                      <p className="weight-hint" role="status">
+                        These add up to{' '}
+                        {Math.round(
+                          (targetSum(
+                            group.codes.map(code => ({
+                              code: code.code,
+                              percent: percentFor(group.column, code.code),
+                            }))
+                          ) || 0) * 10
+                        ) / 10}
+                        %. Tick &quot;Make each variable add up to 100%&quot; to scale them.
+                      </p>
+                    ) : null}
+                    {group.codes.map(code => {
+                      const cell = editingGroup
                         ? undefined
-                        : marginFor(diagnostics?.margins, group.column, code.code);
-                    const mean =
-                      cell && cell.mean_weight != null
-                        ? cell.mean_weight.toFixed(2)
-                        : margin
-                          ? categoryMeanWeight(margin.achieved, code.count)
-                          : '';
-                    const label =
-                      labels[group.column]?.[code.code] ||
-                      labels[group.column]?.[code.code.replace(/\.0$/, '')];
-                    const capped = mean && Number(cap) > 0 && Number(mean) >= Number(cap);
-                    const floored = mean && Number(floor) > 0 && Number(mean) <= Number(floor);
-                    return (
-                      <div
-                        key={code.code}
-                        className="weight-row"
-                        data-capped={capped ? 'true' : 'false'}
-                        data-floored={floored ? 'true' : 'false'}
-                      >
-                        <span>
-                          {label ? (
-                            <>
-                              {label} <span className="weight-code">{code.code}</span>
-                            </>
-                          ) : (
-                            code.code
-                          )}
-                          {capped ? ` · capped at ${cap}` : ''}
-                          {floored ? ` · floored at ${floor}` : ''}
-                        </span>
-                        <span className="weight-muted">{shareLabel(code.percentage)}</span>
-                        <span className="weight-target">
-                          <Input
-                            aria-label={`Target percent ${group.column} ${code.code}`}
-                            value={percentFor(group.column, code.code)}
-                            placeholder={
-                              editingGroup ? percents[group.column]?.[code.code] || '' : undefined
-                            }
-                            onChange={event =>
-                              setPercent(group.column, code.code, event.target.value)
-                            }
-                          />
-                          {targetUnit === 'percent' ? '%' : ''}
-                        </span>
-                        <span>
-                          {cell
-                            ? `${cell.weighted_pct.toFixed(1)}%`
-                            : margin
-                              ? achievedShare(margin.achieved, group.total)
-                              : '—'}
-                        </span>
-                        <span>{mean || '—'}</span>
-                      </div>
-                    );
-                  })}
-                </section>
-              ))}
+                        : previewCell(preview, group.column, code.code);
+                      const margin =
+                        cell || editingGroup
+                          ? undefined
+                          : marginFor(diagnostics?.margins, group.column, code.code);
+                      const mean =
+                        cell && cell.mean_weight != null
+                          ? cell.mean_weight.toFixed(2)
+                          : margin
+                            ? categoryMeanWeight(margin.achieved, code.count)
+                            : '';
+                      const label =
+                        labels[group.column]?.[code.code] ||
+                        labels[group.column]?.[code.code.replace(/\.0$/, '')];
+                      const capped = mean && Number(cap) > 0 && Number(mean) >= Number(cap);
+                      const floored = mean && Number(floor) > 0 && Number(mean) <= Number(floor);
+                      return (
+                        <div
+                          key={code.code}
+                          className="weight-row"
+                          data-capped={capped ? 'true' : 'false'}
+                          data-floored={floored ? 'true' : 'false'}
+                        >
+                          <span>
+                            {label ? (
+                              <>
+                                {label} <span className="weight-code">{code.code}</span>
+                              </>
+                            ) : (
+                              code.code
+                            )}
+                            {capped ? ` · capped at ${cap}` : ''}
+                            {floored ? ` · floored at ${floor}` : ''}
+                          </span>
+                          <span className="weight-muted">
+                            {shareLabel(unweightedShare(code.count, answered))}
+                          </span>
+                          <span className="weight-target">
+                            <Input
+                              aria-label={`Target percent ${group.column} ${code.code}`}
+                              value={percentFor(group.column, code.code)}
+                              placeholder={
+                                editingGroup ? percents[group.column]?.[code.code] || '' : undefined
+                              }
+                              onChange={event =>
+                                setPercent(group.column, code.code, event.target.value)
+                              }
+                            />
+                            {targetUnit === 'percent' ? '%' : ''}
+                          </span>
+                          <span>
+                            {cell
+                              ? `${cell.weighted_pct.toFixed(1)}%`
+                              : margin
+                                ? achievedShare(margin.achieved, group.total)
+                                : '—'}
+                          </span>
+                          <span>{mean || '—'}</span>
+                        </div>
+                      );
+                    })}
+                  </section>
+                );
+              })}
             </div>
             <section className="weight-limits-block weight-numeric">
               <h3>Numeric targets</h3>
@@ -1847,7 +1853,9 @@ export function WeightPanel({
                   ? combineColumns.length < 2
                   : tab === 'other'
                     ? !otherReady
-                    : needsChoice || (totalMode !== 'sample' && weightedTotal == null))
+                    : needsChoice ||
+                      (totalMode !== 'sample' && weightedTotal == null) ||
+                      requestBody(false) == null)
               }
               onClick={save}
             >

@@ -533,6 +533,8 @@ export type BannerChartValue = {
   columnBase?: number;
   /** Cell standard error (same units as `value`, usually percent points). */
   se?: number;
+  /** Respondent bitset for this cell, when the table still carries it. Used for real Venn overlaps. */
+  bitset?: string;
   /** SD from a paired means-table SD row (for density / violin on numeric stubs). */
   sd?: number;
   ciLow?: number;
@@ -544,6 +546,8 @@ export type BannerChartSeries = {
   values: BannerChartValue[];
   /** `mean` when values came from cell.mean on a numeric stub (TEN-146 C15). */
   valueKind?: BannerChartValueKind;
+  /** Source column for this stub row, when the book names one set per row. */
+  column?: string;
 };
 
 /** Copy error-bar stats onto a chart value when the cell carries them. */
@@ -709,6 +713,7 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
   return rows
     .map(row => ({
       label: paired ? stubRowHeading(row) : String(row.label),
+      ...(String(row.column || '').trim() ? { column: String(row.column).trim() } : {}),
       valueKind: 'percent' as const,
       values: columns.map(column => {
         const found = (row.cells || []).find(item => item.banner_id === column.id);
@@ -724,11 +729,13 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
             ? bannerHeading({ ...column, letter_slot: undefined })
             : bannerHeading(column);
         const n = cellHoverCount(found);
+        const bitset = found ? bitsetFrom(found) : '';
         return {
           name: heading,
           value: raw != null ? raw : 0,
           ...(letter ? { letter } : {}),
           ...(n !== undefined ? { n } : {}),
+          ...(bitset ? { bitset } : {}),
           ...cellErrorStats(found),
         };
       }),
@@ -812,6 +819,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
   { value: 'histogram_2d', label: '2D Histogram' },
   { value: 'categorised_histogram', label: 'Categorised Histogram' },
   { value: 'labelled_scatter', label: 'Labelled Scatter' },
+  { value: 'labelled_bubble', label: 'Labelled Bubble' },
   { value: 'bar_crosstab', label: 'Bar Crosstab' },
   { value: 'bar_race', label: 'Bar Race' },
   { value: 'bar_skews', label: 'Bar with Skews' },

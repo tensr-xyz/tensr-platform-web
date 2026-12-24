@@ -137,18 +137,18 @@ describe('valueAttributeEdit', () => {
       'a label change',
       (rows: typeof before) =>
         rows.map(r => (r.code === '1' ? { ...r, label: ' Very   low ' } : r)),
-      { labels: { '1': 'Very low' }, missing: [], not_missing: [] },
+      { labels: { '1': 'Very low' }, missing: [], not_missing: [], codes: {} },
     ],
     [
       'flagging an answer missing',
       (rows: typeof before) => rows.map(r => (r.code === '2' ? { ...r, missing: true } : r)),
-      { labels: {}, missing: ['2'], not_missing: [] },
+      { labels: {}, missing: ['2'], not_missing: [], codes: {} },
     ],
     [
       'clearing a missing flag and relabelling together',
       (rows: typeof before) =>
         rows.map(r => (r.code === '9' ? { ...r, missing: false, label: "Don't know" } : r)),
-      { labels: { '9': "Don't know" }, missing: [], not_missing: ['9'] },
+      { labels: { '9': "Don't know" }, missing: [], not_missing: ['9'], codes: {} },
     ],
   ])('sends only %s', (_name, change, expected) => {
     expect(valueAttributeEdit(before, change(before))).toEqual(expected);
@@ -158,6 +158,16 @@ describe('valueAttributeEdit', () => {
     expect(hasValueAttributeEdit(valueAttributeEdit(before, before))).toBe(false);
     const blanked = before.map(r => (r.code === '1' ? { ...r, label: '  ' } : r));
     expect(hasValueAttributeEdit(valueAttributeEdit(before, blanked))).toBe(false);
+  });
+
+  it('sends a changed answer code against the code that was loaded', () => {
+    const edited = before.map(row => (row.code === '2' ? { ...row, code: '20' } : row));
+    expect(valueAttributeEdit(before, edited)).toEqual({
+      labels: {},
+      missing: [],
+      not_missing: [],
+      codes: { '2': '20' },
+    });
   });
 });
 

@@ -16,7 +16,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { flowJson } from '@/lib/flow-api';
 import { datasetPreviewFromPage } from '@/lib/analysis-definitions';
-import { adoptMenuSegmentVersion } from '@/lib/adopt-menu-segment-version';
+import { adoptMenuSavedVariables, adoptMenuSegmentVersion } from '@/lib/adopt-menu-segment-version';
 import { projectIdFromLocation } from '@/lib/output-preferences';
 import { useTabsStore, ViewType, type Tab } from '@/stores/tabs-store';
 import { useProjectStore } from '@/stores/project-store';
@@ -198,7 +198,9 @@ export function AnalysisSetupHost() {
       setSchemaReady(true);
       return;
     }
-    setSchemaReady(fallback.length > 0);
+    // Sheet columns have no measure or weight kind. Wait for the API schema
+    // so a scale such as NPS is numeric and the survey weight stays out.
+    setSchemaReady(false);
     let cancelled = false;
     (async () => {
       try {
@@ -238,6 +240,11 @@ export function AnalysisSetupHost() {
           projectId: projectIdFromLocation() || currentProject?.id,
           previousDatasetId: datasetId,
           result: (envelope as { result?: Record<string, unknown> } | null)?.result,
+        });
+        adoptMenuSavedVariables({
+          projectId: projectIdFromLocation() || currentProject?.id,
+          previousDatasetId: datasetId,
+          envelope: envelope as unknown as Record<string, unknown>,
         });
         closeSetup();
       } finally {

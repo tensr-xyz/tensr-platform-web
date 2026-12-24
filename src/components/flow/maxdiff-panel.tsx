@@ -138,7 +138,6 @@ export function MaxDiffPanel({ panel }: { panel: MaxDiffPanelData }) {
             </li>
           ))}
         </ol>
-        <p className="maxdiff-note">Shares sum to 100%. Items are shown by label, never by code.</p>
       </section>
       {panel.counts.length ? (
         <section className="maxdiff-card">

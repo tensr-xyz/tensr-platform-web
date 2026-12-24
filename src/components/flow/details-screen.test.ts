@@ -1,5 +1,7 @@
 import {
+  detailsMultiNames,
   joinBrief,
+  measureSourceLabel,
   peopleNotOnProject,
   previewColumns,
   splitBrief,
@@ -66,5 +68,27 @@ describe('project brief', () => {
     expect(workspacePersonLabel(person)).toBe('Oliver · oliver@example.com');
     expect(peopleNotOnProject([person], [{ user_id: 'user-1' }])).toEqual([]);
     expect(peopleNotOnProject([person], [])).toEqual([person]);
+  });
+});
+
+describe('Details outline measure', () => {
+  it('explains a measure that came from the file', () => {
+    expect(measureSourceLabel('stored')).toBe('Measure stored on the file');
+    expect(measureSourceLabel('labelled codes')).toBe('From the labelled codes');
+  });
+
+  it('does not treat a grid or a lone numeric column as multi-response', () => {
+    const names = detailsMultiNames({
+      multiple_response_sets: [
+        { columns: [{ column: 'aware_brewco' }, { column: 'aware_dailygrind' }] },
+      ],
+      variable_sets: [
+        { kind: 'multiple_response', columns: ['aware_brewco', 'aware_dailygrind'] },
+        { kind: 'grid', columns: ['spend_month', 'value_for_money'] },
+        { kind: 'group', columns: ['sat_reason'] },
+      ],
+    });
+    expect([...names].sort()).toEqual(['aware_brewco', 'aware_dailygrind']);
+    expect(names.has('spend_month')).toBe(false);
   });
 });

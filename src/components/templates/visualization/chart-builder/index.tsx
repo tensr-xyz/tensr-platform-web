@@ -26,6 +26,7 @@ import {
   builderColumns,
   defaultChartWeight,
   defaultMultivariateColumns,
+  defaultSankeyColumns,
   metadataLabels,
   orderColumnsForChart,
   weightChoicesFor,
@@ -56,12 +57,14 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     datasetId,
     columns: columnNames,
     options: columnLabelOptions,
+    schema,
     tab: sheetTab,
     tabName,
   } = useWorkspaceDataset();
   const kind = PALETTE_MENU_TO_KIND[chartMenuName];
   const [meta, setMeta] = useState<{ datasetId: string; data: ChartMetadata } | null>(null);
   const metadata = meta && meta.datasetId === datasetId ? meta.data : null;
+  const [metaSettled, setMetaSettled] = useState(false);
   const labels = useMemo(() => {
     const merged = metadataLabels(metadata);
     for (const option of columnLabelOptions ?? []) {
@@ -100,6 +103,36 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     if (kind !== 'palm' && kind !== 'parallel') return null;
     return defaultMultivariateColumns(columns, numericIds);
   }, [kind, columns, numericIds]);
+  const sankeyDefaults = useMemo(() => {
+    if (kind !== 'sankey') return null;
+    const byName = new Map((metadata?.columns ?? []).map(column => [column.name, column]));
+    for (const column of schema ?? []) {
+      const current = byName.get(column.name) ?? { name: column.name };
+      byName.set(column.name, {
+        ...current,
+        label: current.label ?? column.label,
+        value_labels: current.value_labels ?? column.value_labels,
+        missing_count: current.missing_count ?? column.missing_count,
+        n_unique: current.n_unique ?? column.n_unique,
+        n_rows: current.n_rows ?? column.n_rows,
+        role: current.role ?? column.role,
+        column_kind: current.column_kind ?? column.column_kind,
+        column_type: current.column_type ?? column.column_type,
+        type: current.type ?? column.type,
+        open_end: current.open_end ?? column.open_end,
+      });
+    }
+    const merged: ChartMetadata = {
+      ...(metadata ?? {}),
+      columns: [...byName.values()],
+    };
+    return defaultSankeyColumns(
+      columns,
+      merged,
+      schema?.find(column => typeof column.n_rows === 'number')?.n_rows ?? undefined,
+      sheetTab?.data?.initialData as Record<string, unknown>[] | undefined
+    );
+  }, [kind, columns, metadata, schema, sheetTab?.data?.initialData]);
   const [xCol, setXCol] = useState('');
   const [yCol, setYCol] = useState('');
   const [errorBars, setErrorBars] = useState<ErrorBarKind>('none');
@@ -119,11 +152,13 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     setPreview(null);
     weightTouchedRef.current = false;
     setWeightCol('__none__');
+    setMetaSettled(false);
   }, [datasetId]);
 
   useEffect(() => {
     if (!datasetId) return;
     let cancelled = false;
+    setMetaSettled(false);
     void apiClient.datasets
       .getMetadata(datasetId)
       .then(meta => {
@@ -131,8 +166,11 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
         setMeta({ datasetId, data: meta as ChartMetadata });
         if (weightTouchedRef.current) return;
         setWeightCol(defaultChartWeight(meta.active_weight_column));
+        setMetaSettled(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setMetaSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -146,8 +184,9 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
   const roles = chartColumnRoles(kind);
   const needsLabel = Boolean(roles.label);
   const needsAttributes = Boolean(roles.attributes);
-  const defaultX = xCol || multivariateDefaults?.x || columns[0]?.id;
-  const defaultY = yCol || multivariateDefaults?.y || columns[1]?.id || columns[0]?.id;
+  const defaultX = xCol || sankeyDefaults?.x || multivariateDefaults?.x || columns[0]?.id;
+  const defaultY =
+    yCol || sankeyDefaults?.y || multivariateDefaults?.y || columns[1]?.id || columns[0]?.id;
   const attributeChoices = useMemo(() => {
     const x = defaultX;
     const y = defaultY;
@@ -171,6 +210,10 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
     }
     if (!datasetId) {
       setError('Dataset id not available');
+      return;
+    }
+    if (!metaSettled) {
+      setError('The project weight is not ready yet');
       return;
     }
     const label = needsLabel ? labelCol || columns[2]?.id || columns[0]?.id : undefined;
@@ -214,7 +257,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           y_label: yHeader,
           filters,
           row_uids: sheetTab?.data?.rowUidFilter,
-          weight_column: weightCol === '__none__' ? null : weightCol,
+          weight_column: metadata ? (weightCol === '__none__' ? null : weightCol) : undefined,
           error_bars: errorBars,
           label_column: label ?? null,
           attribute_columns: attributes,
@@ -323,8 +366,13 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
           runId,
           datasetId,
         });
-        useAnalysisSetupStore.getState().closeDialog();
-      } else if (kind === 'palm' || kind === 'parallel') {
+        if (kind === 'sankey') {
+          // Keep the drawing in this dialog. Closing here left the catalogue with no chart.
+          setPreview(built);
+        } else {
+          useAnalysisSetupStore.getState().closeDialog();
+        }
+      } else if (kind === 'palm' || kind === 'parallel' || kind === 'sankey') {
         // Persist missed: keep the chart visible in this dialog on Chat/any page.
         setPreview(built);
       }
@@ -510,7 +558,7 @@ export function ChartBuilderDialog({ children, chartMenuName = 'Bar Chart' }: Pr
               ) : null}
             </div>
             <DialogFooter>
-              <Button onClick={run} disabled={busy}>
+              <Button onClick={run} disabled={busy || Boolean(datasetId && !metaSettled)}>
                 {busy ? 'Creating chart' : 'Create chart'}
               </Button>
             </DialogFooter>

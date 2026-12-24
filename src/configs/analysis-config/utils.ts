@@ -142,6 +142,9 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Merge Datasets': 'merge datasets stack append add cases add rows join',
     'Summary tables': 'summary tables one way frequencies all questions missing',
     'Interesting tables': 'interesting tables identify interesting crosstabs ranked significance',
+    'Standout stats': 'standout standout stats audience profile index scan',
+    'Table of differences': 'table of differences wave vs wave segment vs total significance',
+    'Table of means': 'table of means numeric questions average by group',
     Sentiment: 'text analysis sentiment score answers positive neutral negative emotion',
     Classifier: 'text analysis classifier custom labels score answers emotion intent mentions',
     'List of items': 'text analysis list of items brands multi-response',
@@ -165,6 +168,10 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Jaccard Drivers': 'jaccard jaccard coefficient drivers themes coded open end',
     'Hierarchical Bayes Drivers':
       'hb hierarchical bayes bayesian drivers stacked brands key drivers',
+    'Van Westendorp': 'pricing price psm price sensitivity meter van westendorp acceptable price',
+    'Gabor-Granger': 'pricing price gabor granger gabor-granger price ladder demand revenue',
+    'Correspondence Analysis':
+      'mapping perceptual map brand map correspondence map moonplot supplementary points correspondence analysis',
   };
   return blobs[menuName];
 }
@@ -306,6 +313,14 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   partial_correlation: ['correlation', 'partial corr', 'pearson'],
   linear_regression: ['regression', 'ols', 'linear model', 'lm', 'least squares', 'predict'],
   stepwise_regression: ['regression', 'stepwise', 'ols'],
+  neural_network_mlp: [
+    'deep learning',
+    'deep-learning',
+    'neural network',
+    'neural net',
+    'mlp',
+    'multilayer perceptron',
+  ],
   generalized_linear_model: [
     'glm',
     'generalized',
@@ -363,6 +378,18 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   ],
   cox_proportional_hazards: ['cox', 'survival', 'proportional hazards', 'survival analysis'],
   nelson_aalen: ['nelson', 'aalen', 'survival', 'survival analysis'],
+  efa: ['efa', 'factor analysis', 'exploratory factor', 'exploratory factor analysis'],
+  pca: ['pca', 'principal components'],
+  confirmatory_factor_analysis: ['cfa', 'confirmatory', 'confirmatory factor analysis'],
+  structural_equation_modelling: [
+    'sem',
+    'structural equation',
+    'structural equation modelling',
+    'structural equation modeling',
+  ],
+  multidimensional_scaling: ['mds', 'mapping', 'perceptual map', 'multidimensional scaling'],
+  mca: ['mca', 'multiple correspondence', 'mapping', 'perceptual map'],
+  tsne: ['tsne', 't-sne', 't sne', 'mapping', 'perceptual map'],
 };
 
 /** Lower-case and drop hyphens, spaces and punctuation: "T-Test" and "t test" both give "ttest". */

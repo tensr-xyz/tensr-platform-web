@@ -3,6 +3,8 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   background: var(--color-canvas, #fff);
   color: var(--color-ink, #1b1c1a);
   font-family: Inter, system-ui, sans-serif;
@@ -11,7 +13,9 @@
 .interview-grids-shell {
   display: flex;
   min-height: 0;
+  min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .interview-grids-main {
@@ -19,11 +23,13 @@
   flex-direction: column;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
   border-right: 1px solid var(--color-line, #e7e6e1);
 }
 
 .interview-grids-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
@@ -50,6 +56,7 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .interview-grids-chip {
@@ -74,6 +81,9 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
 }
 
 .interview-grids-row {
@@ -98,6 +108,15 @@
   cursor: pointer;
 }
 
+button.interview-grids-cell {
+  white-space: normal;
+  height: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  overflow: visible;
+}
+
 .interview-grids-cell-rowhead {
   width: 190px;
 }
@@ -120,6 +139,8 @@
   color: var(--color-muted, #6a6b66);
   font-size: 12px;
   line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .interview-grids-strong {
@@ -131,6 +152,8 @@
 .interview-grids-value {
   font-size: 13px;
   line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .interview-grids-bars {
@@ -196,9 +219,12 @@
 
 .interview-grids-side {
   width: 340px;
+  max-width: 42%;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
   background: #fff;
 }
 

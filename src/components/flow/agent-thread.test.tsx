@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   AgentThread,
@@ -86,7 +86,7 @@ describe('qual chat on the shared thread', () => {
     expect(screen.queryByText('What themes come up around switching?')).toBeNull();
   });
 
-  it('shows qual scope and prompts when the file has an open end', async () => {
+  it('hides interview filters and generic Verify prompts on a survey open end', async () => {
     mockScope(
       [],
       [...closedColumns, { name: 'why_score', type: 'string', n_unique: 40, n_rows: 80 }]
@@ -101,12 +101,30 @@ describe('qual chat on the shared thread', () => {
         projectHref="/flow/p/project"
       />
     );
-    expect(await screen.findByTestId('qual-suggested-prompts')).toBeTruthy();
-    expect(screen.getByTestId('chat-scope-picker')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        (flowJson as jest.Mock).mock.calls.some(call => String(call[0]).includes('/metadata'))
+      ).toBe(true)
+    );
+    expect(screen.queryByTestId('qual-suggested-prompts')).toBeNull();
+    expect(screen.queryByTestId('chat-scope-picker')).toBeNull();
+    expect(screen.queryByText('Verify the claim that most people want switching.')).toBeNull();
   });
 
   it('shows qual scope when the project has interviews', async () => {
-    mockScope([{ id: 'iv-1' }], closedColumns);
+    (flowJson as jest.Mock).mockImplementation((path: string) => {
+      const url = String(path);
+      if (url.includes('/chat-scope')) {
+        return Promise.resolve({
+          scope: { segments: [], concepts: [] },
+          available_segments: ['Night shift'],
+          available_concepts: [],
+        });
+      }
+      if (url.includes('/interviews')) return Promise.resolve({ interviews: [{ id: 'iv-1' }] });
+      if (url.includes('/metadata')) return Promise.resolve({ columns: closedColumns });
+      return Promise.resolve({ sessions: [] });
+    });
     renderThread(
       <AgentThread
         projectId="project"
@@ -118,6 +136,10 @@ describe('qual chat on the shared thread', () => {
       />
     );
     expect(await screen.findByTestId('chat-scope-picker')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('chat-scope-filters'));
+    expect(await screen.findByLabelText('Segment filter')).toBeTruthy();
+    expect(screen.queryByLabelText('Concept filter')).toBeNull();
+    expect(screen.queryByTestId('qual-suggested-prompts')).toBeNull();
   });
 });
 

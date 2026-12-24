@@ -1399,11 +1399,16 @@ export function useAgentThread({
           const restoredAnswer = pending
             ? String(page.answer_markdown || last?.answer || '').trim()
             : last?.answer || '';
+          const restoredUnfinished =
+            !pending &&
+            (restoredAnswer === CONTINUING_TURN_ANSWER ||
+              restoredAnswer === EMPTY_TURN_ANSWER ||
+              restoredAnswer === UNFINISHED_TURN_ANSWER);
           const restoredTurn: AgentLoopResponse | null = last
             ? {
-                status: pending ? 'awaiting_approval' : 'ok',
+                status: pending ? 'awaiting_approval' : restoredUnfinished ? 'continuing' : 'ok',
                 mode: 'agent',
-                answer_markdown: restoredAnswer,
+                answer_markdown: restoredUnfinished ? CONTINUING_TURN_ANSWER : restoredAnswer,
                 session_id: sessionId,
                 tool_results: last.toolResults,
                 pending_approvals: pending || undefined,
@@ -1422,7 +1427,7 @@ export function useAgentThread({
             setSent(last?.user || '');
             setSentContext({ labels: [], recipeId: null });
             setAttachedNote('');
-            setAnswer(pending ? '' : restoredAnswer);
+            setAnswer(pending ? '' : restoredUnfinished ? '' : restoredAnswer);
             if (!questionRef.current && projectId) {
               setQuestion(window.sessionStorage.getItem(draftKey(projectId)) || '');
             }
@@ -1444,8 +1449,8 @@ export function useAgentThread({
             setDownloads(restoredTurn && !pending ? downloadEntries(restoredTurn) : []);
             setAttachments([]);
             setAttachError(null);
-            setStatus(null);
-            setRunBusy(false);
+            setStatus(restoredUnfinished ? 'Still working…' : null);
+            setRunBusy(Boolean(restoredUnfinished));
             // Failed tool steps still leave tool_results; only a ready output opens the column.
             // Decks stay on the chat card — Open goes to Report, not the empty inspector.
             const restoredDeck = isClientDeckResult(restoredTurn?.tool_results);
@@ -1453,6 +1458,85 @@ export function useAgentThread({
           });
           // Reopen: resolve a finished job immediately, then keep watching if still live.
           // Saved turns often stay on mid-build status after the job completed in the background.
+          if (restoredUnfinished && last?.user) {
+            const question = last.user;
+            sendingRef.current = true;
+            const turnToken = ++turnTokenRef.current;
+            void runAgentLoop({
+              message: '',
+              mode: 'agent',
+              datasetId: datasetIdRef.current || null,
+              projectId: projectId || null,
+              agentVersion: 'v2',
+              sessionId,
+              resume: true,
+              recover: () => loadSavedTurn(question, 'agent', 0),
+              onProgress: progress => {
+                if (
+                  (progress.step === 'retry' || progress.step === 'keepalive') &&
+                  progress.message
+                ) {
+                  shown(() => setStatus(progress.message));
+                }
+              },
+            })
+              .then(result => {
+                if (
+                  !openedSessionStillCurrent(
+                    token,
+                    openToken.current,
+                    sessionId,
+                    sessionRef.current
+                  ) ||
+                  turnToken !== turnTokenRef.current
+                ) {
+                  return;
+                }
+                const kept = readableTurnAnswer(
+                  result.status,
+                  keptModelAnswer('', result.answer_markdown || ''),
+                  result.tool_results
+                );
+                shown(() => {
+                  setAnswer(kept);
+                  setTurn(result);
+                  setSteps(stepsAfterReply([], replyLines(result)));
+                  setNextSteps(
+                    nextStepsForResult(
+                      result,
+                      columnLabels,
+                      reportPinsRef.current.length > 0,
+                      askOnlyRef.current
+                    )
+                  );
+                  setDownloads(downloadEntries(result));
+                  setStatus(null);
+                  setRunBusy(false);
+                  setPanelOpen(
+                    outputCardReady(result, false) && !isClientDeckResult(result.tool_results)
+                  );
+                });
+              })
+              .catch(err => {
+                if (
+                  !openedSessionStillCurrent(
+                    token,
+                    openToken.current,
+                    sessionId,
+                    sessionRef.current
+                  )
+                ) {
+                  return;
+                }
+                shown(() => {
+                  setStatus(formatApiErrorMessage(err));
+                  setRunBusy(false);
+                });
+              })
+              .finally(() => {
+                if (turnToken === turnTokenRef.current) sendingRef.current = false;
+              });
+          }
           if (restoredTurn && !pending && clientDeckStillPending(restoredTurn)) {
             const watchToken = ++turnTokenRef.current;
             void import('@/lib/client-deck-job').then(
@@ -1528,6 +1612,7 @@ export function useAgentThread({
     },
     [
       columnLabels,
+      loadSavedTurn,
       projectId,
       rememberChat,
       resetToEmptyChat,
@@ -1757,6 +1842,7 @@ export function useAgentThread({
     datasetId,
     projectId,
     qualChat,
+    interviewCount,
   };
 }
 
@@ -2187,16 +2273,38 @@ export function AgentThreadColumn({
           }
           return null;
         })()}
-        {(thread.answer ||
-          thread.structuredTables.length ||
-          thread.resultCharts.length ||
-          thread.resultView.duplication ||
-          thread.resultView.standout ||
-          thread.resultView.qualMixed ||
-          thread.resultView.qualGroupComparison ||
-          thread.resultView.qualVerify ||
-          thread.lead) &&
-        (!thread.plan || thread.approving) ? (
+        {(() => {
+          const failure = analysisFailureMessage(thread.toolResults);
+          const failureCard =
+            Boolean(failure) &&
+            !thread.resultView.standout &&
+            !thread.plan &&
+            !isAnalysisPending(thread.toolResults);
+          const proseRepeatsFailure =
+            failureCard &&
+            [thread.prose, thread.lead, thread.answer]
+              .map(text => String(text || '').trim())
+              .some(text => text && text === failure.trim());
+          const showAnswer =
+            (thread.answer ||
+              thread.structuredTables.length ||
+              thread.resultCharts.length ||
+              thread.resultView.duplication ||
+              thread.resultView.standout ||
+              thread.resultView.qualMixed ||
+              thread.resultView.qualGroupComparison ||
+              thread.resultView.qualVerify ||
+              thread.lead) &&
+            (!thread.plan || thread.approving) &&
+            !(
+              proseRepeatsFailure &&
+              !thread.structuredTables.length &&
+              !thread.resultCharts.length &&
+              !thread.resultView.duplication &&
+              !thread.resultView.standout
+            );
+          return showAnswer;
+        })() ? (
           notInData ? (
             <div className="asker-not-in-data" role="status">
               <p>
@@ -2559,52 +2667,52 @@ export function AgentThreadColumn({
           }
           return <p className="flow-error">{shownStatus}</p>;
         })()}
-      </div>
-      {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
-        <div className="chat-next-steps" aria-label="Suggested next steps">
-          <div className="chat-next-steps-label">Next steps</div>
-          <div className="chat-next-steps-chips">
-            {thread.nextSteps.map(step => (
-              <Button
-                key={step.n}
-                className="chat-next-step"
-                type="button"
-                disabled={thread.runBusy || thread.status === 'Thinking…'}
-                onClick={() => thread.send(step.prompt)}
-              >
-                {step.n} · {step.label}
-              </Button>
-            ))}
+        {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
+          <div className="chat-next-steps" aria-label="Suggested next steps">
+            <div className="chat-next-steps-label">Next steps</div>
+            <div className="chat-next-steps-chips">
+              {thread.nextSteps.map(step => (
+                <Button
+                  key={step.n}
+                  className="chat-next-step"
+                  type="button"
+                  disabled={thread.runBusy || thread.status === 'Thinking…'}
+                  onClick={() => thread.send(step.prompt)}
+                >
+                  {step.n} · {step.label}
+                </Button>
+              ))}
+            </div>
+            <p className="chat-next-steps-hint">Type a number to run one.</p>
           </div>
-          <p className="chat-next-steps-hint">Type a number to run one.</p>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {thread.awayNote ? (
         <div className="chat-away-note" role="status">
           <span>Long run finished while you were away</span>
           <span className="chat-away-note-meta">· browser notification</span>
         </div>
       ) : null}
+      {thread.qualChat && (thread.interviewCount || 0) > 0 ? (
+        <ChatScopePicker
+          projectId={thread.projectId || undefined}
+          value={thread.chatScope}
+          onChange={thread.setChatScope}
+        />
+      ) : null}
       {thread.qualChat ? (
-        <>
-          <ChatScopePicker
-            projectId={thread.projectId || undefined}
-            value={thread.chatScope}
-            onChange={thread.setChatScope}
-          />
-          <QualSuggestedPrompts
-            payload={
-              thread.resultView.qualSuggestedPrompts as
-                | { groups?: Array<{ name: string; prompts: string[] }> }
-                | null
-                | undefined
-            }
-            onPick={prompt => {
-              thread.setQuestion(prompt);
-              void thread.send(prompt);
-            }}
-          />
-        </>
+        <QualSuggestedPrompts
+          payload={
+            thread.resultView.qualSuggestedPrompts as
+              | { groups?: Array<{ name: string; prompts: string[] }> }
+              | null
+              | undefined
+          }
+          onPick={prompt => {
+            thread.setQuestion(prompt);
+            void thread.send(prompt);
+          }}
+        />
       ) : null}
       <FlowComposer
         layout="thread"

@@ -39,11 +39,13 @@ function pendingVariablesFromCodingResult(
 export function InterviewCodeCountsPanel({
   projectId,
   refreshKey = 0,
+  canEdit = true,
   onCoded,
   onUseNewer,
 }: {
   projectId: string;
   refreshKey?: number;
+  canEdit?: boolean;
   onCoded?: () => void;
   onUseNewer?: (datasetId: string) => void;
 }) {
@@ -146,44 +148,46 @@ export function InterviewCodeCountsPanel({
       ) : (
         <p className="flow-muted">No interview codes yet.</p>
       )}
-      <Button
-        className="flow-btn primary"
-        type="button"
-        disabled={coding || !projectId}
-        onClick={() => {
-          setCoding(true);
-          setError('');
-          setProgress('Starting interview coding');
-          setPendingVars(null);
-          setConfirmNewerId(null);
-          void runCodeWithFrameAndWait(projectId, {
-            onProgress: setProgress,
-          })
-            .then(result => {
-              setCoding(false);
-              setProgress('');
-              // Prefer the job's fresh person-once counts so the panel never
-              // keeps the previous run's numbers (QA 13 Dec 02:30).
-              const freshCodes = Array.isArray(result.codes) ? result.codes : null;
-              if (freshCodes && freshCodes.length) {
-                setPage({
-                  interview_count: Number(result.interview_count) || 0,
-                  codes: freshCodes as InterviewCodeCount[],
-                });
-              }
-              setPendingVars(pendingVariablesFromCodingResult(result));
-              load();
-              onCoded?.();
+      {canEdit ? (
+        <Button
+          className="flow-btn primary"
+          type="button"
+          disabled={coding || !projectId}
+          onClick={() => {
+            setCoding(true);
+            setError('');
+            setProgress('Starting interview coding');
+            setPendingVars(null);
+            setConfirmNewerId(null);
+            void runCodeWithFrameAndWait(projectId, {
+              onProgress: setProgress,
             })
-            .catch(err => {
-              setCoding(false);
-              setProgress('');
-              setError(err instanceof Error ? err.message : 'Could not code interviews');
-            });
-        }}
-      >
-        {coding ? 'Coding…' : 'Code with project frame'}
-      </Button>
+              .then(result => {
+                setCoding(false);
+                setProgress('');
+                // Prefer the job's fresh person-once counts so the panel never
+                // keeps the previous run's numbers (QA 13 Dec 02:30).
+                const freshCodes = Array.isArray(result.codes) ? result.codes : null;
+                if (freshCodes && freshCodes.length) {
+                  setPage({
+                    interview_count: Number(result.interview_count) || 0,
+                    codes: freshCodes as InterviewCodeCount[],
+                  });
+                }
+                setPendingVars(pendingVariablesFromCodingResult(result));
+                load();
+                onCoded?.();
+              })
+              .catch(err => {
+                setCoding(false);
+                setProgress('');
+                setError(err instanceof Error ? err.message : 'Could not code interviews');
+              });
+          }}
+        >
+          {coding ? 'Coding…' : 'Code with project frame'}
+        </Button>
+      ) : null}
     </div>
   );
 }

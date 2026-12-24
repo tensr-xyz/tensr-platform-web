@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { flowJson } from '@/lib/flow-api';
 import { downloadStartedJob } from '@/lib/dataset-job';
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
+import { guideMarkdownFromSections } from '@/components/flow/interview-summary-panel';
 import './interview-content-report-screen.css';
 import { Loader } from '@/components/molecules/loading';
 
@@ -119,6 +120,7 @@ export function subThemeLine(subThemes: ReportSubTheme[] | undefined): string {
 type Props = {
   projectId: string;
   guideText?: string;
+  canEdit?: boolean;
   objectives?: { id: string; label: string; question_ids?: string[] }[];
   participants?: {
     id: string;
@@ -130,6 +132,7 @@ type Props = {
 export function InterviewContentReportScreen({
   projectId,
   guideText = '',
+  canEdit = true,
   objectives = [],
   participants = [],
 }: Props) {
@@ -147,6 +150,31 @@ export function InterviewContentReportScreen({
   useEffect(() => {
     setGuideDraft(guideText);
   }, [guideText]);
+
+  useEffect(() => {
+    if (guideText.trim()) return;
+    let cancelled = false;
+    void flowJson<{
+      guide?: {
+        sections?: {
+          index?: number;
+          title?: string;
+          blurb?: string;
+          questions?: string[];
+          objectives?: string[];
+        }[];
+      } | null;
+    }>(`/api/projects/${projectId}/discussion-guide`)
+      .then(page => {
+        if (cancelled) return;
+        const markdown = guideMarkdownFromSections(page?.guide?.sections);
+        if (markdown.trim()) setGuideDraft(markdown);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, guideText]);
 
   const loadList = async () => {
     const page = await flowJson<{ reports?: ReportListItem[] }>(
@@ -314,24 +342,34 @@ export function InterviewContentReportScreen({
             No content report yet. Build one from the discussion guide — one page per guide
             question, with themes, participants and quotes.
           </p>
-          <Textarea
-            className="interview-content-report-guide"
-            aria-label="Discussion guide"
-            data-testid="interview-content-report-guide"
-            value={guideDraft}
-            onChange={event => setGuideDraft(event.target.value)}
-            rows={8}
-            placeholder={'## 1 Warm-up\nHow do you start?\n\n## 2 Drivers\nWhat makes you pick?'}
-          />
-          <Button
-            type="button"
-            className="interview-content-report-chip"
-            data-testid="interview-content-report-create"
-            disabled={busy || !guideDraft.trim()}
-            onClick={() => void createReport()}
-          >
-            Build content report
-          </Button>
+          {canEdit ? (
+            <>
+              <Textarea
+                className="interview-content-report-guide"
+                aria-label="Discussion guide"
+                data-testid="interview-content-report-guide"
+                value={guideDraft}
+                onChange={event => setGuideDraft(event.target.value)}
+                rows={8}
+                placeholder={
+                  '## 1 Warm-up\nHow do you start?\n\n## 2 Drivers\nWhat makes you pick?'
+                }
+              />
+              <Button
+                type="button"
+                className="interview-content-report-chip"
+                data-testid="interview-content-report-create"
+                disabled={busy || !guideDraft.trim()}
+                onClick={() => void createReport()}
+              >
+                Build content report
+              </Button>
+            </>
+          ) : (
+            <p className="interview-content-report-muted">
+              Viewers can read a content report. Building one needs an editor.
+            </p>
+          )}
           {error ? <p className="interview-content-report-muted">{error}</p> : null}
         </div>
       </section>

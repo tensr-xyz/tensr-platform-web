@@ -625,7 +625,8 @@ class ApiClient {
 
     list: (datasetId: string) => this.datasets.analyze.listRuns(datasetId),
 
-    get: (runId: string) => this.request<any>(`/datasets/analysis-runs/${runId}`),
+    get: (runId: string, init?: RequestInit) =>
+      this.request<any>(`/datasets/analysis-runs/${runId}`, init),
 
     // Clustering (structured)
     clustering: {
@@ -1085,7 +1086,8 @@ class ApiClient {
         );
       },
 
-      get: (runId: string) => this.request<any>(`/datasets/analysis-runs/${runId}`),
+      get: (runId: string, init?: RequestInit) =>
+        this.request<any>(`/datasets/analysis-runs/${runId}`, init),
 
       recheckR: (runId: string) =>
         this.request<{ r_syntax_verification?: unknown }>(

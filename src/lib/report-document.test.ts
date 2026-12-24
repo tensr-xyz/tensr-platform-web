@@ -2949,6 +2949,55 @@ describe('TEN-149 inspector typing and cross-page sources', () => {
       expect(overlap).toBe(false);
     }
   });
+
+  it('nextFreeTextFrame on a fitted finding slide stays off the headline', () => {
+    const headline = 'Satisfaction holds, but younger drinkers are less loyal than last wave';
+    const page = fitDocumentTextFrames(
+      normalizeReportDocument({
+        pages: [
+          {
+            id: 'p2',
+            title: headline,
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'finding-headline',
+                kind: 'text',
+                slot_id: 'title',
+                text: headline,
+                frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+                text_style: { font_size_pt: 28, bold: true },
+                z_index: 1,
+              },
+              {
+                id: 'finding-table',
+                kind: 'table',
+                slot_id: 'content',
+                table_spec_id: 'spec-live',
+                frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.58 },
+                z_index: 2,
+              },
+              {
+                id: 'finding-base',
+                kind: 'text',
+                text: 'Base: all respondents (n=1,204)',
+                frame: { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+                z_index: 3,
+              },
+            ],
+          },
+        ],
+      })
+    ).pages[0]!;
+    const title = page.objects.find(obj => obj.id === 'finding-headline')!;
+    const frame = nextFreeTextFrame(page);
+    const overlap =
+      title.frame.x < frame.x + frame.w - 0.01 &&
+      frame.x < title.frame.x + title.frame.w - 0.01 &&
+      title.frame.y < frame.y + frame.h - 0.01 &&
+      frame.y < title.frame.y + title.frame.h - 0.01;
+    expect(overlap).toBe(false);
+  });
 });
 
 describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {

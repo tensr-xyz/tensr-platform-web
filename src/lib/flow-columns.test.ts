@@ -158,6 +158,40 @@ describe('code frame open ends', () => {
     ).toEqual(['why']);
   });
 
+  it('keeps a repeated satisfaction reason as an open end beside its main theme', () => {
+    // Coffee sat_reason: 16 repeated phrases across 800 rows. Tables may list a
+    // short unlabelled string as a category. Themes still has to offer Code themes.
+    expect(
+      openEndColumns([
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          n_unique: 16,
+          n_rows: 800,
+        },
+        {
+          name: 'sat_reason_themes_main',
+          label: 'Why did you give that satisfaction score? themes (main theme)',
+          type: 'string',
+          source_text_column: 'sat_reason',
+          first_theme_of: 'sat_reason',
+          n_unique: 8,
+          n_rows: 800,
+        },
+        {
+          name: 'region_text',
+          label: 'Region',
+          type: 'string',
+          measure: 'nominal',
+          n_unique: 5,
+          n_rows: 800,
+        },
+      ])
+    ).toEqual(['sat_reason']);
+  });
+
   it('drops labelled categoricals and multi-response copies (not open ends)', () => {
     expect(
       openEndColumns([
@@ -904,6 +938,65 @@ describe('question kind', () => {
       )
     ).toBe('single');
   });
+
+  it('keeps Coffee spend numeric and the satisfaction reason open on a 60-row page', () => {
+    const { questionKind } = jest.requireActual('./flow-columns');
+    const spend = Array.from({ length: 60 }, (_, index) => 8.5 + index * 0.73);
+    const reasons = [
+      'Staff seem rushed',
+      'Nice place to sit and work',
+      'Not enough seating',
+      'Consistent quality',
+      'Decent oat milk options',
+      'Friendly staff',
+      'Queues are too long',
+      'Too expensive for what it is',
+      'Coffee is always good',
+      'Convenient location near work',
+      'Prices went up again',
+    ];
+    const reasonPage = Array.from({ length: 60 }, (_, index) =>
+      index % 3 === 0 ? '' : reasons[index % reasons.length]
+    );
+    expect(
+      questionKind(
+        {
+          name: 'spend_month',
+          label: 'Monthly spend on coffee out of home (GBP)',
+          type: 'numeric',
+          measure: 'scale',
+          n_unique: 757,
+          n_rows: 800,
+        },
+        spend
+      )
+    ).toBe('numeric');
+    expect(
+      questionKind(
+        {
+          name: 'sat_reason',
+          label: 'Why did you give that satisfaction score?',
+          type: 'string',
+          measure: 'nominal',
+          n_rows: 800,
+        },
+        reasonPage
+      )
+    ).toBe('open');
+    expect(
+      questionKind(
+        {
+          name: 'nps_brewco',
+          label: 'How likely are you to recommend Brew & Co to a friend? (0-10)',
+          type: 'numeric',
+          measure: 'scale',
+          n_unique: 12,
+          n_rows: 800,
+        },
+        [6, 10, 8, 7, 10, 6, 8, 7, 3, 9, 5, 4]
+      )
+    ).toMatch(/^scale /);
+  });
 });
 
 describe('outline weights and multi stems', () => {
@@ -956,6 +1049,80 @@ describe('outline weights and multi stems', () => {
     expect(outline).toHaveLength(1);
     expect(outline[0].kind).toBe('multi');
     expect(outline[0].label).toBe('Have you heard of…? (Brew & Co, Daily Grind, Bean There)');
+  });
+
+  it('keeps Choice + PI set titles plain on the Details outline', () => {
+    const { questionnaireOutline: outlineFn } = jest.requireActual('./flow-columns');
+    const outline = outlineFn(
+      [
+        { name: 'md1', label: 'MaxDiff task 1: item 1 shown' },
+        { name: 'md2', label: 'MaxDiff task 1: most important' },
+        { name: 'cbc1', label: 'CBC task 1 option 1: brand' },
+        { name: 'cbc2', label: 'CBC task 1: which option would you choose?' },
+        { name: 'gg1', label: 'Gabor-Granger: would you buy at £1.49?' },
+        { name: 'gg2', label: 'Gabor-Granger: would you buy at £1.99?' },
+        { name: 'pi1', label: 'How likely would you be to buy Concept A?' },
+        { name: 'pi2', label: 'How likely would you be to buy Concept B?' },
+        { name: 'pi3', label: 'How likely would you be to buy Concept C?' },
+      ],
+      [
+        {
+          id: 'maxdiff',
+          name: 'MaxDiff task',
+          label: 'MaxDiff task',
+          kind: 'grid',
+          columns: ['md1', 'md2'],
+          items: [
+            { column: 'md1', label: 'MaxDiff task 1 - item 1 shown' },
+            { column: 'md2', label: 'MaxDiff task 1 - most important' },
+          ],
+        },
+        {
+          id: 'cbc1',
+          name: 'CBC task 1',
+          label: 'CBC task 1',
+          kind: 'grid',
+          columns: ['cbc1', 'cbc2'],
+          items: [
+            { column: 'cbc1', label: 'CBC task 1 option 1 - brand' },
+            { column: 'cbc2', label: 'CBC task 1 - which option would you choose?' },
+          ],
+        },
+        {
+          id: 'gabor',
+          name: 'Gabor-Granger',
+          label: 'Gabor-Granger',
+          kind: 'multiple_response',
+          columns: ['gg1', 'gg2'],
+          items: [
+            { column: 'gg1', label: 'would you buy at £1.49?' },
+            { column: 'gg2', label: 'would you buy at £1.99?' },
+          ],
+        },
+        {
+          id: 'pi',
+          name: 'How likely would you be to buy Concept',
+          label: 'How likely would you be to buy Concept',
+          kind: 'group',
+          columns: ['pi1', 'pi2', 'pi3'],
+          items: [
+            { column: 'pi1', label: 'A?' },
+            { column: 'pi2', label: 'B?' },
+            { column: 'pi3', label: 'C?' },
+          ],
+        },
+      ]
+    );
+    const labels = outline.map((item: { label: string }) => item.label);
+    expect(labels).toEqual([
+      'MaxDiff task',
+      'CBC task 1',
+      'Gabor-Granger',
+      'How likely would you be to buy Concept',
+    ]);
+    expect(labels.join(' ')).not.toMatch(/…\?/);
+    expect(labels.join(' ')).not.toMatch(/Likely would be/);
+    expect(labels.join(' ')).not.toMatch(/Maxdiff|Cbc/);
   });
 });
 

@@ -183,11 +183,13 @@ export type InterviewsSection = 'concepts' | 'grids' | 'content-report';
 export function ParticipantsSegmentsScreen({
   projectId,
   interviewCount = 0,
+  canEdit = true,
   onBackToInterviews,
   onOpenSection,
 }: {
   projectId: string;
   interviewCount?: number;
+  canEdit?: boolean;
   onBackToInterviews?: () => void;
   onOpenSection?: (section: InterviewsSection) => void;
 }) {
@@ -561,7 +563,7 @@ export function ParticipantsSegmentsScreen({
             <h2 className="participants-title">Participants and segments</h2>
           </div>
           <div className="participants-actions">
-            {unconfirmedCount > 0 ? (
+            {canEdit && unconfirmedCount > 0 ? (
               <Button
                 type="button"
                 className="participants-chip"
@@ -572,26 +574,30 @@ export function ParticipantsSegmentsScreen({
                 Confirm {unconfirmedCount} unconfirmed
               </Button>
             ) : null}
-            <Button
-              type="button"
-              className="participants-chip"
-              disabled={duplicateCount < 2 && selected.size < 2}
-              onClick={mergeSelected}
-            >
-              Merge duplicates{duplicateCount ? ` · ${duplicateCount}` : ''}
-            </Button>
-            <Button
-              type="button"
-              className="participants-chip"
-              onClick={() => {
-                setSheetOpen(true);
-                setFixOpen(false);
-                setChatOpen(false);
-                setHandOpen(false);
-              }}
-            >
-              Segments from sheet
-            </Button>
+            {canEdit ? (
+              <Button
+                type="button"
+                className="participants-chip"
+                disabled={duplicateCount < 2 && selected.size < 2}
+                onClick={mergeSelected}
+              >
+                Merge duplicates{duplicateCount ? ` · ${duplicateCount}` : ''}
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button
+                type="button"
+                className="participants-chip"
+                onClick={() => {
+                  setSheetOpen(true);
+                  setFixOpen(false);
+                  setChatOpen(false);
+                  setHandOpen(false);
+                }}
+              >
+                Segments from sheet
+              </Button>
+            ) : null}
             <Button type="button" className="participants-chip" disabled>
               Group by file
             </Button>
@@ -655,11 +661,13 @@ export function ParticipantsSegmentsScreen({
                 data-selected={selected.has(row.person_id) ? 'true' : 'false'}
               >
                 <div className="participants-check">
-                  <Checkbox
-                    aria-label={`Select ${row.name || 'speaker'}`}
-                    checked={selected.has(row.person_id)}
-                    onCheckedChange={() => toggle(row.person_id)}
-                  />
+                  {canEdit ? (
+                    <Checkbox
+                      aria-label={`Select ${row.name || 'speaker'}`}
+                      checked={selected.has(row.person_id)}
+                      onCheckedChange={() => toggle(row.person_id)}
+                    />
+                  ) : null}
                 </div>
                 <div className="participants-col-speaker">
                   <span>{row.name || 'Speaker'}</span>
@@ -721,7 +729,7 @@ export function ParticipantsSegmentsScreen({
           })}
         </div>
 
-        {selected.size > 0 ? (
+        {canEdit && selected.size > 0 ? (
           <div className="participants-bulk" aria-label="Bulk speaker actions">
             <span>{selected.size} selected</span>
             <div className="participants-bulk-actions">
@@ -753,7 +761,7 @@ export function ParticipantsSegmentsScreen({
               </Button>
             </div>
           </div>
-        ) : (
+        ) : canEdit ? (
           <div className="participants-actions">
             <Button type="button" className="participants-chip" onClick={() => setFixOpen(true)}>
               Fix names or roles
@@ -771,7 +779,7 @@ export function ParticipantsSegmentsScreen({
               Accept segments from chat
             </Button>
           </div>
-        )}
+        ) : null}
       </div>
 
       {sheetOpen ? (

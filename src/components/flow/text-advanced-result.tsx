@@ -28,7 +28,7 @@ export function TextAdvancedResult({
       <div className="text-adv-result" data-testid="text-adv-map">
         <p className="text-adv-result-kicker">Word map · linked pairs</p>
         <ul className="text-adv-map-edges">
-          {edges.slice(0, 24).map(edge => (
+          {edges.map(edge => (
             <li key={`${edge.label}-${edge.weight}`}>
               <span className="text-adv-map-pair">{edge.label}</span>
               <span className="text-adv-map-n">{Math.round(Number(edge.weight || 0))}</span>
@@ -36,7 +36,7 @@ export function TextAdvancedResult({
           ))}
         </ul>
         <div className="text-adv-map-nodes" aria-label="Words">
-          {nodes.slice(0, 20).map(node => (
+          {nodes.map(node => (
             <span key={node.id || node.label} className="text-adv-map-node">
               {node.label}
             </span>
@@ -86,7 +86,6 @@ export function TextAdvancedResult({
               ) : null}
               <span>
                 {(comp.terms || [])
-                  .slice(0, 6)
                   .map(term => term.label)
                   .filter(Boolean)
                   .join(' · ')}
@@ -105,12 +104,7 @@ export function TextAdvancedResult({
     return (
       <div className="text-adv-result" data-testid="text-adv-tdm">
         <p className="text-adv-result-kicker">Term–document matrix</p>
-        <p>
-          {terms
-            .slice(0, 8)
-            .map(term => `${term.label} (${term.total})`)
-            .join(' · ')}
-        </p>
+        <p>{terms.map(term => `${term.label} (${term.total})`).join(' · ')}</p>
         {csv ? (
           <Button
             type="button"
@@ -129,7 +123,7 @@ export function TextAdvancedResult({
     return (
       <div className="text-adv-result" data-testid="text-adv-tidied">
         <p className="text-adv-result-kicker">{String(result.label || 'Tidied text')}</p>
-        <p>{preview.slice(0, 3).join(' · ') || 'Saved.'}</p>
+        <p>{preview.join(' · ') || 'Saved.'}</p>
       </div>
     );
   }
@@ -139,7 +133,7 @@ export function TextAdvancedResult({
     <div className="text-adv-result" data-testid="text-adv-setup">
       <p className="text-adv-result-kicker">Text setup preview</p>
       <ul className="text-adv-setup-list">
-        {samples.slice(0, 5).map((sample, index) => (
+        {samples.map((sample, index) => (
           <li key={`${sample.tidied}-${index}`}>
             <span>{sample.original}</span>
             <strong>{sample.tidied}</strong>

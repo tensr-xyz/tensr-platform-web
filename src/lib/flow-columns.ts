@@ -302,8 +302,9 @@ export function isOpenEndColumn(column: FlowColumn): boolean {
   if (Object.keys(labels).length > 0) return false;
   const measure = String(column.measure || '').toLowerCase();
   if (measure === 'scale' || measure === 'ordinal') return false;
-  // Unlabelled closed answers (a brand list, a region) stay categories, not open ends.
-  if (isTableTextCategorical(column)) return false;
+  // Short unlabelled lists (a brand, a region) stay categories. Tables also treats
+  // a longer unlabelled string as a category when it has at most 100 values.
+  // Repeated free-text answers sit in that band, so Themes uses the shorter cutoff.
   const nUnique = Number(column.n_unique);
   if (Number.isFinite(nUnique) && nUnique > 0 && nUnique <= 12) return false;
   return (
@@ -715,9 +716,15 @@ function incompleteMultiStem(stem: string): boolean {
     .replace(/[.?…]+$/, '');
   if (!text || stem.trim().endsWith('?')) return false;
   const words = text.split(/\s+/);
-  if (words.length <= 5) return true;
-  return ['of', 'about', 'for', 'to', 'a', 'an', 'the', 'in', 'on', 'with'].includes(
-    words[words.length - 1].toLowerCase()
+  const last = words[words.length - 1].toLowerCase();
+  // A short product name ("MaxDiff task", "Gabor-Granger") is already a title.
+  // Only an unfinished question stem gets the brand tail.
+  if (['of', 'about', 'for', 'to', 'a', 'an', 'the', 'in', 'on', 'with'].includes(last)) {
+    return true;
+  }
+  if (words.length > 5) return false;
+  return /^(how|what|which|who|why|when|where|have|has|had|do|does|did|are|is|was|were|can|could|would|will|should)$/i.test(
+    words[0]
   );
 }
 
@@ -971,6 +978,8 @@ export function questionKind(
     if (looksLikeRatingScale(column, min, max, distinct)) {
       return `scale ${min}-${max}`;
     }
+    // A stored scale stays a scale even when this preview page missed an endpoint.
+    if (measure === 'scale' && !labels.length) return `scale ${min}-${max}`;
     if (labels.length || distinct <= 12) return 'single';
   }
   if (labels.length) return 'single';
@@ -994,11 +1003,17 @@ export function questionKind(
     return 'open';
   }
   const unique = new Set(seen).size;
+  const rows = Number(column.n_rows);
+  // One preview page is not the file. Many repeated phrases on that page are
+  // still an open end when the distinct count for the file has not arrived.
+  const partialPage =
+    !Number.isFinite(nUniqueMeta) && Number.isFinite(rows) && rows > seen.length && unique > 8;
   if (
     seen.length &&
     unique <= 12 &&
     unique < seen.length / 2 &&
-    (!Number.isFinite(nUniqueMeta) || nUniqueMeta <= 12)
+    (!Number.isFinite(nUniqueMeta) || nUniqueMeta <= 12) &&
+    !partialPage
   ) {
     return 'single';
   }

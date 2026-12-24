@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   MIN_TABLE_FIT,
   VALUE_LETTER_JOIN,
@@ -224,6 +227,34 @@ describe('estimateTableHeight', () => {
 
   it('is zero for an empty table', () => {
     expect(estimateTableHeight([], 500, 12)).toBe(0);
+  });
+
+  it('keeps a full slide table inside the frame at the drawn line height', () => {
+    // Failed before the fix: cells inherited .flow line-height 1.4, so a 12-row
+    // table fit said fitted at scale 1 (293.8px) while the drawn rows were 309.4px
+    // and the frame clipped the last rows (QA 21 Dec: tall rows clipped).
+    const rows = grid(12, 4);
+    const fontPx = 12;
+    const frame = { w: 0.88, h: 0.68 };
+    const frameH = frame.h * PAGE_H - 11;
+    const fit = fitTableToFrame({
+      rows,
+      frame,
+      pagePx: PAGE,
+      pageHeightPx: PAGE_H,
+      fontPx,
+    });
+    expect(fit.scale).toBe(1);
+    expect(fit.overflows).toBe(false);
+    const drawn = estimateTableHeight(rows, frame.w * PAGE - 11, fontPx);
+    expect(drawn).toBeLessThanOrEqual(frameH);
+
+    const css = readFileSync(
+      join(process.cwd(), 'src/components/flow/report-editor-table-fit.css'),
+      'utf8'
+    );
+    const cellRule = css.match(/\.report-editor-table-preview td \{[^}]+\}/);
+    expect(cellRule?.[0]).toMatch(/line-height:\s*1\.3/);
   });
 });
 

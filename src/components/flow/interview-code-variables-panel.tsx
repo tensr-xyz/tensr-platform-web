@@ -20,15 +20,18 @@ type InterviewCodeVariablesPayload = {
   ok?: boolean;
   dataset_id?: string;
   activated?: boolean;
+  usable_on_active?: boolean;
   message?: string;
 };
 
 /** I6 · Tables: interview codes as banner 0/1 variables on the linked survey. */
 export function InterviewCodeVariablesPanel({
   projectId,
+  activeDatasetId,
   onUseNewer,
 }: {
   projectId?: string;
+  activeDatasetId?: string;
   onUseNewer?: (datasetId: string) => void;
 }) {
   const [payload, setPayload] = useState<InterviewCodeVariablesPayload | null>(null);
@@ -48,6 +51,11 @@ export function InterviewCodeVariablesPanel({
       .then(page => {
         setPayload(page);
         setError('');
+        const prepared = String(page.dataset_id || '').trim();
+        const open = String(activeDatasetId || '').trim();
+        if (prepared && page.usable_on_active !== true && prepared !== open) {
+          setPendingId(prepared);
+        }
       })
       .catch(err => {
         setPayload(null);
@@ -58,7 +66,7 @@ export function InterviewCodeVariablesPanel({
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when project changes
-  }, [projectId]);
+  }, [projectId, activeDatasetId]);
 
   if (!projectId) return null;
 

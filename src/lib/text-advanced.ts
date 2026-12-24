@@ -21,8 +21,15 @@ export const TEXT_ADVANCED_OPTIONS: {
   { kind: 'text_setup', label: 'Text setup', hint: 'Stemming, spelling, stop words' },
 ];
 
-export function textAdvancedBlocker(input: { kind: TextAdvancedKind; textColumn: string }): string {
+export function textAdvancedBlocker(input: {
+  kind: TextAdvancedKind;
+  textColumn: string;
+  outcomeColumn?: string;
+}): string {
   if (!input.textColumn) return 'Choose the answers to read.';
+  if (input.kind === 'word_tree' && !(input.outcomeColumn || '').trim()) {
+    return 'Choose the outcome to predict.';
+  }
   return '';
 }
 

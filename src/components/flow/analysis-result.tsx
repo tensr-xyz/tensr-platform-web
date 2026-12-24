@@ -54,6 +54,12 @@ import {
   gaborGrangerPanelFromTables,
 } from '@/components/flow/gabor-granger-panel';
 import {
+  CONJOINT_PANEL_CHART,
+  CONJOINT_PANEL_TABLES,
+  ConjointPanel,
+  conjointPanelFromTables,
+} from '@/components/flow/conjoint-panel';
+import {
   StandoutStatsPanel,
   standoutMetaLine,
   type StandoutPanelData,
@@ -362,6 +368,10 @@ export function AnalysisResult({
     duplication || standout || held || turf || drivers || maxdiff || vanWestendorp
       ? null
       : gaborGrangerPanelFromTables(tables);
+  const conjoint =
+    duplication || standout || held || turf || drivers || maxdiff || vanWestendorp || gaborGranger
+      ? null
+      : conjointPanelFromTables(tables);
   const shownTables =
     duplication || standout || held
       ? []
@@ -372,8 +382,17 @@ export function AnalysisResult({
           : maxdiff
             ? tables.filter(table => {
                 const title = String(table.title || '').trim();
+                const countScore = tables.some(
+                  other =>
+                    String(other.title || '')
+                      .trim()
+                      .toLowerCase() === 'preference score'
+                );
                 return (
-                  !MAXDIFF_PANEL_TABLES.includes(title) && !/^best and worst counts/i.test(title)
+                  !MAXDIFF_PANEL_TABLES.includes(title) &&
+                  !/^best and worst counts/i.test(title) &&
+                  !/^preference score$/i.test(title) &&
+                  !(countScore && /^utilities$/i.test(title))
                 );
               })
             : vanWestendorp
@@ -384,7 +403,11 @@ export function AnalysisResult({
                 ? tables.filter(
                     table => !GABOR_GRANGER_PANEL_TABLES.includes(String(table.title || '').trim())
                   )
-                : tables;
+                : conjoint
+                  ? tables.filter(
+                      table => !CONJOINT_PANEL_TABLES.includes(String(table.title || '').trim())
+                    )
+                  : tables;
   const shownCharts = held
     ? []
     : dedupeSameFigures(
@@ -410,7 +433,13 @@ export function AnalysisResult({
                       !('title' in chart) ||
                       String(chart.title || '').trim() !== GABOR_GRANGER_PANEL_CHART
                   )
-                : charts
+                : conjoint
+                  ? charts.filter(
+                      chart =>
+                        !('title' in chart) ||
+                        String(chart.title || '').trim() !== CONJOINT_PANEL_CHART
+                    )
+                  : charts
       );
   const splitLead = leadText
     ? leadText
@@ -623,6 +652,7 @@ export function AnalysisResult({
       {maxdiff ? <MaxDiffPanel panel={maxdiff} /> : null}
       {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
       {gaborGranger ? <GaborGrangerPanel panel={gaborGranger} /> : null}
+      {conjoint ? <ConjointPanel panel={conjoint} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (

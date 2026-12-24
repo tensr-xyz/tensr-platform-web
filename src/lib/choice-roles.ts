@@ -14,10 +14,313 @@ export type ChoiceRole =
   | 'segment'
   | 'ignore';
 
-export type ChoiceColumn = string | ({ name: string } & ColumnKindRecord);
+export type ChoiceColumn = string | ({ name: string; label?: string | null } & ColumnKindRecord);
 
 function choiceColumnName(column: ChoiceColumn): string {
   return typeof column === 'string' ? column : String(column.name || '');
+}
+
+function choiceColumnLabel(column: ChoiceColumn): string {
+  if (typeof column === 'string') return '';
+  return String(column.label || '').trim();
+}
+
+function attributeSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
+export type WideCbcLayout = {
+  choiceColumns: string[];
+  attributeColumns: string[];
+  attributeNames: string[];
+};
+
+/**
+ * A wide choice file stores one choice column and the option attributes for each task.
+ * The stored question label names the task. When the file has no label, the design
+ * column name is the same structure. MaxDiff, pricing, and purchase-intent labels do not match.
+ */
+export function wideCbcLayout(columns: ChoiceColumn[]): WideCbcLayout | null {
+  const choices = new Map<number, string>();
+  const attributes = new Map<string, { task: number; alt: number; name: string }>();
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    const label = choiceColumnLabel(column);
+    const choiceLabel = label.match(/^CBC task\s+(\d+)\s*:\s*which option\b/i);
+    const choiceName = name.match(/^(?:cbc|wide)_t(\d+)_choice$/i);
+    const choiceTask = choiceLabel
+      ? Number(choiceLabel[1])
+      : choiceName
+        ? Number(choiceName[1])
+        : NaN;
+    if (Number.isFinite(choiceTask)) {
+      choices.set(choiceTask, name);
+      continue;
+    }
+    const attrLabel = label.match(/^CBC task\s+(\d+)\s+option\s+(\d+)\s*:\s*(.+)$/i);
+    const attrName = name.match(/^(?:cbc|wide)_t(\d+)_(?:alt|opt)(\d+)_([A-Za-z0-9_]+)$/i);
+    if (attrLabel) {
+      attributes.set(name, {
+        task: Number(attrLabel[1]),
+        alt: Number(attrLabel[2]),
+        name: attributeSlug(attrLabel[3]),
+      });
+    } else if (attrName) {
+      attributes.set(name, {
+        task: Number(attrName[1]),
+        alt: Number(attrName[2]),
+        name: attributeSlug(attrName[3]),
+      });
+    }
+  }
+  if (choices.size < 2 || attributes.size < 4) return null;
+  const tasks = [...choices.keys()].sort((a, b) => a - b);
+  const attributeNames = [
+    ...new Set(
+      [...attributes.values()]
+        .filter(item => item.task === tasks[0] && item.alt === 1)
+        .map(item => item.name)
+        .filter(Boolean)
+    ),
+  ];
+  if (!attributeNames.length) return null;
+  for (const task of tasks) {
+    const alts = new Set(
+      [...attributes.values()].filter(item => item.task === task).map(item => item.alt)
+    );
+    if (alts.size < 2) return null;
+    for (const alt of alts) {
+      const names = new Set(
+        [...attributes.values()]
+          .filter(item => item.task === task && item.alt === alt)
+          .map(item => item.name)
+      );
+      if (attributeNames.some(attribute => !names.has(attribute))) return null;
+    }
+  }
+  return {
+    choiceColumns: tasks.map(task => choices.get(task) as string),
+    attributeColumns: [...attributes.keys()],
+    attributeNames,
+  };
+}
+
+const MAXDIFF_LABEL_TASK =
+  /(?:max\s*diff|maxdiff)\s+task\s+(\d+)\s*:\s*(?:(most\s+important)|(least\s+important)|item\s+(\d+)\s+shown)/i;
+const MAXDIFF_NAME_TASK = /^(.*?)(\d+)_(best|worst|shown(\d+))$/i;
+
+export type WideMaxdiffLayout = {
+  tasks: number[];
+  best: Record<number, string>;
+  worst: Record<number, string>;
+  shown: string[];
+};
+
+/** A wide MaxDiff file stores best, worst, and shown columns for each task. */
+export function wideMaxdiffLayout(columns: ChoiceColumn[]): WideMaxdiffLayout | null {
+  const best: Record<number, string> = {};
+  const worst: Record<number, string> = {};
+  const shown: { task: number; slot: number; name: string }[] = [];
+  const labelled = columns.some(column => MAXDIFF_LABEL_TASK.test(choiceColumnLabel(column)));
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    const label = choiceColumnLabel(column);
+    const fromLabel = label.match(MAXDIFF_LABEL_TASK);
+    if (fromLabel) {
+      const task = Number(fromLabel[1]);
+      if (fromLabel[2]) best[task] = name;
+      else if (fromLabel[3]) worst[task] = name;
+      else shown.push({ task, slot: Number(fromLabel[4]), name });
+      continue;
+    }
+    if (labelled) continue;
+    const fromName = name.match(MAXDIFF_NAME_TASK);
+    if (!fromName) continue;
+    const task = Number(fromName[2]);
+    const role = fromName[3].toLowerCase();
+    if (role === 'best') best[task] = name;
+    else if (role === 'worst') worst[task] = name;
+    else shown.push({ task, slot: Number(fromName[4]), name });
+  }
+  const tasks = [...new Set([...Object.keys(best), ...Object.keys(worst)].map(Number))].sort(
+    (a, b) => a - b
+  );
+  if (!tasks.length) return null;
+  if (tasks.some(task => !best[task] || !worst[task])) return null;
+  shown.sort((a, b) => a.task - b.task || a.slot - b.slot);
+  return { tasks, best, worst, shown: shown.map(item => item.name) };
+}
+
+function maxdiffSideRole(
+  column: ChoiceColumn,
+  layout: WideMaxdiffLayout | null
+): ChoiceRole | null {
+  const name = choiceColumnName(column);
+  const label = choiceColumnLabel(column);
+  if (typeof column !== 'string' && columnKind(column) === 'weight') return 'weight';
+  if (/^weight$/i.test(label)) return 'weight';
+  if (/\bsegment\b/i.test(label) || (!label && /^segment$/i.test(name))) return 'segment';
+  if (typeof column !== 'string' && columnKind(column) === 'id') return 'respondent';
+  if (/\brespondent\b/i.test(label) || (!label && /^(resp_id|respondent)$/i.test(name))) {
+    return 'respondent';
+  }
+  if (!layout) return null;
+  return 'ignore';
+}
+
+/** Starting roles for the MaxDiff dialog. Every wide task is marked. */
+export function suggestMaxdiffRoles(columns: ChoiceColumn[]): Record<string, ChoiceRole> {
+  const base = suggestChoiceRoles(columns);
+  const layout = wideMaxdiffLayout(columns);
+  if (!layout) return base;
+  const best = new Set(Object.values(layout.best));
+  const worst = new Set(Object.values(layout.worst));
+  const shown = new Set(layout.shown);
+  const roles: Record<string, ChoiceRole> = {};
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    if (best.has(name)) roles[name] = 'best';
+    else if (worst.has(name)) roles[name] = 'worst';
+    else if (shown.has(name)) roles[name] = 'shown';
+    else roles[name] = maxdiffSideRole(column, layout) || base[name] || 'ignore';
+  }
+  return roles;
+}
+
+/** Why MaxDiff Run stays off. Null means the mapping can run. */
+export function maxdiffMappingProblem(
+  roles: Record<string, ChoiceRole>,
+  columns: ChoiceColumn[]
+): string | null {
+  const layout = wideMaxdiffLayout(columns);
+  if (layout) {
+    if (layout.tasks.some(task => roles[layout.best[task]] !== 'best')) {
+      return 'Mark every MaxDiff task as best';
+    }
+    if (layout.tasks.some(task => roles[layout.worst[task]] !== 'worst')) {
+      return 'Mark every MaxDiff task as worst';
+    }
+    return null;
+  }
+  const has = (role: ChoiceRole) => Object.values(roles).includes(role);
+  if (!has('best') || !has('worst')) return 'Mark the best and worst columns';
+  return null;
+}
+
+const MAXDIFF_LIST_RANK: Record<string, number> = {
+  best: 0,
+  worst: 1,
+  weight: 2,
+  segment: 3,
+  shown: 4,
+  respondent: 5,
+};
+
+/** Best and worst first, then shown, weight, and segment. Other questions follow. */
+export function maxdiffDialogColumns(
+  columns: string[],
+  roles: Record<string, ChoiceRole>
+): string[] {
+  return [...columns].sort((left, right) => {
+    const leftRank = MAXDIFF_LIST_RANK[roles[left] || ''] ?? 9;
+    const rightRank = MAXDIFF_LIST_RANK[roles[right] || ''] ?? 9;
+    if (leftRank !== rightRank) return leftRank - rightRank;
+    return columns.indexOf(left) - columns.indexOf(right);
+  });
+}
+
+/** Starting roles for the conjoint dialog. A wide choice file marks every task. */
+export function suggestConjointRoles(columns: ChoiceColumn[]): Record<string, ChoiceRole> {
+  const base = suggestChoiceRoles(columns);
+  const layout = wideCbcLayout(columns);
+  if (!layout) return base;
+  const choices = new Set(layout.choiceColumns);
+  const attributes = new Set(layout.attributeColumns);
+  const roles: Record<string, ChoiceRole> = {};
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    if (base[name] === 'weight') roles[name] = 'weight';
+    else if (choices.has(name)) roles[name] = 'chosen';
+    else if (attributes.has(name)) roles[name] = 'attribute';
+    else if (typeof column !== 'string' && columnKind(column) === 'id') roles[name] = 'respondent';
+    else roles[name] = 'ignore';
+  }
+  return roles;
+}
+
+/** Why conjoint Run stays off. Null means the mapping can run. */
+export function conjointMappingProblem(
+  roles: Record<string, ChoiceRole>,
+  columns: ChoiceColumn[]
+): string | null {
+  const layout = wideCbcLayout(columns);
+  if (layout) {
+    if (layout.choiceColumns.some(column => roles[column] !== 'chosen')) {
+      return 'Mark every choice task as chosen';
+    }
+    const chosen = Object.entries(roles)
+      .filter(([, role]) => role === 'chosen')
+      .map(([column]) => column);
+    if (chosen.some(column => !layout.choiceColumns.includes(column))) {
+      return 'Only the choice tasks are chosen';
+    }
+    const attributes = Object.entries(roles)
+      .filter(([, role]) => role === 'attribute')
+      .map(([column]) => column);
+    if (attributes.some(column => !layout.attributeColumns.includes(column))) {
+      return 'Only the choice attributes are attributes';
+    }
+    if (!layout.attributeColumns.some(column => roles[column] === 'attribute')) {
+      return 'Mark chosen, task, and at least one attribute';
+    }
+    return null;
+  }
+  const has = (role: ChoiceRole) => Object.values(roles).includes(role);
+  if (!has('chosen') || !has('task') || !has('attribute')) {
+    return 'Mark chosen, task, and at least one attribute';
+  }
+  const chosen = Object.values(roles).filter(role => role === 'chosen').length;
+  if (chosen !== 1) return 'Mark one chosen column';
+  return null;
+}
+
+/** Body for a conjoint run. A wide choice file asks the API to stack every task. */
+export function conjointAnalyzeBody(input: {
+  roles: Record<string, ChoiceRole>;
+  columns: ChoiceColumn[];
+  priceAttribute?: string;
+  segment?: string;
+}): Record<string, unknown> {
+  const named = (role: ChoiceRole) =>
+    Object.entries(input.roles).find(([, value]) => value === role)?.[0];
+  const layout = wideCbcLayout(input.columns);
+  if (layout && !conjointMappingProblem(input.roles, input.columns)) {
+    const body: Record<string, unknown> = {
+      chosen_column: 'chosen',
+      profile_id_column: 'task_key',
+      attribute_columns: layout.attributeNames,
+      respondent_column: named('respondent'),
+      price_attribute:
+        input.priceAttribute || (layout.attributeNames.includes('price') ? 'price' : undefined),
+      segment_column: input.segment || named('segment') || undefined,
+    };
+    const weight = named('weight');
+    if (weight) body.weight_column = weight;
+    return body;
+  }
+  return conjointBodyFromRoles(input.roles, {
+    layout: 'long',
+    priceAttribute: input.priceAttribute,
+    segment: input.segment,
+  });
 }
 
 /**
@@ -45,6 +348,8 @@ export function rolesFromSavedChoiceBody(body: Record<string, unknown>): {
   individual: boolean;
   savedOp?: string;
   setColumns: string[];
+  choiceModel: string;
+  nClasses?: number;
 } {
   const roles: Record<string, ChoiceRole> = {};
   const assign = (role: ChoiceRole, value: unknown) => {
@@ -64,12 +369,16 @@ export function rolesFromSavedChoiceBody(body: Record<string, unknown>): {
     ? body.set_columns.map(item => String(item))
     : [];
   const savedOp = typeof body.__op === 'string' ? body.__op : undefined;
+  const choiceModel = typeof body.choice_model === 'string' ? body.choice_model : '';
+  const nClasses = typeof body.n_classes === 'number' ? body.n_classes : undefined;
   return {
     roles,
     items,
     individual: savedOp === 'maxdiff_hb' || savedOp === 'conjoint_hb',
     savedOp,
     setColumns,
+    choiceModel,
+    nClasses,
   };
 }
 
@@ -87,6 +396,11 @@ const MAXDIFF_MNL_KEYS = [
   'set_columns',
   'items',
   'weight_column',
+  'respondent_column',
+  'n_classes',
+  'choice_model',
+  'covariate_column',
+  'rank_columns',
 ] as const;
 const MAXDIFF_INDIVIDUAL_KEYS = [
   'best_column',
@@ -95,6 +409,8 @@ const MAXDIFF_INDIVIDUAL_KEYS = [
   'items',
   'respondent_column',
   'weight_column',
+  'n_classes',
+  'choice_model',
 ] as const;
 
 export function maxdiffAnalyzeBody(input: {
@@ -105,6 +421,9 @@ export function maxdiffAnalyzeBody(input: {
   individual: boolean;
   savedOp?: string;
   savedSetColumns?: string[];
+  choiceModel?: string;
+  nClasses?: number;
+  covariateColumn?: string;
 }): { op: 'maxdiff_count' | 'maxdiff_mnl' | 'maxdiff_hb'; body: Record<string, unknown> } {
   const named = (role: ChoiceRole) =>
     Object.entries(input.roles).find(([, value]) => value === role)?.[0];
@@ -114,14 +433,23 @@ export function maxdiffAnalyzeBody(input: {
       .map(([column]) => column);
   const shownColumns = all('shown');
   const setColumns = input.savedSetColumns?.length ? input.savedSetColumns : shownColumns;
-  const op =
-    input.individual || input.savedOp === 'maxdiff_hb'
-      ? 'maxdiff_hb'
-      : input.savedOp === 'maxdiff_count'
-        ? 'maxdiff_count'
-        : setColumns.length && named('best')
-          ? 'maxdiff_mnl'
-          : 'maxdiff_count';
+  const choiceModel = (input.choiceModel || '').trim();
+  const wantsHb =
+    input.individual || input.savedOp === 'maxdiff_hb' || choiceModel === 'multiclass_hb';
+  const wantsMnl =
+    !wantsHb &&
+    (input.savedOp === 'maxdiff_mnl' ||
+      choiceModel === 'latent_class' ||
+      choiceModel === 'rank_ordered' ||
+      Boolean(input.covariateColumn) ||
+      (setColumns.length && named('best')));
+  const op = wantsHb
+    ? 'maxdiff_hb'
+    : input.savedOp === 'maxdiff_count' && !choiceModel && !input.covariateColumn
+      ? 'maxdiff_count'
+      : wantsMnl
+        ? 'maxdiff_mnl'
+        : 'maxdiff_count';
   const itemList = input.items
     .split(',')
     .map(item => item.trim())
@@ -140,7 +468,19 @@ export function maxdiffAnalyzeBody(input: {
   } else if (setColumns.length) {
     body.set_columns = setColumns;
   }
-  if (op === 'maxdiff_hb') body.respondent_column = named('respondent') || 'respondent';
+  if (op === 'maxdiff_hb' || op === 'maxdiff_mnl') {
+    const respondent = named('respondent');
+    if (respondent) body.respondent_column = respondent;
+    else if (op === 'maxdiff_hb') body.respondent_column = 'respondent';
+  }
+  if (choiceModel && (op === 'maxdiff_mnl' || op === 'maxdiff_hb')) body.choice_model = choiceModel;
+  if (input.nClasses && input.nClasses >= 2 && (op === 'maxdiff_mnl' || op === 'maxdiff_hb')) {
+    body.n_classes = input.nClasses;
+  }
+  if (input.covariateColumn && op === 'maxdiff_mnl') body.covariate_column = input.covariateColumn;
+  if (choiceModel === 'rank_ordered' && op === 'maxdiff_mnl' && setColumns.length) {
+    body.rank_columns = setColumns;
+  }
   const allowed: readonly string[] =
     op === 'maxdiff_count'
       ? MAXDIFF_COUNT_KEYS
@@ -265,6 +605,7 @@ export function choiceVariablesBody(input: {
   kAlternatives?: number;
   topItems?: number;
   segments?: number;
+  rlhCutoff?: number;
 }): Record<string, unknown> {
   const named = (role: ChoiceRole) =>
     Object.entries(input.roles).find(([, value]) => value === role)?.[0];
@@ -303,6 +644,9 @@ export function choiceVariablesBody(input: {
     input.segments
   ) {
     body.n_classes = input.segments;
+  }
+  if (input.kinds.includes('rlh') && input.rlhCutoff && input.rlhCutoff > 0) {
+    body.rlh_cutoff = input.rlhCutoff;
   }
   return body;
 }

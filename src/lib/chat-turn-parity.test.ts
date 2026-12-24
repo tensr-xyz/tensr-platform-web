@@ -53,6 +53,24 @@ describe('numberedNextStepsFromTurn', () => {
     expect(steps.some(step => step.label === 'Add to the report')).toBe(true);
   });
 
+  it('does not offer Split by a timestamp or id column', () => {
+    const steps = numberedNextStepsFromTurn({
+      toolResults: [
+        {
+          name: 'run_analysis',
+          procedure: 'build_client_deck',
+          result: { ok: false, procedure: 'build_client_deck' },
+        },
+      ],
+      columnLabels: ['Response ID', 'Submitted On', 'Brand', 'Region'],
+    });
+    expect(steps.some(step => /Submitted On|Response ID/i.test(step.label))).toBe(false);
+    expect(steps.some(step => step.label === 'Split by Region')).toBe(true);
+    expect(steps.find(step => step.label === 'Split by Region')?.prompt).toBe(
+      'Split the same analysis by Region.'
+    );
+  });
+
   it.each([
     {
       name: 'analysis with output',
@@ -189,6 +207,37 @@ describe('numberedNextStepsFromTurn', () => {
       'Short version',
       'Refine for an audience',
     ]);
+  });
+
+  it('TEN-96 C3: a conjoint turn never offers Board / Short even when the project has a report', () => {
+    for (const toolResults of [
+      [
+        {
+          name: 'conjoint_mnl' as const,
+          args: {},
+          result: { ok: true, procedure: 'conjoint_mnl' },
+        } as { name: 'conjoint_mnl'; args: object; result: object },
+      ],
+      [
+        {
+          name: 'run_operations' as const,
+          procedure: 'conjoint_mnl',
+          args: {},
+          result: { ok: false, procedure: 'conjoint_mnl' },
+        } as { name: 'run_operations'; args: object; result: object; procedure: string },
+      ],
+    ]) {
+      const steps = numberedNextStepsFromTurn({
+        hasReportPins: true,
+        hasReportDocument: true,
+        hasOutput: true,
+        toolResults,
+        columnLabels: ['Brand', 'Price'],
+      });
+      const labels = steps.map(step => step.label);
+      expect(labels).not.toContain('Board version (5 slides)');
+      expect(labels).not.toContain('Short version');
+    }
   });
 
   it('TEN-276: a single table turn never offers Board / Short even when the project has a report', () => {

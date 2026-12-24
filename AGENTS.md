@@ -47,6 +47,14 @@ The base branch is `development` (the Vercel preview branch). `main` is producti
 - `playwright.config.ts` serves on 3000 and `playwright.auth.config.ts` on 3001, and both reuse a server that is already listening. If another agent holds the port, do not stop it and do not test against it; leave Playwright to CI or point a throwaway config at a free port.
 - Never dispatch `deploy-prod` in `tensr-api`.
 
+## Ticket checks
+
+Only numbered criteria count. Do not trust an Agent recheck. Recheck the criterion against current `development`. Last QA is the trusted result. A ticked box means a live QA pass. Check what is already built before building anything. Never move a ticket to Done. Live QA is Oliver's. Live QA uses localhost:3000 against the deployed dev API. Agents do not bind port 3000, and they never point the UI at a local API.
+
+## In Review
+
+Move a ticket to In Review as soon as it has at least one unticked criterion that is live on dev and ready to test, and none of its open PRs would change that criterion. Do not hold the move for an earlier QA fail if the fix is live and a reproducing test passes, for "live QA still needed", for other criteria that are not built yet, or for an open PR that changes a different criterion. Comment exactly in this shape: `Ready for QA: C1, C4. Not ready: C7 (not built), C8 (web #521)`. Never move a ticket to Done.
+
 ## Assistant contract
 
 Clarification goes through `ask_clarifying_question` only (`tensr-api/app/assistant/agent_tools.py`). `force_clarify` reasons stay the closed set in `assess_turn_clarity` (`tensr-api/app/assistant/agent_clarity.py`): `empty_message`, `greeting_no_task`, `underspecified_run`, `underspecified_significance`, `underspecified_groups`, `column_clarification_reply`, `low_clarity`.

@@ -209,9 +209,10 @@ function baseline(param: SpecParam): unknown {
   return '';
 }
 
-export function fieldChanged(param: SpecParam, value: unknown): boolean {
+export function fieldChanged(param: SpecParam, value: unknown, seeded?: unknown): boolean {
   if (param.report || param.role === 'required') return false;
-  return !sameValue(value ?? null, baseline(param));
+  const opened = seeded !== undefined ? seeded : baseline(param);
+  return !sameValue(value ?? null, opened ?? null);
 }
 
 export function valuesFromSpec(
@@ -287,6 +288,14 @@ export function specRunBlockers(spec: AnalysisSpec, values: Record<string, unkno
   const blockers: string[] = [];
   for (const param of spec.params) {
     if (param.role !== 'required' || param.report || isWeightParam(param)) continue;
+    if (
+      param.allowEmpty &&
+      (spec.key === 'confirmatory_factor_analysis' ||
+        spec.key === 'structural_equation_modelling') &&
+      param.name === 'model_spec'
+    ) {
+      continue;
+    }
     if (!present(values[param.name])) {
       const label = paramLabel(param);
       blockers.push(
@@ -306,7 +315,20 @@ function chipValue(param: SpecParam, values: Record<string, unknown>): string {
   return displayValue(raw ?? param.default);
 }
 
+const FACTOR_DEFAULTS: Record<string, string> = {
+  efa: 'Ordered ratings only. Unordered categories belong in correspondence or MCA. Weight uses the active weight.',
+  confirmatory_factor_analysis:
+    'Ordered ratings only. A blank specification is one factor on the chosen indicators. CFA runs unweighted.',
+  structural_equation_modelling:
+    'Ordered ratings only. A blank specification is one factor on the chosen variables. SEM runs unweighted.',
+  correspondence: 'Two categorical questions. The map uses the active weight.',
+  multidimensional_scaling: 'Ordered ratings. The map uses the first two dimensions.',
+  mca: 'Categorical questions. The map uses the active weight.',
+};
+
 export function defaultsLine(spec: AnalysisSpec, values: Record<string, unknown>): string {
+  const factor = FACTOR_DEFAULTS[spec.key];
+  if (factor) return factor;
   const parts = spec.params
     .filter(param => param.role === 'default' && !param.report)
     .map(param => `${paramLabel(param)} ${chipValue(param, values)}`);
@@ -322,11 +344,15 @@ function displayValue(value: unknown): string {
   return String(value);
 }
 
-export function advancedChanged(spec: AnalysisSpec, values: Record<string, unknown>): boolean {
+export function advancedChanged(
+  spec: AnalysisSpec,
+  values: Record<string, unknown>,
+  seeded?: Record<string, unknown>
+): boolean {
   return spec.params.some(
     param =>
       (param.role === 'advanced' || param.role === 'default') &&
       !param.report &&
-      fieldChanged(param, values[param.name])
+      fieldChanged(param, values[param.name], seeded ? seeded[param.name] : undefined)
   );
 }

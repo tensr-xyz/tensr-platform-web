@@ -7,6 +7,8 @@ import {
 
 export type TableBaseBook = {
   base_label?: string | null;
+  base_footer?: string | null;
+  baseFooter?: string | null;
   base_population?: string | null;
   answered_n?: number | null;
   respondent_n?: number | null;
@@ -14,12 +16,36 @@ export type TableBaseBook = {
     weight_aware?: boolean;
     weighted_n?: number | null;
     unweighted_n?: number | null;
+    column?: string | null;
+    label?: string | null;
     /** Kish effective sample size from the engine (Displayr/Q effective n). */
     kish_effective_base?: number | null;
     /** Alias used by NPS / techniques weight blocks. */
     kish_ess?: number | null;
   } | null;
 };
+
+/** The weight name a reader should see. Unweighted when the table ran without a weight. */
+export function tableWeightName(book: TableBaseBook | null | undefined): string {
+  const weight = book?.weight;
+  if (!weight?.weight_aware) return 'Unweighted';
+  const label = String(weight.label || '').trim();
+  const column = String(weight.column || '').trim();
+  if (label && !/^weight$/i.test(label)) return label;
+  if (column && column.toLowerCase() !== 'none') return column;
+  return 'Weighted';
+}
+
+function labelledFoot(figures: string, book: TableBaseBook): string {
+  const stamped = String(book.base_footer || book.baseFooter || '').trim();
+  // The grid footnote already prints the stamped sentence. The pane footer keeps
+  // the base figures, then names them and the weight.
+  const body = figures || stamped;
+  if (!body) return '';
+  const withBase = /^base\b/i.test(body) ? body : `Base: ${body}`;
+  if (/\bweight\s*:/i.test(withBase)) return withBase;
+  return `${withBase} · Weight: ${tableWeightName(book)}`;
+}
 
 function formatBase(value: number): string {
   return Math.round(value).toLocaleString('en-GB');
@@ -106,23 +132,29 @@ export function tableBaseCopy(book: TableBaseBook | null | undefined): {
   if (label) {
     const line = baseLineFromLabel(label);
     const fromLabel = footFromBaseLabel(label);
-    if (fromLabel) return { line, foot: `${fromLabel}${ess}` };
+    if (fromLabel) return { line, foot: labelledFoot(`${fromLabel}${ess}`, book) };
     if (weight?.weight_aware && weight.weighted_n != null && weight.unweighted_n != null) {
       return {
         line,
-        foot: `${formatBase(Number(weight.weighted_n))} weighted (${formatBase(Number(weight.unweighted_n))} unweighted)${ess}`,
+        foot: labelledFoot(
+          `${formatBase(Number(weight.weighted_n))} weighted (${formatBase(Number(weight.unweighted_n))} unweighted)${ess}`,
+          book
+        ),
       };
     }
     if (book.respondent_n != null) {
-      return { line, foot: `${formatBase(Number(book.respondent_n))} respondents` };
+      return {
+        line,
+        foot: labelledFoot(`${formatBase(Number(book.respondent_n))} respondents`, book),
+      };
     }
-    return { line, foot: label };
+    return { line, foot: labelledFoot(label, book) };
   }
   const clause = bannerBaseClause(book);
   if (clause && book.respondent_n != null) {
     return {
       line: clause,
-      foot: `${formatBase(Number(book.respondent_n))} respondents`,
+      foot: labelledFoot(clause, book),
     };
   }
   if (weight?.weight_aware && weight.weighted_n != null && weight.unweighted_n != null) {
@@ -130,14 +162,14 @@ export function tableBaseCopy(book: TableBaseBook | null | undefined): {
     const unweighted = formatBase(Number(weight.unweighted_n));
     return {
       line: `Base: ${shown} weighted (unweighted ${unweighted})`,
-      foot: `${shown} weighted (${unweighted} unweighted)${ess}`,
+      foot: labelledFoot(`${shown} weighted (${unweighted} unweighted)${ess}`, book),
     };
   }
   if (book.respondent_n != null) {
     return {
       line: `Base: all respondents (${formatBase(Number(book.respondent_n))})`,
-      foot: `${formatBase(Number(book.respondent_n))} respondents`,
+      foot: labelledFoot(`${formatBase(Number(book.respondent_n))} respondents`, book),
     };
   }
-  return { line: '', foot: '' };
+  return { line: '', foot: labelledFoot('', book) };
 }

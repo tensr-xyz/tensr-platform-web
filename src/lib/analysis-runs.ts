@@ -362,24 +362,51 @@ export function isHardAnalysisRunFetchError(error: unknown): boolean {
   );
 }
 
+/**
+ * Lambda replies over the guard limit come back as HTTP 200
+ * `{ status: "external", result_url }`. The analysis-run poll uses apiClient,
+ * which does not follow that envelope. Leaving it unread keeps Tables on the
+ * opening loader (TEN-156).
+ */
+async function followExternalAnalysisRun(row: unknown): Promise<unknown> {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  const record = row as { status?: unknown; result_url?: unknown; book_url?: unknown };
+  if (String(record.status || '').toLowerCase() !== 'external') return row;
+  const url = String(record.result_url || record.book_url || '').trim();
+  if (!url) return row;
+  const response = await fetch(url, { method: 'GET', cache: 'no-store' });
+  if (!response.ok) {
+    const err = new Error('That table result could not be loaded. Try again.');
+    (err as Error & { status?: number }).status = response.status || 502;
+    throw err;
+  }
+  const text = await response.text();
+  if (!text.trim()) return null;
+  return JSON.parse(text) as unknown;
+}
+
 export async function fetchAnalysisRun(
   runId: string,
-  options?: { reportFilter?: string | null }
+  options?: { reportFilter?: string | null; signal?: AbortSignal }
 ): Promise<StoredAnalysisRun | null> {
   try {
     const filter = String(options?.reportFilter || '').trim();
+    const init = options?.signal ? { signal: options.signal } : undefined;
     let row: unknown;
     if (filter) {
       // flowJson keeps the report-filter query on the same path the canvas already uses.
       const { flowJson } = await import('@/lib/flow-api');
-      row = await flowJson<unknown>(
-        `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`
-      );
+      const path = `/datasets/analysis-runs/${encodeURIComponent(runId)}?report_filter=${encodeURIComponent(filter)}`;
+      row = init ? await flowJson<unknown>(path, init) : await flowJson<unknown>(path);
     } else {
-      row = await apiClient.datasets.analyze.get(runId);
+      row = init
+        ? await apiClient.datasets.analyze.get(runId, init)
+        : await apiClient.datasets.analyze.get(runId);
     }
-    return hydrateStoredAnalysisRun(row);
+    row = await followExternalAnalysisRun(row);
+    return hydrateStoredAnalysisRun(row, init);
   } catch (error) {
+    if (options?.signal?.aborted) throw error;
     // A 413 / auth failure must surface so the preview stops spinning (TEN-273 C7).
     if (isHardAnalysisRunFetchError(error)) {
       const { formatApiErrorMessage } = await import('@/lib/api-error');
@@ -413,7 +440,7 @@ export async function waitForAnalysisRun(
   const attempts = opts?.attempts ?? ANALYSIS_RUN_POLL_LIMIT;
   for (let i = 0; i < attempts; i += 1) {
     if (opts?.signal?.aborted) return null;
-    const run = await fetchAnalysisRun(runId);
+    const run = await fetchAnalysisRun(runId, { signal: opts?.signal });
     // Stop as soon as the run leaves pending — no further GETs (TEN-272).
     if (run && !storedRunIsPending(run)) return run;
     if (run) opts?.onPending?.(run);
@@ -591,15 +618,18 @@ export function normalizeStoredAnalysisRun(row: unknown): StoredAnalysisRun | nu
 }
 
 /** Follow an offloaded book, then refill table rows the wire slim removed. */
-export async function hydrateStoredAnalysisRun(row: unknown): Promise<StoredAnalysisRun | null> {
+export async function hydrateStoredAnalysisRun(
+  row: unknown,
+  options?: { signal?: AbortSignal }
+): Promise<StoredAnalysisRun | null> {
   const run = normalizeStoredAnalysisRun(row);
   if (!run) return null;
   const result = run.result;
   const status = String(result.status || '').toLowerCase();
-  const bookUrl = String(result.book_url || '').trim();
+  const bookUrl = String(result.book_url || result.result_url || '').trim();
   if (status !== 'external' || !bookUrl) return run;
   const { fetchExternalTableBook } = await import('@/lib/tables-async');
-  const book = await fetchExternalTableBook({ ...result, book_url: bookUrl });
+  const book = await fetchExternalTableBook({ ...result, book_url: bookUrl }, options);
   if (!row || typeof row !== 'object') return run;
   return normalizeStoredAnalysisRun({ ...(row as Record<string, unknown>), result: book });
 }
@@ -701,12 +731,21 @@ function summaryFromStoredRun(
     (typeof book.letter_test === 'string' && book.letter_test.trim()) ||
     (typeof prior.letter_test === 'string' && prior.letter_test.trim()) ||
     '';
+  const catalogTitle =
+    typeof (report.meta as { title?: unknown } | undefined)?.title === 'string'
+      ? String((report.meta as { title?: string }).title).trim()
+      : '';
+  const priorTitle = typeof prior.title === 'string' ? prior.title.trim() : '';
+  const bookTitle = typeof book.title === 'string' ? book.title.trim() : '';
+  // A stored report title that is only the analysis name must not replace the
+  // finding already on the chat card (TEN-292 C3/C6).
+  const catalogOnly =
+    Boolean(catalogTitle) && !/\d/.test(catalogTitle) && catalogTitle.split(/\s+/).length <= 6;
   const title =
-    (typeof book.title === 'string' && book.title.trim()) ||
-    (typeof (report.meta as { title?: unknown } | undefined)?.title === 'string'
-      ? String((report.meta as { title?: string }).title)
-      : '') ||
-    (typeof prior.title === 'string' ? prior.title : '');
+    bookTitle ||
+    (catalogOnly && priorTitle && /\d/.test(priorTitle) ? priorTitle : '') ||
+    catalogTitle ||
+    priorTitle;
   const line =
     answer.trim() ||
     (typeof book.lead === 'string' && book.lead.trim()) ||

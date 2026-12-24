@@ -708,4 +708,53 @@ describe('ShareDialog', () => {
     expect(await screen.findByText('Only the owner can change roles.')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Role for Guest' })).toHaveTextContent('Can view');
   });
+
+  it('does not show People with access · 0 while the list is still loading', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as {
+      flowJson: jest.Mock;
+    };
+    let releaseMembers: (value: { members: { user_id: string; role: string }[] }) => void = () =>
+      undefined;
+    const members = new Promise<{ members: { user_id: string; role: string }[] }>(resolve => {
+      releaseMembers = resolve;
+    });
+    flowJson.mockImplementation((path: string) => {
+      if (path === '/api/me') {
+        return Promise.resolve({ active_organization: { id: 'org-1', name: 'Acme' } });
+      }
+      if (path.includes('/members') && path.includes('/projects/')) {
+        return members;
+      }
+      if (path.includes('/organizations/')) {
+        return Promise.resolve({ members: [], invitations: [] });
+      }
+      if (path.includes('/shares')) {
+        return Promise.resolve({ shares: [] });
+      }
+      return Promise.resolve({});
+    });
+
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    expect(await screen.findByText('Share Brand tracker')).toBeInTheDocument();
+    expect(screen.getByText('People with access')).toBeInTheDocument();
+    expect(screen.getByText('Loading people')).toBeInTheDocument();
+    expect(screen.queryByText(/People with access ·/)).toBeNull();
+
+    releaseMembers({ members: [{ user_id: 'owner-1', role: 'owner' }] });
+    expect(await screen.findByText(/People with access · 1/)).toBeInTheDocument();
+  });
+
+  it('keeps Invite off until an email is entered', async () => {
+    renderShare(
+      <ShareDialog projectId="p1" projectName="Brand tracker" onClose={() => undefined} />
+    );
+    const invite = await screen.findByRole('button', { name: 'Invite' });
+    expect(invite).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: '   ' } });
+    expect(invite).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'asker@example.com' } });
+    expect(invite).toBeEnabled();
+  });
 });

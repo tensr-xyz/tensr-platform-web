@@ -31,8 +31,15 @@ import {
   choiceVariablesBody,
   choiceVariablesProblem,
   maxdiffAnalyzeBody,
+  maxdiffDialogColumns,
+  maxdiffMappingProblem,
+  conjointAnalyzeBody,
+  conjointMappingProblem,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  suggestConjointRoles,
+  suggestMaxdiffRoles,
+  wideCbcLayout,
   type ChoiceRole,
   type ChoiceVariableKey,
 } from '@/lib/choice-roles';
@@ -125,10 +132,19 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [roles, setRoles] = useState<Record<string, ChoiceRole>>({});
   const [price, setPrice] = useState('');
   const [segment, setSegment] = useState('');
-  const [estimate, setEstimate] = useState<'mnl' | 'utilities' | 'counting'>(
-    mode === 'cbc' ? 'mnl' : 'counting'
-  );
-  const individual = estimate === 'utilities';
+  const [estimate, setEstimate] = useState<
+    | 'mnl'
+    | 'utilities'
+    | 'counting'
+    | 'latent_class'
+    | 'multiclass_hb'
+    | 'covariates'
+    | 'varying'
+    | 'rank_ordered'
+  >(mode === 'cbc' ? 'mnl' : 'counting');
+  const individual = estimate === 'utilities' || estimate === 'multiclass_hb';
+  const [classCount, setClassCount] = useState('2');
+  const [rlhCutoff, setRlhCutoff] = useState('0.25');
   const [summary, setSummary] = useState('');
   const [saveKinds, setSaveKinds] = useState<ChoiceVariableKey[]>([]);
   const [kAlternatives, setKAlternatives] = useState('4');
@@ -141,20 +157,40 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
   const [products, setProducts] = useState('A: brand=West, price=2\nB: brand=North, price=4');
   const [sensitivity, setSensitivity] = useState('price=2, 3, 4');
 
-  const roleMap = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+  const suggestedRoles =
+    mode === 'cbc'
+      ? suggestConjointRoles(roleColumns)
+      : mode === 'maxdiff'
+        ? suggestMaxdiffRoles(roleColumns)
+        : suggestChoiceRoles(roleColumns);
+  const roleMap = Object.keys(roles).length ? roles : suggestedRoles;
+  const listedColumns = mode === 'maxdiff' ? maxdiffDialogColumns(columns, roleMap) : columns;
+  const columnLabel = (column: string) => {
+    const hit = schema?.find(item => item.name === column);
+    const label = hit?.label?.trim();
+    return label || column;
+  };
 
   useEffect(() => {
     if (!open || !initialBody) return;
     const saved = rolesFromSavedChoiceBody(initialBody);
     if (Object.keys(saved.roles).length) setRoles(saved.roles);
     if (saved.items) setItems(saved.items);
-    if (saved.savedOp === 'conjoint_hb' || saved.savedOp === 'maxdiff_hb' || saved.individual) {
+    if (saved.choiceModel === 'latent_class') setEstimate('latent_class');
+    else if (saved.choiceModel === 'multiclass_hb') setEstimate('multiclass_hb');
+    else if (saved.choiceModel === 'rank_ordered') setEstimate('rank_ordered');
+    else if (
+      saved.savedOp === 'conjoint_hb' ||
+      saved.savedOp === 'maxdiff_hb' ||
+      saved.individual
+    ) {
       setEstimate('utilities');
     } else if (saved.savedOp === 'conjoint_mnl' || saved.savedOp === 'maxdiff_mnl') {
       setEstimate('mnl');
     } else if (saved.savedOp === 'maxdiff_count') {
       setEstimate('counting');
     }
+    if (saved.nClasses) setClassCount(String(saved.nClasses));
     setSavedOp(saved.savedOp);
     setSavedSets(saved.setColumns);
   }, [open, initialBody]);
@@ -271,24 +307,53 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runAnalysis = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'cbc'
+        ? suggestConjointRoles(roleColumns)
+        : mode === 'maxdiff'
+          ? suggestMaxdiffRoles(roleColumns)
+          : suggestChoiceRoles(roleColumns);
     const named = (role: ChoiceRole) =>
       Object.entries(current).find(([, value]) => value === role)?.[0];
     if (mode === 'maxdiff') {
-      if (!named('best') || !named('worst')) throw new Error('Mark the best and worst columns');
+      const problem = maxdiffMappingProblem(current, roleColumns);
+      if (problem) throw new Error(problem);
+      const choiceModel =
+        estimate === 'latent_class'
+          ? 'latent_class'
+          : estimate === 'rank_ordered'
+            ? 'rank_ordered'
+            : estimate === 'multiclass_hb'
+              ? 'multiclass_hb'
+              : undefined;
+      if ((estimate === 'covariates' || estimate === 'varying') && !segment) {
+        throw new Error('Pick the covariate column');
+      }
       const built = maxdiffAnalyzeBody({
         roles: current,
         columns,
         items: '',
-        segment,
+        segment: named('segment') || segment,
         individual,
         savedOp:
           estimate === 'counting'
             ? 'maxdiff_count'
-            : estimate === 'utilities'
+            : estimate === 'utilities' || estimate === 'multiclass_hb'
               ? 'maxdiff_hb'
-              : 'maxdiff_mnl',
+              : estimate === 'mnl' ||
+                  estimate === 'latent_class' ||
+                  estimate === 'rank_ordered' ||
+                  estimate === 'covariates'
+                ? 'maxdiff_mnl'
+                : undefined,
         savedSetColumns: savedSets,
+        choiceModel,
+        nClasses:
+          estimate === 'latent_class' || estimate === 'multiclass_hb'
+            ? Number(classCount) || 2
+            : undefined,
+        covariateColumn: estimate === 'covariates' ? segment : undefined,
       });
       const op = built.op;
       const parameters = built.body;
@@ -302,21 +367,8 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         item_labels?: Record<string, string>;
         preference_shares?: number[];
       };
-      const labels = raw.item_labels || {};
-      const ranked = (raw.rank || []).map(code => labels[String(code)] || String(code));
-      const topShare =
-        Array.isArray(raw.preference_shares) && raw.preference_shares.length && ranked[0]
-          ? `${ranked[0]} leads with preference share ${(Number(raw.preference_shares[0]) * 100).toFixed(1)}%`
-          : '';
-      setSummary(
-        raw.lead ||
-          raw.summary ||
-          raw.hb_note ||
-          raw.method_note ||
-          topShare ||
-          (ranked.length ? `Ranked ${ranked.slice(0, 5).join(', ')}` : 'MaxDiff finished')
-      );
-      // Same MaxDiff card as chat: focus the result tab (QA: not only the dialog line).
+      // One MaxDiff card, the same as chat. The dialog does not repeat a second summary.
+      setSummary('');
       openAnalysisResultTab({
         op,
         envelope: payload,
@@ -328,8 +380,40 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
       return;
     }
     const op = individual ? 'conjoint_hb' : 'conjoint_mnl';
-    if (op === 'conjoint_hb' && layout === 'wide') {
+    const wideChoice = wideCbcLayout(roleColumns);
+    if (op === 'conjoint_hb' && (layout === 'wide' || wideChoice)) {
       throw new Error('Individual utilities need long data, one row per alternative');
+    }
+    if (wideChoice && op === 'conjoint_mnl') {
+      const problem = conjointMappingProblem(current, roleColumns);
+      if (problem) throw new Error(problem);
+      const parameters = conjointAnalyzeBody({
+        roles: current,
+        columns: roleColumns,
+        priceAttribute: price || undefined,
+        segment: segment || undefined,
+      });
+      const payload = await apiClient.datasets.analyze.run(datasetId, op, parameters);
+      const raw = (payload.result || {}) as {
+        method_note?: string;
+        hb_note?: string;
+        utilities?: Record<string, number>;
+        attribute_importance?: { attribute: string; importance: number }[];
+      };
+      if (raw.utilities) setUtilities(raw.utilities);
+      const importance = (raw.attribute_importance || [])
+        .map(item => `${item.attribute} ${Number(item.importance).toFixed(1)}%`)
+        .join(', ');
+      setSummary(raw.hb_note || raw.method_note || importance);
+      openAnalysisResultTab({
+        op,
+        envelope: payload,
+        parameters,
+        sourceDatasetId: datasetId,
+        sourceTabName: tabName,
+        activate: false,
+      });
+      return;
     }
     const wideAlternatives =
       layout === 'wide'
@@ -405,7 +489,13 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
 
   const runSaveVariables = async () => {
     if (!datasetId) throw new Error(WORKSPACE_DATASET_REQUIRED);
-    const current = Object.keys(roles).length ? roles : suggestChoiceRoles(roleColumns);
+    const current = Object.keys(roles).length
+      ? roles
+      : mode === 'cbc'
+        ? suggestConjointRoles(roleColumns)
+        : mode === 'maxdiff'
+          ? suggestMaxdiffRoles(roleColumns)
+          : suggestChoiceRoles(roleColumns);
     const segmentCount = Number(segments);
     const problem = choiceVariablesProblem({
       mode,
@@ -426,6 +516,7 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
         kAlternatives: Number(kAlternatives) || undefined,
         topItems: Number(topItems) || undefined,
         segments: segmentCount,
+        rlhCutoff: Number(rlhCutoff),
       }),
       getAccessToken()
     );
@@ -684,7 +775,19 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
               Method
               <Select
                 value={estimate}
-                onValueChange={value => setEstimate(value as 'mnl' | 'utilities' | 'counting')}
+                onValueChange={value =>
+                  setEstimate(
+                    value as
+                      | 'mnl'
+                      | 'utilities'
+                      | 'counting'
+                      | 'latent_class'
+                      | 'multiclass_hb'
+                      | 'covariates'
+                      | 'varying'
+                      | 'rank_ordered'
+                  )
+                }
               >
                 <SelectTrigger className="mt-1 w-full text-sm">
                   <SelectValue />
@@ -694,21 +797,41 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                     <>
                       <SelectItem value="mnl">MNL</SelectItem>
                       <SelectItem value="utilities">Individual utilities</SelectItem>
+                      <SelectItem value="latent_class">Latent class</SelectItem>
+                      <SelectItem value="multiclass_hb">Several segments</SelectItem>
+                      <SelectItem value="varying">Varying coefficients</SelectItem>
                     </>
                   ) : (
                     <>
                       <SelectItem value="counting">Counting</SelectItem>
                       <SelectItem value="mnl">MNL</SelectItem>
                       <SelectItem value="utilities">Individual utilities</SelectItem>
+                      <SelectItem value="latent_class">Latent class</SelectItem>
+                      <SelectItem value="multiclass_hb">Several segments</SelectItem>
+                      <SelectItem value="covariates">Covariates</SelectItem>
+                      <SelectItem value="rank_ordered">Rank-ordered logit</SelectItem>
                     </>
                   )}
                 </SelectContent>
               </Select>
             </Label>
-            <ul className="max-h-48 space-y-1 overflow-auto">
-              {columns.map(column => (
-                <li key={column} className="flex items-center gap-2">
-                  <span className="w-40 truncate">{column}</span>
+            {estimate === 'latent_class' || estimate === 'multiclass_hb' ? (
+              <Label>
+                Number of segments
+                <Input
+                  className="mt-1"
+                  inputMode="numeric"
+                  value={classCount}
+                  onChange={event => setClassCount(event.target.value)}
+                />
+              </Label>
+            ) : null}
+            <ul className="max-h-72 space-y-2 overflow-auto">
+              {listedColumns.map(column => (
+                <li key={column} className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 whitespace-normal break-words text-xs leading-snug">
+                    {columnLabel(column)}
+                  </span>
                   <Select
                     value={roleMap[column] || 'attribute'}
                     onValueChange={value =>
@@ -732,6 +855,20 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                 </li>
               ))}
             </ul>
+            {mode === 'cbc' &&
+            pane === 'analyse' &&
+            conjointMappingProblem(roleMap, roleColumns) ? (
+              <p className="text-xs text-muted-foreground">
+                {conjointMappingProblem(roleMap, roleColumns)}
+              </p>
+            ) : null}
+            {mode === 'maxdiff' &&
+            pane === 'analyse' &&
+            maxdiffMappingProblem(roleMap, roleColumns) ? (
+              <p className="text-xs text-muted-foreground">
+                {maxdiffMappingProblem(roleMap, roleColumns)}
+              </p>
+            ) : null}
             <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
               <span className="font-medium text-foreground">Defaults. </span>
               {mode === 'cbc' ? `method ${estimate}, layout ${layout}` : `method ${estimate}`}
@@ -914,6 +1051,18 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                           />
                         </Label>
                       ) : null}
+                      {group.title === 'How well it fits each person' &&
+                      saveKinds.includes('rlh') ? (
+                        <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
+                          Root likelihood cutoff
+                          <Input
+                            className="h-8 w-16"
+                            inputMode="decimal"
+                            value={rlhCutoff}
+                            onChange={event => setRlhCutoff(event.target.value)}
+                          />
+                        </Label>
+                      ) : null}
                       {group.title === 'Segments from choices' &&
                       (saveKinds.includes('class_membership') ||
                         saveKinds.includes('class_probabilities')) ? (
@@ -994,8 +1143,8 @@ export function ChoiceModellingDialog({ children, mode }: { children: ReactNode;
                   const current = Object.keys(roles).length ? roles : roleMap;
                   const has = (role: ChoiceRole) => Object.values(current).includes(role);
                   return mode === 'maxdiff'
-                    ? !has('best') || !has('worst')
-                    : !has('chosen') || !has('task') || !has('attribute');
+                    ? Boolean(maxdiffMappingProblem(current, roleColumns))
+                    : Boolean(conjointMappingProblem(current, roleColumns));
                 })())
             }
             onClick={() => {

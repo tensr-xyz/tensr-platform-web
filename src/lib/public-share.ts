@@ -19,6 +19,7 @@ export type PublicSharePageObject = {
   binding?: Record<string, unknown> | null;
   runs?: PublicShareTextRun[];
   run_id?: string | null;
+  table_spec_id?: string | null;
   frame?: { x?: number; y?: number; w?: number; h?: number };
 };
 
@@ -105,6 +106,12 @@ export function isEmbeddedOpen(search?: string): boolean {
   const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search);
   const value = new URLSearchParams(raw).get('embed');
   return value === '1' || value === 'true';
+}
+
+/** `?object=` on a per-object embed snippet. Empty when the snippet is the whole report. */
+export function embeddedObjectId(search?: string): string {
+  const raw = search ?? (typeof window === 'undefined' ? '' : window.location.search);
+  return String(new URLSearchParams(raw).get('object') || '').trim();
 }
 
 /** A signed-in viewer sends their session so login-group content can be chosen for them. */

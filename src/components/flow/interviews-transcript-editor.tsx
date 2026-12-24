@@ -6,6 +6,7 @@ import { downloadExport } from '@/components/flow/survey-screens';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { InterviewsMediaPlayer } from '@/components/flow/interviews-media-player';
 import './interviews-transcript-editor.css';
 import './interviews-transcript-quality.css';
 
@@ -167,6 +168,7 @@ export function InterviewsTranscriptEditor({
   onSaved,
   onClose,
   onRedo,
+  hasMedia = false,
 }: {
   projectId: string;
   interviewId: string;
@@ -176,11 +178,13 @@ export function InterviewsTranscriptEditor({
   onSaved?: () => void;
   onClose?: () => void;
   onRedo?: () => void;
+  hasMedia?: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [speakers, setSpeakers] = useState<Record<string, string>>({});
   const [activeId, setActiveId] = useState(passages[0]?.passage_id || '');
   const [playhead, setPlayhead] = useState(0);
+  const [playNonce, setPlayNonce] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -268,6 +272,7 @@ export function InterviewsTranscriptEditor({
     setActiveId(row.passage_id);
     const start = parseClock(row.start);
     if (start != null) setPlayhead(start);
+    setPlayNonce(current => current + 1);
   };
 
   const changeSpeaker = (passageId: string, scope: 'turn' | 'file') => {
@@ -464,6 +469,13 @@ export function InterviewsTranscriptEditor({
           {title} · {formatPlayhead(playhead)}
           {duration ? ` / ${formatPlayhead(duration)}` : ''}
         </div>
+        <InterviewsMediaPlayer
+          projectId={projectId}
+          interviewId={interviewId}
+          hasMedia={hasMedia}
+          seekSeconds={playhead}
+          playNonce={playNonce}
+        />
         <div>
           <div className="tx-editor-scrub-label">Scrub bar · split by guide section</div>
           <div

@@ -1235,10 +1235,11 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
   }
   if (analysis === 'segment_typing') {
     if (!groupCol.trim()) throw new Error('Select a segment column');
-    if (!independentCols.length) throw new Error('Add at least one candidate question');
+    const candidates = independentCols.length ? independentCols : selectedCols;
+    if (!candidates.length) throw new Error('Add at least one candidate question');
     return {
       group_column: groupCol,
-      candidates: independentCols,
+      candidates,
       ...membershipPayload(form),
     };
   }
@@ -1335,6 +1336,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       confidence_level: confidenceLevelNumber(confidenceLevel),
       include_constant: regressionIncludeConstant,
       ...(regressionRobustSe !== 'none' ? { robust_se: regressionRobustSe } : {}),
+      weight: form.weightCol.trim() || 'none',
     };
   }
   if (analysis === 'compare_models' || analysis === 'ensemble_models') {
@@ -1697,16 +1699,20 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
   }
   if (analysis === 'confirmatory_factor_analysis') {
     if (selectedCols.length < 2) throw new Error('Select at least two indicators');
-    if (!semModelSpec.trim()) throw new Error('Enter a factor structure (semopy syntax)');
+    const spec = semModelSpec.trim() || `F1 =~ ${selectedCols.join(' + ')}`;
     return {
       indicators: selectedCols,
-      model_spec: semModelSpec.trim(),
+      model_spec: spec,
+      model_spec_auto_generated: !semModelSpec.trim(),
     };
   }
   if (analysis === 'structural_equation_modelling') {
-    if (!semModelSpec.trim()) throw new Error('Enter a model specification (semopy syntax)');
+    if (selectedCols.length < 2 && !semModelSpec.trim()) {
+      throw new Error('Select at least two variables');
+    }
+    const spec = semModelSpec.trim() || `F1 =~ ${selectedCols.join(' + ')}`;
     return {
-      model_spec: semModelSpec.trim(),
+      model_spec: spec,
       columns: selectedCols.length ? selectedCols : undefined,
     };
   }
@@ -2091,7 +2097,7 @@ export function defaultFormFieldsFromSchema(
     acfMaxLags: '20',
     durationCol: num[0] ?? usable[0] ?? '',
     eventCol: num[1] ?? usable[Math.min(1, Math.max(0, usable.length - 1))] ?? '',
-    semModelSpec: 'F1 =~ item1 + item2 + item3',
+    semModelSpec: '',
     glmmFamily: 'binomial' as const,
     clusterByCol: '',
     randomSlopeCols: [] as string[],
@@ -2425,6 +2431,13 @@ export function formStateFromBody(
   }
   if (op === 'discriminant_analysis' || op === 'manova') {
     if (typeof body.group_column === 'string') state.groupCol = body.group_column;
+  }
+  if (op === 'segment_typing') {
+    if (typeof body.group_column === 'string') state.groupCol = body.group_column;
+    const candidates = (body.candidates || body.questions) as string[] | undefined;
+    if (candidates?.length) state.independentCols = candidates.map(String);
+    if (body.save_membership === false) state.saveMembership = false;
+    if (typeof body.membership_name === 'string') state.membershipName = body.membership_name;
   }
   if (op === 'cluster_analysis') {
     const method = body.method;

@@ -69,6 +69,37 @@ describe('table significance settings', () => {
     });
   });
 
+  it('marks a wave step up or down against the previous wave', () => {
+    const book = {
+      significance_display: 'column_letters',
+      significance_alpha: 0.05,
+      significance_pairs: { mode: 'previous_wave' },
+      banner_columns: [{ id: 'w1' }, { id: 'w2' }, { id: 'total' }],
+      tests: [
+        {
+          stub_row_id: 'very',
+          left: 'w1',
+          right: 'w2',
+          significant: true,
+          comparison_type: 'column_pair',
+        },
+      ],
+      rows: [
+        {
+          id: 'very',
+          cells: [
+            { banner_id: 'w1', percent: 16.1 },
+            { banner_id: 'w2', percent: 22.3 },
+            { banner_id: 'total', percent: 19.3 },
+          ],
+        },
+      ],
+    };
+    expect(arrowForCell(book, 'very', 'w1')).toBe('');
+    expect(arrowForCell(book, 'very', 'w2')).toBe('↑');
+    expect(significanceFootnoteLine(book)).toMatch(/previous wave/i);
+  });
+
   it('builds the letters footnote and arrow marks vs the total', () => {
     const book = {
       significance_display: 'cell_comparisons',

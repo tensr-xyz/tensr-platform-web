@@ -30,17 +30,20 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
         privacy={{
           ...defaultPrivacyPayload(),
           participants: [
-            { real_name: 'Alex One', pseudonym: 'P01', display: 'P01 · "Alex"' },
-            { real_name: 'Blair Two', pseudonym: 'P07', display: 'P07 · "Blair"' },
+            { real_name: 'Alex One', pseudonym: 'P01', display: 'P01' },
+            { real_name: 'Blair Two', pseudonym: 'P07', display: 'P07' },
           ],
           redaction_count: 4,
         }}
         onToggle={() => undefined}
       />
     );
-    expect(screen.getByText('Alex One')).toBeInTheDocument();
-    expect(screen.getByText('→ P01 · "Alex"')).toBeInTheDocument();
-    expect(screen.getByText('Blair Two')).toBeInTheDocument();
+    expect(screen.queryByText('Alex One')).not.toBeInTheDocument();
+    expect(screen.getByText('P01')).toBeInTheDocument();
+    expect(screen.queryByText('Blair Two')).not.toBeInTheDocument();
+    expect(screen.getByText('P07')).toBeInTheDocument();
+    expect(screen.queryByText(/Alex/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Blair/)).not.toBeInTheDocument();
     expect(screen.getByText(/4 redactions so far/)).toBeInTheDocument();
   });
 
@@ -59,7 +62,7 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
             {
               real_name: 'River Cole',
               pseudonym: 'P11',
-              display: 'P11 · "River"',
+              display: 'P11',
               role: 'participant',
             },
           ],
@@ -67,10 +70,11 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
         onToggle={() => undefined}
       />
     );
-    expect(screen.getByText('Host Name')).toBeInTheDocument();
-    expect(screen.getByText('→ Interviewer')).toBeInTheDocument();
-    expect(screen.getByText('→ P11 · "River"')).toBeInTheDocument();
-    expect(screen.queryByText(/Host Name[\s\S]*P11/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Host Name')).not.toBeInTheDocument();
+    expect(screen.getByText('Interviewer')).toBeInTheDocument();
+    expect(screen.queryByText('River Cole')).not.toBeInTheDocument();
+    expect(screen.getByText('P11')).toBeInTheDocument();
+    expect(screen.queryByText(/River/)).not.toBeInTheDocument();
   });
 
   it('fires onToggle when a switch is flipped', () => {
@@ -85,7 +89,7 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     const participants = Array.from({ length: 12 }, (_, i) => ({
       real_name: `Person ${String.fromCharCode(65 + i)} Sample`,
       pseudonym: `P${String(i + 1).padStart(2, '0')}`,
-      display: `P${String(i + 1).padStart(2, '0')} · "Person"`,
+      display: `P${String(i + 1).padStart(2, '0')}`,
       role: 'participant' as const,
     }));
     render(
@@ -96,7 +100,9 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     );
     const list = screen.getByTestId('interviews-privacy-pseudonym-list');
     expect(list.querySelectorAll('.interviews-privacy-map-row')).toHaveLength(12);
-    expect(screen.getByText('Person L Sample')).toBeInTheDocument();
+    expect(screen.queryByText('Person L Sample')).not.toBeInTheDocument();
+    expect(screen.getByText('P12')).toBeInTheDocument();
+    expect(screen.queryByText(/Person/)).not.toBeInTheDocument();
     expect(screen.queryByText('Group')).not.toBeInTheDocument();
   });
 
@@ -122,7 +128,7 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
             {
               real_name: 'River Cole',
               pseudonym: 'P07',
-              display: 'P07 · "River"',
+              display: 'P07',
               role: 'participant',
             },
           ],
@@ -133,7 +139,8 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
     expect(
       screen.queryByText('Pseudonyms appear after speakers are labelled.')
     ).not.toBeInTheDocument();
-    expect(screen.getByText('→ Interviewer')).toBeInTheDocument();
-    expect(screen.getByText('→ P07 · "River"')).toBeInTheDocument();
+    expect(screen.getByText('Interviewer')).toBeInTheDocument();
+    expect(screen.getByText('P07')).toBeInTheDocument();
+    expect(screen.queryByText('River Cole')).not.toBeInTheDocument();
   });
 });

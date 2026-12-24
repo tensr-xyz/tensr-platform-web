@@ -127,6 +127,7 @@ describe('SpeakerCheckDialog (TEN-301 C3 I4)', () => {
     );
 
     expect(screen.getByText("Check who's speaking")).toBeInTheDocument();
+    expect(screen.getByText(/group_panel\.txt/)).toBeInTheDocument();
     expect(screen.getByText('1 voice unnamed')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Speaker 4')).toBeInTheDocument();
     expect(screen.getByText(/Can I jump in/)).toBeInTheDocument();
@@ -135,6 +136,25 @@ describe('SpeakerCheckDialog (TEN-301 C3 I4)', () => {
       target: { value: 'Blair Quinn' },
     });
     expect(screen.getByDisplayValue('Blair Quinn')).toBeInTheDocument();
+  });
+
+  it('shows the P-code instead of a filename that carries a given name', () => {
+    render(
+      <SpeakerCheckDialog
+        projectId="proj-1"
+        interview={{
+          ...groupInterview,
+          filename: 'p11_amelie_fr.docx',
+          display_label: 'P11',
+          pseudonym: 'P11',
+        }}
+        open
+        onOpenChange={() => undefined}
+      />
+    );
+
+    expect(screen.getByText(/P11/)).toBeInTheDocument();
+    expect(screen.queryByText(/amelie/i)).toBeNull();
   });
 
   it('saves renamed speakers with role via PATCH', async () => {

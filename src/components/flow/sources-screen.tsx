@@ -598,6 +598,19 @@ export function SourcesScreen({
 
   const entitlements = useAuthStore(state => state.entitlements);
 
+  async function fileToBase64(file: File): Promise<string> {
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error || new Error('Could not read that file.'));
+      reader.readAsArrayBuffer(file);
+    });
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }
+
   const runUpload = (file: File, encoding?: string) => {
     const token = getStytchBearerForTensrApi();
     if (!token) {
@@ -642,16 +655,28 @@ export function SourcesScreen({
           setProposal({ id: result.dataset_id, prep: prep as PrepProposal });
         }
         await moveDatasetToProject(projectId, result.dataset_id);
-        // Org uploads also join Team files so another project can reuse them (TEN-160 C7).
-        const orgId =
-          typeof window !== 'undefined' ? localStorage.getItem('activeOrganizationId') : null;
-        if (orgId && orgId !== PERSONAL_ACCOUNT_KEY) {
-          await markTeamFile(token, result.dataset_id).catch(() => undefined);
+        // TEN-160 C7: Team files stay opt-in. Mark from the file menu, not on upload.
+        // A Q/Displayr table book is Report tables on the open respondent file, not a 1-row dataset.
+        const qTables =
+          note?.kind === 'structure' &&
+          String(note.format || '').toLowerCase() === 'displayr_q_excel' &&
+          Boolean(priorId);
+        if (qTables && priorId) {
+          const contentBase64 = await fileToBase64(file);
+          await flowJson(`/datasets/${priorId}/import/displayr-tables`, {
+            method: 'POST',
+            body: JSON.stringify({ filename: file.name, content_base64: contentBase64 }),
+          });
+          await flowJson(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: priorId }),
+          });
+        } else {
+          await flowJson(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ active_dataset_id: result.dataset_id }),
+          });
         }
-        await flowJson(`/api/projects/${projectId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ active_dataset_id: result.dataset_id }),
-        });
         // TEN-150 C1: when the upload looks like the same study, offer Update as new wave.
         if (priorId && priorId !== result.dataset_id) {
           const offer = await maybeWaveOfferAfterUpload({
@@ -1620,6 +1645,7 @@ export function SourcesScreen({
             projectId={projectId}
             datasets={datasets}
             projectNames={projectNames}
+            activeDatasetId={activeId}
             onChanged={onChanged}
             onStacked={nextId => {
               showDatasetVersionUndoToast({

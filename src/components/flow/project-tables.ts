@@ -15,6 +15,7 @@ export type ProjectTable = {
   detail?: string;
   parked?: boolean;
   hidden?: boolean;
+  missingQuestions?: string[];
 };
 
 type RawRow = {
@@ -29,7 +30,15 @@ type RawRow = {
   detail?: string;
   parked?: boolean;
   hidden?: boolean;
+  missing_questions?: unknown;
+  missingQuestions?: unknown;
 };
+
+function missingQuestionLabels(row: RawRow): string[] {
+  const raw = row.missing_questions ?? row.missingQuestions;
+  if (!Array.isArray(raw)) return [];
+  return raw.map(item => String(item || '').trim()).filter(Boolean);
+}
 
 /** Saved tables across the screens that list them. The same id counts once. */
 export function savedTableTotal(groups: { id?: string }[][]): number {
@@ -97,8 +106,9 @@ export function projectTableRows(
       datasetId,
       filename: row.filename || '',
       number: Number(row.table_number) > 0 ? Number(row.table_number) : 0,
-      stale: Boolean(row.stale),
+      stale: Boolean(row.stale) || missingQuestionLabels(row).length > 0,
       detail: row.detail || '',
+      missingQuestions: missingQuestionLabels(row),
       parked: Boolean(row.parked),
       hidden: Boolean(row.hidden),
     };

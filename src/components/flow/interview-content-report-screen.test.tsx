@@ -217,6 +217,37 @@ describe('interview content report C44', () => {
     });
   });
 
+  it('loads the project discussion guide when the screen is opened with no guide text', async () => {
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/interview-content-report') && !init) {
+        return { reports: [] };
+      }
+      if (url.endsWith('/discussion-guide') && !init) {
+        return {
+          guide: {
+            sections: [
+              {
+                index: 1,
+                title: 'Opening habits',
+                questions: ['How do you start the day?'],
+              },
+            ],
+          },
+        };
+      }
+      return {};
+    });
+
+    render(<InterviewContentReportScreen projectId="proj-guide" />);
+
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId('interview-content-report-guide') as HTMLTextAreaElement).value
+      ).toContain('How do you start the day?');
+    });
+    expect(screen.getByTestId('interview-content-report-create')).not.toBeDisabled();
+  });
+
   it('creates a report when none exist and exports excel', async () => {
     let created = false;
     flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {

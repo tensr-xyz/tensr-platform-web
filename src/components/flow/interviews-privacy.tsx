@@ -42,17 +42,18 @@ export function defaultPrivacyPayload(): InterviewPrivacyPayload {
     redaction_count: 0,
     region_note:
       'Files stay in the EU. Audio is sent to the transcription service only, deleted there after 24 hours.',
-    visibility_note:
-      'Only you and editors see real names. Viewers and shared reports see pseudonyms.',
+    visibility_note: 'The Interviews view, chat, reports, and exports use pseudonyms.',
   };
 }
 
 export function InterviewsPrivacyPanel({
   privacy,
   onToggle,
+  readOnly = false,
 }: {
   privacy: InterviewPrivacyPayload;
   onToggle: (key: keyof InterviewPrivacySettings, value: boolean) => void;
+  readOnly?: boolean;
 }) {
   const settings = privacy.settings || defaultPrivacyPayload().settings!;
   const participants = privacy.participants || [];
@@ -70,6 +71,7 @@ export function InterviewsPrivacyPanel({
           <span>Redact names, phones, emails</span>
           <Switch
             checked={settings.redact_names_phones_emails !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('redact_names_phones_emails', value)}
             aria-label="Redact names, phones, emails"
           />
@@ -78,6 +80,7 @@ export function InterviewsPrivacyPanel({
           <span>Redact addresses and employers</span>
           <Switch
             checked={settings.redact_addresses_employers !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('redact_addresses_employers', value)}
             aria-label="Redact addresses and employers"
           />
@@ -86,6 +89,7 @@ export function InterviewsPrivacyPanel({
           <span>Pseudonyms in reports and exports</span>
           <Switch
             checked={settings.pseudonyms_in_reports_exports !== false}
+            disabled={readOnly}
             onCheckedChange={value => onToggle('pseudonyms_in_reports_exports', value)}
             aria-label="Pseudonyms in reports and exports"
           />
@@ -99,9 +103,11 @@ export function InterviewsPrivacyPanel({
             data-testid="interviews-privacy-pseudonym-list"
           >
             {participants.map(row => (
-              <div key={`${row.pseudonym}-${row.real_name}`} className="interviews-privacy-map-row">
-                <span>{row.real_name}</span>
-                <span>→ {row.display || row.pseudonym}</span>
+              <div
+                key={`${row.pseudonym}-${row.role || ''}`}
+                className="interviews-privacy-map-row"
+              >
+                <span>{row.display || row.pseudonym}</span>
               </div>
             ))}
           </div>

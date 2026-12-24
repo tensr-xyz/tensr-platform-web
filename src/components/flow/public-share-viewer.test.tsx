@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PublicShareViewer, RunBlock } from './public-share-viewer';
 import type { PublicSharePayload } from '@/lib/public-share';
@@ -307,6 +309,78 @@ describe('PublicShareViewer page time (TEN-171 C7)', () => {
       expect.objectContaining({ unload: true })
     );
   });
+
+  it('does not count a background tab after the page was hidden', () => {
+    jest.useFakeTimers();
+    const onPageTime = jest.fn();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={multiPagePayload()}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+        onPageTime={onPageTime}
+      />
+    );
+    onPageTime.mockClear();
+    jest.advanceTimersByTime(5000);
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    jest.advanceTimersByTime(2 * 60 * 60 * 1000);
+    fireEvent(window, new Event('pagehide'));
+    const seconds = onPageTime.mock.calls
+      .filter((call: unknown[]) => call[0] === 'pg1')
+      .reduce((sum: number, call: unknown[]) => sum + Number(call[1] || 0), 0);
+    expect(seconds).toBeGreaterThanOrEqual(5);
+    expect(seconds).toBeLessThan(30);
+    jest.useRealTimers();
+  });
+
+  it('stops counting after the viewer goes idle', () => {
+    jest.useFakeTimers();
+    const onPageTime = jest.fn();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={multiPagePayload()}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+        onPageTime={onPageTime}
+      />
+    );
+    onPageTime.mockClear();
+    jest.advanceTimersByTime(11 * 60_000);
+    fireEvent(window, new Event('pagehide'));
+    const seconds = onPageTime.mock.calls
+      .filter((call: unknown[]) => call[0] === 'pg1')
+      .reduce((sum: number, call: unknown[]) => sum + Number(call[1] || 0), 0);
+    expect(seconds).toBeLessThanOrEqual(60);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    jest.useRealTimers();
+  });
 });
 
 describe('PublicShareViewer number drill-down (TEN-171)', () => {
@@ -332,6 +406,79 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Aware · Total' }));
     const dialog = screen.getByLabelText('Number trace');
     expect(dialog.querySelector('.number-trace-value')?.textContent).toBe('62%');
+  });
+
+  it('lets a viewer switch a published table to a chart', () => {
+    const viz: PublicViewerControl = {
+      id: 'viz',
+      type: 'visualization',
+      column: '',
+      label: 'Show as',
+      allLabel: '(All)',
+      multi: false,
+      options: [
+        { value: 'table', label: 'Table' },
+        { value: 'column', label: 'Column' },
+      ],
+    };
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={payload(['a'], { a: bannerRun })}
+        controls={[viz]}
+        savedViews={[]}
+        filterValues={{ viz: 'column' }}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+      />
+    );
+    expect(screen.getByRole('group', { name: 'Show as' })).toBeInTheDocument();
+    expect(screen.getByTestId('public-share-chart')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-share-drill')).not.toBeInTheDocument();
+  });
+
+  it('shows only the embedded object when the snippet names one', () => {
+    render(
+      <PublicShareViewer
+        token="t"
+        embedded
+        objectId="b"
+        payload={{
+          share: { id: 's', token: 't', kind: 'project_link', access: 'anonymous' },
+          project: { id: 'p', name: 'Tracker' },
+          report: {
+            pages: [
+              {
+                id: 'pg1',
+                title: 'Reach overview',
+                objects: [
+                  { id: 'o-a', kind: 'output', run_id: 'a' },
+                  { id: 'o-b', kind: 'output', run_id: 'b' },
+                ],
+              },
+            ],
+            runs: {
+              a: { id: 'a', title: 'Awareness by region' },
+              b: { id: 'b', title: 'Financial Times by country' },
+            },
+          },
+        }}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+      />
+    );
+    expect(document.querySelectorAll('.pv-run')).toHaveLength(1);
+    expect(document.querySelector('.pv-run')).toHaveAttribute('data-run', 'b');
+    expect(screen.queryByText('Awareness by region')).not.toBeInTheDocument();
   });
 
   it('falls back to plain tables — never the author analysis report card', () => {
@@ -513,5 +660,45 @@ describe('PublicShareViewer number drill-down (TEN-171)', () => {
       expect(screen.queryByText(pattern)).toBeNull();
     }
     if (keep) expect(screen.getByText(keep)).toBeInTheDocument();
+  });
+});
+
+describe('PublicShareViewer page rail', () => {
+  it('keeps a long published page title fully in the rail', () => {
+    const title = 'Audience profile · American C-suite executives (United States, C-suite [NET])';
+    render(
+      <PublicShareViewer
+        token="t"
+        payload={{
+          share: { id: 's', token: 't', kind: 'project_link', access: 'anonymous' },
+          project: { id: 'p', name: 'FT IGI demo v3' },
+          report: {
+            pages: [
+              { id: 'pg1', title: 'Board briefing', objects: [] },
+              { id: 'pg5', title, objects: [] },
+            ],
+            runs: {},
+          },
+        }}
+        controls={[]}
+        savedViews={[]}
+        filterValues={{}}
+        filterBusy={false}
+        filterError=""
+        onFilterChange={() => undefined}
+        onSaveView={() => undefined}
+        onApplyView={() => undefined}
+      />
+    );
+    // Readers see the title without the [NET] tag; the rail still wraps the whole line.
+    expect(
+      screen.getByRole('button', {
+        name: '2 · Audience profile · American C-suite executives (United States, C-suite)',
+      })
+    ).toBeInTheDocument();
+    const css = readFileSync(join(__dirname, '../../app/invite/invite.css'), 'utf8');
+    const rule = css.match(/\.pv-pages \.pv-page-item \{[^}]+\}/);
+    expect(rule?.[0]).toMatch(/white-space:\s*normal/);
+    expect(rule?.[0]).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });

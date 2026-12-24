@@ -2010,10 +2010,18 @@ body:has(.flow) [data-radix-popper-content-wrapper],
 }
 
 .tables-foot {
-  height: 32px;
-  padding: 0 16px;
+  min-height: 32px;
+  height: auto;
+  padding: 6px 16px;
   background: var(--color-well);
   border-top: 1px solid var(--color-line);
+  white-space: normal;
+}
+
+.tables-foot > span:first-child {
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
 }
 
 .tables-agent-head {
@@ -3668,12 +3676,17 @@ select.flow-input {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  min-width: 0;
+  flex: 1;
   text-align: left;
 }
 
 .chat-recipe-option small {
   color: var(--color-muted);
   font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .chat-model-menu {
@@ -3681,6 +3694,8 @@ select.flow-input {
   flex-direction: column;
   gap: 10px;
   width: 300px;
+  max-height: min(70vh, 480px);
+  overflow: auto;
   font-size: 13px;
 }
 
@@ -3698,11 +3713,12 @@ select.flow-input {
   flex-direction: column;
   border: 1px solid var(--color-line);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .chat-model-list button {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   height: auto;
   border: 0;
@@ -3711,6 +3727,8 @@ select.flow-input {
   color: var(--color-ink);
   font-size: 13px;
   padding: 9px 12px;
+  white-space: normal;
+  text-align: left;
 }
 
 .chat-model-list button + button {
@@ -3978,6 +3996,14 @@ select.flow-input {
   box-shadow: 0 1px 2px #1b1c1a14;
 }
 
+.chat-mode-hint {
+  margin: 0;
+  padding: 0 10px 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .chat-sources {
   gap: 6px;
   padding-left: 4px;
@@ -4024,6 +4050,7 @@ select.flow-input {
 
 .chat-scroll {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -4069,6 +4096,7 @@ select.flow-input {
 
 .chat-next-step {
   height: auto;
+  max-width: 100%;
   padding: 6px 11px;
   border: 1px solid var(--color-line);
   border-radius: 999px;
@@ -4077,6 +4105,8 @@ select.flow-input {
   font-size: 13px;
   font-weight: 400;
   line-height: 16px;
+  white-space: normal;
+  text-align: left;
 }
 
 .chat-next-step:hover {
@@ -4752,6 +4782,12 @@ a.chat-result-top {
 .themes-head {
   align-items: flex-end;
   justify-content: space-between;
+}
+
+.themes-tools {
+  flex-wrap: wrap;
+  min-width: 0;
+  row-gap: 8px;
 }
 
 .themes h2 {
@@ -7638,7 +7674,9 @@ a.chat-result-top {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
   padding: 10px 24px 0;
 }
 
@@ -9015,9 +9053,22 @@ a.chat-result-top {
 
 .themes-weight {
   width: auto;
-  max-width: 180px;
+  min-width: 12rem;
+  max-width: none;
   height: 28px;
   font-size: 12px;
+}
+
+.themes-weight > span {
+  overflow: visible;
+  display: inline;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.themes-footer {
+  margin: 8px 0 0;
+  white-space: normal;
 }
 
 .themes-add {
@@ -9098,8 +9149,16 @@ a.chat-result-top {
 }
 
 .responses-sheet > .sheet-toolbar {
-  overflow: hidden;
+  flex-wrap: wrap;
+  overflow: visible;
   min-width: 0;
+  row-gap: 8px;
+}
+
+.responses-sheet > .sheet-toolbar .tables-weight {
+  width: auto;
+  max-width: 220px;
+  flex: 0 1 auto;
 }
 
 .sheet-analyse {
@@ -10262,10 +10321,19 @@ a.chat-result-top {
 
 .details-q-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto minmax(8.5rem, 9.5rem) minmax(11rem, auto);
   align-items: center;
-  gap: 4px;
+  gap: 4px 8px;
   padding: 4px 0;
+}
+
+.details-q-measure {
+  min-width: 8.5rem;
+  width: 100%;
+}
+
+.details-q-source {
+  white-space: nowrap;
 }
 
 .details-q-num {
@@ -10389,7 +10457,7 @@ a.chat-result-top {
 
 .details-page .details-q {
   display: block;
-  column-count: 2;
+  column-count: 1;
   column-gap: 28px;
 }
 
@@ -10748,6 +10816,10 @@ a.chat-result-top {
   gap: 8px;
 }
 
+.interviews-toolbar {
+  flex-wrap: wrap;
+}
+
 .interviews-back {
   color: var(--color-muted);
   font-size: 13px;
@@ -10781,6 +10853,14 @@ a.chat-result-top {
   margin-left: auto;
   color: var(--color-muted);
   font-size: 12px;
+}
+
+audio.interviews-player,
+video.interviews-player {
+  display: block;
+  width: min(100%, 420px);
+  max-height: 180px;
+  margin: 8px 0 0;
 }
 
 .interviews-eyebrow {
@@ -10846,9 +10926,17 @@ a.chat-result-top {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   font-size: 14px;
   line-height: 21px;
   color: var(--color-ink);
+  white-space: normal;
+}
+
+.interviews-quote > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .interviews-passage[data-coded] .interviews-quote {
@@ -15071,12 +15159,12 @@ a.chat-result-top {
   font-variant-numeric: tabular-nums;
 }
 
-.details-q-kind[data-kind=\"multi\"] {
+.details-q-kind[data-kind='multi'] {
   background: #ecebf5;
   color: #4b4580;
 }
 
-.details-q-kind[data-kind=\"numeric\"] {
+.details-q-kind[data-kind='numeric'] {
   background: var(--color-well);
 }
 

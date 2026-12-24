@@ -298,8 +298,8 @@ function appendRequiredFieldErrors(
       break;
     case 'segment_typing':
       require(WIZARD_FIELD.groupCol, !!form.groupCol?.trim(), 'Select a segment column.');
-      require(WIZARD_FIELD.independentCols, form.independentCols.length >=
-        1, 'Add at least one candidate question.');
+      require(WIZARD_FIELD.independentCols, form.independentCols.length >= 1 ||
+        form.selectedCols.length >= 1, 'Add at least one candidate question.');
       break;
     case 'discriminant_analysis':
       require(WIZARD_FIELD.groupCol, !!form.groupCol?.trim(), 'Select a grouping variable.');
@@ -467,10 +467,12 @@ function appendRequiredFieldErrors(
     case 'confirmatory_factor_analysis':
       require(WIZARD_FIELD.columns, form.selectedCols.filter(c => numericNames.includes(c))
         .length >= 2, 'Select at least two numeric indicators.');
-      require(WIZARD_FIELD.semModelSpec, !!form.semModelSpec.trim(), 'Enter a factor structure.');
+      require(WIZARD_FIELD.semModelSpec, !!form.semModelSpec.trim() ||
+        form.selectedCols.length >= 2, 'Select at least two indicators.');
       break;
     case 'structural_equation_modelling':
-      require(WIZARD_FIELD.semModelSpec, !!form.semModelSpec.trim(), 'Enter a model specification.');
+      require(WIZARD_FIELD.semModelSpec, !!form.semModelSpec.trim() ||
+        form.selectedCols.length >= 2, 'Select at least two variables.');
       break;
     default:
       break;
@@ -1256,7 +1258,10 @@ export function analysisRequiredFieldsSatisfied(
     case 'quad_map':
       return !!(form.depCol?.trim() && form.independentCols.length >= 1);
     case 'segment_typing':
-      return !!(form.groupCol?.trim() && form.independentCols.length >= 1);
+      return !!(
+        form.groupCol?.trim() &&
+        (form.independentCols.length >= 1 || form.selectedCols.length >= 1)
+      );
     case 'discriminant_analysis':
       return !!(
         form.groupCol?.trim() && form.selectedCols.filter(c => numericNames.includes(c)).length >= 1
@@ -1349,12 +1354,9 @@ export function analysisRequiredFieldsSatisfied(
     case 'latent_class_analysis':
       return form.selectedCols.length >= 1 && (Number(form.pcaNComponents) || 2) >= 2;
     case 'confirmatory_factor_analysis':
-      return (
-        form.selectedCols.filter(c => numericNames.includes(c)).length >= 2 &&
-        !!form.semModelSpec.trim()
-      );
+      return form.selectedCols.filter(c => numericNames.includes(c)).length >= 2;
     case 'structural_equation_modelling':
-      return !!form.semModelSpec.trim();
+      return !!form.semModelSpec.trim() || form.selectedCols.length >= 2;
     case 'banner_table':
       return !!(form.chiA?.trim() && form.chiB?.trim() && form.chiA !== form.chiB);
     default:

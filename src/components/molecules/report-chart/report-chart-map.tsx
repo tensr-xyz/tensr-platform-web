@@ -36,6 +36,143 @@ function placeTip(
   return typeof n === 'number' && Number.isFinite(n) ? `${base} · n ${Math.round(n)}` : base;
 }
 
+function hexLuminance(fill: string): number {
+  const raw = fill.replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(raw)) return 1;
+  const channel = (start: number) => {
+    const value = parseInt(raw.slice(start, start + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+/** Light ink on a dark choropleth fill, dark ink on a pale one. */
+function mapLabelInk(fill: string): string {
+  const ground = hexLuminance(fill);
+  const dark = hexLuminance('#18181b');
+  const light = hexLuminance('#FFFFFF');
+  const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return contrast(light, ground) >= contrast(dark, ground) ? '#FFFFFF' : '#18181b';
+}
+
+type MapPoint = [number, number];
+
+function pathPoints(d: string): MapPoint[] {
+  const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+  const points: MapPoint[] = [];
+  for (let index = 0; index + 1 < nums.length; index += 2) {
+    points.push([nums[index]!, nums[index + 1]!]);
+  }
+  return points;
+}
+
+function pointInPolygon(x: number, y: number, points: MapPoint[]): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i]!;
+    const [xj, yj] = points[j]!;
+    const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-9) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function labelBoxInside(
+  cx: number,
+  cy: number,
+  text: string,
+  font: number,
+  polygons: MapPoint[][]
+): boolean {
+  const width = Math.max(font, text.length * font * 0.62);
+  const samples: MapPoint[] = [
+    [cx - width / 2, cy - font / 2],
+    [cx + width / 2, cy - font / 2],
+    [cx - width / 2, cy + font / 2],
+    [cx + width / 2, cy + font / 2],
+    [cx - width / 2, cy],
+    [cx + width / 2, cy],
+    [cx, cy],
+  ];
+  return samples.every(([x, y]) => polygons.some(points => pointInPolygon(x, y, points)));
+}
+
+function stackedBoxInside(
+  cx: number,
+  cy: number,
+  name: string,
+  value: string,
+  font: number,
+  polygons: MapPoint[][]
+): boolean {
+  const width = Math.max(font, name.length * font * 0.62, value.length * font * 0.62);
+  const half = font * 1.05;
+  const samples: MapPoint[] = [
+    [cx - width / 2, cy - half],
+    [cx + width / 2, cy - half],
+    [cx - width / 2, cy + half],
+    [cx + width / 2, cy + half],
+    [cx, cy],
+  ];
+  return samples.every(([x, y]) => polygons.some(points => pointInPolygon(x, y, points)));
+}
+
+/** Keep the value label inside the shaded place, including coarse North / Midlands cuts. */
+function placeLabelInside(
+  cx: number,
+  cy: number,
+  text: string,
+  font: number,
+  polygons: MapPoint[][]
+): { cx: number; cy: number; fitted: boolean } {
+  if (!polygons.length || labelBoxInside(cx, cy, text, font, polygons)) {
+    return { cx, cy, fitted: true };
+  }
+  const flat = polygons.flat();
+  if (!flat.length) return { cx, cy, fitted: false };
+  const minX = Math.min(...flat.map(point => point[0]));
+  const maxX = Math.max(...flat.map(point => point[0]));
+  const minY = Math.min(...flat.map(point => point[1]));
+  const maxY = Math.max(...flat.map(point => point[1]));
+  let best: { cx: number; cy: number; dist: number } | null = null;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (!labelBoxInside(x, y, text, font, polygons)) continue;
+      const dist = (x - cx) ** 2 + (y - cy) ** 2;
+      if (!best || dist < best.dist) best = { cx: x, cy: y, dist };
+    }
+  }
+  return best ? { cx: best.cx, cy: best.cy, fitted: true } : { cx, cy, fitted: false };
+}
+
+/** London is narrower than "London · 14.3%". Stack the name and the value when one line cannot fit. */
+function placeStackedInside(
+  cx: number,
+  cy: number,
+  name: string,
+  value: string,
+  font: number,
+  polygons: MapPoint[][]
+): { cx: number; cy: number; fitted: boolean } {
+  if (!polygons.length) return { cx, cy, fitted: false };
+  if (stackedBoxInside(cx, cy, name, value, font, polygons)) return { cx, cy, fitted: true };
+  const flat = polygons.flat();
+  if (!flat.length) return { cx, cy, fitted: false };
+  const minX = Math.min(...flat.map(point => point[0]));
+  const maxX = Math.max(...flat.map(point => point[0]));
+  const minY = Math.min(...flat.map(point => point[1]));
+  const maxY = Math.max(...flat.map(point => point[1]));
+  let best: { cx: number; cy: number; dist: number } | null = null;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (!stackedBoxInside(x, y, name, value, font, polygons)) continue;
+      const dist = (x - cx) ** 2 + (y - cy) ** 2;
+      if (!best || dist < best.dist) best = { cx: x, cy: y, dist };
+    }
+  }
+  return best ? { cx: best.cx, cy: best.cy, fitted: true } : { cx, cy, fitted: false };
+}
+
 export function renderMapChart(chart: MapChart, layout: ChartLayout) {
   const format = chart.format || 'plain';
   const footnoteLines = [...chartFootnoteLines(chart), chartAnnotationText(chart)].filter(Boolean);
@@ -147,6 +284,16 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
               }
               const ordered = [...best.values()].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
               const font = 7.5;
+              const polygonsByLabel = new Map<string, MapPoint[][]>();
+              const fillByLabel = new Map<string, string>();
+              for (const path of chart.outline) {
+                if (!path.matched) continue;
+                const key = path.label.trim().toLowerCase();
+                const list = polygonsByLabel.get(key) || [];
+                list.push(pathPoints(path.d));
+                polygonsByLabel.set(key, list);
+                if (!fillByLabel.has(key)) fillByLabel.set(key, path.fill);
+              }
               type Placed = { left: number; right: number; top: number; bottom: number };
               const placed: Placed[] = [];
               const boxFor = (cx: number, cy: number, text: string): Placed => {
@@ -173,16 +320,62 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                 const text = valueText ? `${name} · ${valueText}` : name;
                 let cx = item.cx;
                 let cy = item.cy;
-                // London sits inside South. Shift its label east, then keep
-                // nudging until the text boxes no longer overlap.
-                if (/^london$/i.test(item.label.trim())) cx += 18;
-                let box = boxFor(cx, cy, text);
+                const key = item.label.trim().toLowerCase();
+                const polygons = polygonsByLabel.get(key) || [];
+                let stacked = false;
+                let labelFont = font;
+                if (!labelBoxInside(cx, cy, text, font, polygons)) {
+                  const fitted = placeLabelInside(cx, cy, text, font, polygons);
+                  if (fitted.fitted) {
+                    cx = fitted.cx;
+                    cy = fitted.cy;
+                  } else if (valueText) {
+                    for (const nextFont of [font, 6.5, 5.5, 5, 4.5]) {
+                      const stackedFit = placeStackedInside(
+                        item.cx,
+                        item.cy,
+                        name,
+                        valueText,
+                        nextFont,
+                        polygons
+                      );
+                      if (!stackedFit.fitted) continue;
+                      stacked = true;
+                      labelFont = nextFont;
+                      cx = stackedFit.cx;
+                      cy = stackedFit.cy;
+                      break;
+                    }
+                  }
+                }
+                let box = stacked
+                  ? {
+                      left: cx - Math.max(name.length, valueText.length) * labelFont * 0.31,
+                      right: cx + Math.max(name.length, valueText.length) * labelFont * 0.31,
+                      top: cy - labelFont * 1.05,
+                      bottom: cy + labelFont * 1.05,
+                    }
+                  : boxFor(cx, cy, text);
+                // Nudge only while the label stays on its own place. A London
+                // shift of +18 used to park the value on the South East tile.
                 for (let step = 0; step < 8 && hits(box); step += 1) {
-                  cy += font + 2;
-                  if (/south/i.test(item.label)) cx -= 8;
-                  box = boxFor(cx, cy, text);
+                  const nextY = cy + labelFont + 2;
+                  const nextBox = stacked
+                    ? { ...box, top: box.top + labelFont + 2, bottom: box.bottom + labelFont + 2 }
+                    : boxFor(cx, nextY, text);
+                  const stays = stacked
+                    ? stackedBoxInside(cx, nextY, name, valueText, labelFont, polygons)
+                    : labelBoxInside(cx, nextY, text, labelFont, polygons);
+                  if (!stays) break;
+                  cy = nextY;
+                  box = nextBox;
                 }
                 placed.push(box);
+                const ink = mapLabelInk(fillByLabel.get(key) || '#E8F1ED');
+                const halo = ink === '#FFFFFF' ? '#18181b' : '#FFFFFF';
+                const outside = stacked
+                  ? !stackedBoxInside(cx, cy, name, valueText, labelFont, polygons)
+                  : !labelBoxInside(cx, cy, text, labelFont, polygons);
                 return (
                   <text
                     key={`lbl-${item.id}`}
@@ -190,11 +383,28 @@ export function renderMapChart(chart: MapChart, layout: ChartLayout) {
                     y={cy}
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    fill="#18181b"
-                    style={{ fontSize: 7.5, fontWeight: 600 }}
+                    fill={ink}
+                    stroke={outside ? halo : undefined}
+                    strokeWidth={outside ? 2.4 : undefined}
+                    paintOrder={outside ? 'stroke' : undefined}
+                    style={{ fontSize: labelFont, fontWeight: 600 }}
                     data-map-label={item.label}
+                    data-map-label-lines={stacked ? '2' : '1'}
                   >
-                    {valueText ? `${name} · ${valueText}` : name}
+                    {stacked ? (
+                      <>
+                        <tspan x={cx} dy="-0.45em">
+                          {name}
+                        </tspan>
+                        <tspan x={cx} dy="1.15em">
+                          {valueText}
+                        </tspan>
+                      </>
+                    ) : valueText ? (
+                      `${name} · ${valueText}`
+                    ) : (
+                      name
+                    )}
                     <title>
                       {item.value !== undefined
                         ? `${item.label}: ${formatMapValue(item.value, format, 1)}`

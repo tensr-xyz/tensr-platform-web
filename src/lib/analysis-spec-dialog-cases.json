@@ -966,14 +966,15 @@
         "role": "required",
         "label": "Indicators",
         "default": null,
-        "columnTypes": ["any"]
+        "columnTypes": ["numeric"]
       },
       {
         "name": "model_spec",
         "type": "string",
         "role": "required",
         "label": "Model specification",
-        "default": null
+        "default": null,
+        "allowEmpty": true
       },
       {
         "name": "model_spec_auto_generated",
@@ -1180,19 +1181,19 @@
     "params": [
       {
         "name": "row_column",
-        "type": "column",
+        "type": "columns",
         "role": "required",
         "label": "Row variable",
         "default": null,
-        "columnTypes": ["any"]
+        "columnTypes": ["categorical"]
       },
       {
         "name": "column_column",
-        "type": "column",
+        "type": "columns",
         "role": "required",
         "label": "Column variable",
         "default": null,
-        "columnTypes": ["any"]
+        "columnTypes": ["categorical"]
       }
     ]
   },
@@ -3895,7 +3896,8 @@
         "type": "string",
         "role": "required",
         "label": "Model specification",
-        "default": null
+        "default": null,
+        "allowEmpty": true
       },
       {
         "name": "columns",

@@ -10,6 +10,8 @@ export const SURVEY_TECHNIQUE_OPS = [
   'gabor_granger',
   'funnel',
   'interesting_tables',
+  'table_of_differences',
+  'table_of_means',
   'maxdiff_count',
   'maxdiff_mnl',
   'maxdiff_hb',

@@ -343,6 +343,29 @@ export function columnOverlap(lists: WaveColumn[][]): {
 
 export const LOW_COLUMN_OVERLAP = 0.5;
 
+/**
+ * Files Stack opens with. The open upload stays ticked. Another upload is
+ * ticked only after its columns are known and at least half of them match.
+ * Unrelated files and a second copy already dropped by dedupe stay unticked.
+ */
+export function defaultStackPicks(
+  hereIds: string[],
+  activeId: string | null | undefined,
+  columnsById: Record<string, WaveColumn[]>
+): string[] {
+  const start = activeId && hereIds.includes(activeId) ? activeId : hereIds[0] || '';
+  if (!start) return [];
+  const base = columnsById[start];
+  if (!base?.length) return [start];
+  const partners = hereIds.filter(id => {
+    if (id === start) return false;
+    const columns = columnsById[id];
+    if (!columns?.length) return false;
+    return sharedColumnShare(columns, base) >= LOW_COLUMN_OVERLAP;
+  });
+  return [start, ...partners];
+}
+
 /** An upload from another project is offered when at least half the wider file's columns match. */
 export function overlapsAny(columns: WaveColumn[], references: WaveColumn[][]): boolean {
   return references.some(reference => sharedColumnShare(columns, reference) >= 0.5);
@@ -463,6 +486,7 @@ export function StackWaves({
   projectId,
   datasets,
   projectNames = {},
+  activeDatasetId,
   onChanged,
   onDone,
   onStacked,
@@ -470,6 +494,8 @@ export function StackWaves({
   projectId: string;
   datasets: StackFile[];
   projectNames?: Record<string, string>;
+  /** The file in use. Stack opens on this upload and files that share its columns. */
+  activeDatasetId?: string | null;
   onChanged: () => void;
   onDone: () => void;
   /** Called with the new stacked dataset id after it becomes the project file in use. */
@@ -483,6 +509,7 @@ export function StackWaves({
   );
   const [lookupsDone, setLookupsDone] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [pickedByUser, setPickedByUser] = useState(false);
   const [columnsById, setColumnsById] = useState<Record<string, WaveColumn[]>>({});
   const [choices, setChoices] = useState<Record<string, Decision>>({});
   const [recodeMaps, setRecodeMaps] = useState<RecodeMaps>({});
@@ -571,10 +598,12 @@ export function StackWaves({
     })
   );
 
+  const hereKey = here.map(row => datasetRowId(row)).join('|');
   useEffect(() => {
-    if (picked.length || here.length < 2) return;
-    setPicked(here.map(row => datasetRowId(row)));
-  }, [here, picked.length]);
+    if (pickedByUser) return;
+    const next = defaultStackPicks(hereKey ? hereKey.split('|') : [], activeDatasetId, columnsById);
+    setPicked(current => (current.join('|') === next.join('|') ? current : next));
+  }, [hereKey, activeDatasetId, columnsById, pickedByUser]);
 
   const pickedKey = picked.join('|');
   const pickedColumns = picked
@@ -584,7 +613,7 @@ export function StackWaves({
   const lowOverlap =
     picked.length >= 2 && overlapSummary.widest > 0 && overlapSummary.share < LOW_COLUMN_OVERLAP;
   useEffect(() => {
-    const missing = picked.filter(id => !columnsById[id]);
+    const missing = (hereKey ? hereKey.split('|') : []).filter(id => id && !columnsById[id]);
     if (!missing.length) return;
     let cancelled = false;
     void Promise.all(
@@ -603,9 +632,9 @@ export function StackWaves({
     return () => {
       cancelled = true;
     };
-    // pickedKey covers picked; columnsById only grows.
+    // hereKey covers the project uploads; columnsById only grows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickedKey]);
+  }, [hereKey]);
 
   useEffect(() => {
     setConfirmLow(false);
@@ -727,8 +756,10 @@ export function StackWaves({
     // idPairKey covers idPair.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idPairKey]);
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (id: string, on: boolean) => {
+    setPickedByUser(true);
     setPicked(current => (on ? [...current, id] : current.filter(item => item !== id)));
+  };
   const setDecision = (id: string, decision: Decision['decision'], target = '') =>
     setChoices(current => ({ ...current, [id]: { decision, target } }));
   const columnIn = (fileId: string, name: string) =>

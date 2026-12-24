@@ -213,6 +213,7 @@ import {
 } from '@/components/flow/report-view';
 import { AppsScreen } from '@/components/flow/apps-screen';
 import { ShareDialog } from '@/components/flow/share-dialog';
+import { bannerBookCardView } from '@/lib/banner-book-card';
 import {
   bannerBookMembershipIds,
   ExportDialog,
@@ -785,6 +786,36 @@ export function FlowApp({ slug }: { slug: string[] }) {
 
   const section = slug[0] === 'p' ? slug[2] || 'chat' : slug[0] || 'projects';
   const projectId = slug[0] === 'p' ? slug[1] : '';
+  useEffect(() => {
+    if (!projectId) return;
+    const take = (prompt: string) => {
+      const text = prompt.trim();
+      if (!text) return;
+      setPendingAsk(text);
+      router.push(`/flow/p/${projectId}/chat`);
+    };
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: string; prompt?: string }>).detail;
+      if (!detail || detail.projectId !== projectId || !detail.prompt) return;
+      try {
+        window.sessionStorage.removeItem(`tensr-chat-send:${projectId}`);
+      } catch {
+        // The pending ask still carries the prompt.
+      }
+      take(detail.prompt);
+    };
+    window.addEventListener('tensr-chat-send', onSend);
+    try {
+      const stored = window.sessionStorage.getItem(`tensr-chat-send:${projectId}`) || '';
+      if (stored) {
+        window.sessionStorage.removeItem(`tensr-chat-send:${projectId}`);
+        take(stored);
+      }
+    } catch {
+      // No stored explain prompt.
+    }
+    return () => window.removeEventListener('tensr-chat-send', onSend);
+  }, [projectId, router]);
   const project = projects.find(item => item.id === projectId);
   const [projectReady, setProjectReady] = useState('');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(['chat']));
@@ -880,6 +911,9 @@ export function FlowApp({ slug }: { slug: string[] }) {
     }
   }, [finishedRun, projectId, section, router]);
   const page = visibleProjectSection(section);
+  // Mount the tab on the same render as the click. Waiting for the visit effect
+  // hid Chat and left Report blank, with no loading state (TEN-287).
+  const mountedTabs = markVisitedProjectTab(visitedTabs, page);
   const presenceView = useProjectPresence(projectId || null, page);
   const [cachedName, setCachedName] = useState('');
   useEffect(() => {
@@ -1207,7 +1241,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
               />
             ) : projectId ? (
               <>
-                {visitedTabs.has('chat') ? (
+                {mountedTabs.has('chat') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'chat'}
@@ -1225,7 +1259,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('details') ? (
+                {mountedTabs.has('details') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'details'}
@@ -1234,7 +1268,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <DetailsScreen project={project} datasets={datasets} onChanged={reload} />
                   </div>
                 ) : null}
-                {visitedTabs.has('sources') ? (
+                {mountedTabs.has('sources') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'sources'}
@@ -1248,7 +1282,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('responses') ? (
+                {mountedTabs.has('responses') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'responses'}
@@ -1262,7 +1296,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('interviews') ? (
+                {mountedTabs.has('interviews') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'interviews'}
@@ -1271,7 +1305,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     <InterviewsScreen
                       projectId={projectId}
                       datasetId={openDatasetId || activeDatasetId}
-                      canEdit={myRole !== 'asker' && myRole !== 'viewer'}
+                      canEdit={myRole === 'owner' || myRole === 'editor'}
                       onAskInChat={prompt => {
                         setPendingAsk(prompt);
                         if (projectId) router.push(`/flow/p/${projectId}/chat`);
@@ -1279,7 +1313,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('tables') ? (
+                {mountedTabs.has('tables') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'tables'}
@@ -1293,7 +1327,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('report') ? (
+                {mountedTabs.has('report') ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'report'}
@@ -1308,7 +1342,7 @@ export function FlowApp({ slug }: { slug: string[] }) {
                     />
                   </div>
                 ) : null}
-                {visitedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
+                {mountedTabs.has('apps') && myRole !== 'asker' && myRole !== 'viewer' ? (
                   <div
                     className="project-tab-pane"
                     hidden={page !== 'apps'}
@@ -6969,6 +7003,12 @@ function ReportScreen({
     savedTotalLiveRef.current = next;
     return next;
   }, [overviewQuery.data, bannerReportDocument.data, surveyPassLive]);
+  const bannerTablesLoaded =
+    Array.isArray(overviewQuery.data?.tables) || (surveyPassLive && savedTotalLiveRef.current > 0);
+  const bannerCard = bannerBookCardView({
+    tablesLoaded: bannerTablesLoaded,
+    savedTotal,
+  });
 
   const writeFindings = useCallback(
     (nextTables: ReportTable[], nextSegment: string | null, nextCut: RowCut[] | null) => {
@@ -7055,8 +7095,10 @@ function ReportScreen({
           .map(row => ({ id: datasetRowId(row), name: datasetFileLabel(row) }))
           .filter(file => file.id)
       );
-      const staleRows = overview.tables.filter(row => row.stale);
-      const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
+      const tableHeld = (row: { stale?: boolean; missing_questions?: string[] }) =>
+        Boolean(row.stale) || Boolean(row.missing_questions && row.missing_questions.length);
+      const staleRows = overview.tables.filter(tableHeld);
+      const liveRows = overview.tables.filter(row => row.spec_id && !tableHeld(row));
       setExpectedLive(liveRows.length);
       setTablesSettled(false);
       setStaleTables(
@@ -7672,6 +7714,14 @@ function ReportScreen({
       setError('Save a table before building a banner book.');
       return;
     }
+    if (!bannerCard.downloadReady) {
+      setError(
+        bannerTablesLoaded
+          ? 'Save a table before building a banner book.'
+          : 'Still counting saved tables. Try again in a moment.'
+      );
+      return;
+    }
     setError('');
     setBannerReady(null);
     setNote('Preparing the banner book');
@@ -8248,9 +8298,7 @@ function ReportScreen({
             <Card>
               <div className="report-tags">
                 <span>.XLSX</span>
-                <span>
-                  {savedTotal} table{savedTotal === 1 ? '' : 's'}
-                </span>
+                <span>{bannerCard.countLabel}</span>
               </div>
               <div>
                 <h3>Banner book</h3>
@@ -8266,7 +8314,7 @@ function ReportScreen({
               </div>
               <Button
                 type="button"
-                disabled={busy !== ''}
+                disabled={busy !== '' || (!bannerReady && !bannerCard.downloadReady)}
                 onClick={() =>
                   bannerReady && !busy
                     ? run('banner-ready', downloadReadyBannerBook)

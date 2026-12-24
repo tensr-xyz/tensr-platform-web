@@ -1,6 +1,6 @@
 /**
  * Persist Tables chart-view styling across reload (TEN-146 C7).
- * Keyed by the table run / spec id so each table keeps its own choices.
+ * Keyed by the saved table spec so a new run_id on save or reload keeps the choices.
  */
 
 import type { BannerConditionalColour } from '@/lib/chart-banner-axis-settings';
@@ -8,6 +8,8 @@ import type { BannerErrorBarMode, BannerTrendMode } from '@/lib/chart-banner-ove
 import type { ChartDataLabelDecimals, ChartDataLabelPosition } from '@/lib/chart-data-labels';
 
 export type ChartViewSettings = {
+  /** Tables chart type, kept across reload with the other view choices. */
+  chartKind?: string;
   dataLabels?: boolean | null;
   labelPosition?: ChartDataLabelPosition;
   labelDecimals?: ChartDataLabelDecimals;
@@ -28,6 +30,20 @@ const PREFIX = 'tensr-chart-view:';
 
 function storageKey(id: string): string {
   return `${PREFIX}${id}`;
+}
+
+/**
+ * Stable chart-settings key. A table open or Save table mints a new run_id;
+ * the spec id does not change, so labels and the annotation survive reload.
+ */
+export function chartViewSettingsKey(input: {
+  specId?: string | null;
+  runId?: string | null;
+}): string | undefined {
+  const spec = String(input.specId || '').trim();
+  if (spec) return `table:${spec}`;
+  const run = String(input.runId || '').trim();
+  return run || undefined;
 }
 
 export function loadChartViewSettings(id: string | null | undefined): ChartViewSettings | null {

@@ -26,6 +26,7 @@ export function TextExtrasDialog({
   waveColumns,
   weightColumns,
   initialColumn,
+  initialWeight = '',
   initialKind = 'list_items',
   open,
   onOpenChange,
@@ -37,6 +38,7 @@ export function TextExtrasDialog({
   waveColumns: { value: string; label: string }[];
   weightColumns: { value: string; label: string }[];
   initialColumn?: string;
+  initialWeight?: string;
   initialKind?: TextExtrasKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -56,9 +58,10 @@ export function TextExtrasDialog({
   useEffect(() => {
     if (!open) return;
     setKind(initialKind);
+    setWeight(initialWeight);
     setResult(null);
     setError('');
-  }, [open, initialKind]);
+  }, [open, initialKind, initialWeight]);
 
   const blocker = textExtrasBlocker({
     kind,
@@ -162,7 +165,7 @@ export function TextExtrasDialog({
                       </tr>
                     </thead>
                     <tbody>
-                      {waveTable.rows.slice(0, 12).map(row => (
+                      {waveTable.rows.map(row => (
                         <tr key={row.label}>
                           <th scope="row">{row.label}</th>
                           {row.cells.map((cell, index) => (

@@ -44,6 +44,28 @@ describe('TextAdvancedResult', () => {
     expect(screen.getByText(/Satisfied vs Not satisfied/)).toBeInTheDocument();
   });
 
+  it('shows every term the matrix returned', () => {
+    render(
+      <TextAdvancedResult
+        kind="term_document"
+        result={{
+          terms: [
+            { label: 'staff', total: 9 },
+            { label: 'price', total: 8 },
+            { label: 'queue', total: 7 },
+            { label: 'app', total: 6 },
+            { label: 'milk', total: 5 },
+            { label: 'seat', total: 4 },
+            { label: 'rush', total: 3 },
+            { label: 'wait', total: 2 },
+            { label: 'lukewarm', total: 1 },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText(/lukewarm \(1\)/)).toBeInTheDocument();
+  });
+
   it('offers a CSV download for the term–document matrix', () => {
     const createObjectURL = jest.fn(() => 'blob:tdm');
     const revoke = jest.fn();

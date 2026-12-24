@@ -41,6 +41,10 @@ import {
   type InterviewSummary,
 } from '@/components/flow/interview-summary-panel';
 import { DeleteInterviewDialog } from '@/components/flow/delete-interview-dialog';
+import {
+  InterviewsMediaPlayer,
+  interviewClockSeconds,
+} from '@/components/flow/interviews-media-player';
 import './interviews-coding-audit.css';
 import './interviews-side-layout.css';
 import {
@@ -107,6 +111,7 @@ export type InterviewRow = {
   counts_unreliable?: boolean;
   language?: string;
   media_kind?: string;
+  has_media?: boolean;
   status?: string;
   transcription_job_id?: string;
   speakers_found?: number;
@@ -165,6 +170,12 @@ export function interviewListLabel(row: InterviewRow): string {
   return row.display_label || row.pseudonym || row.filename || row.id;
 }
 
+/** Heading shown on the open interview. Prefer the P-code so a file stem cannot show a name. */
+export function interviewHeading(row: InterviewRow): string {
+  if (row.display_label || row.pseudonym) return interviewListLabel(row);
+  return (row.filename || 'Transcript').replace(/\.[^.]+$/, '');
+}
+
 export function InterviewsScreen({
   projectId,
   datasetId,
@@ -191,6 +202,7 @@ export function InterviewsScreen({
   const [selectedId, setSelectedId] = useState('');
   const [passages, setPassages] = useState<Passage[] | null>(null);
   const [passageId, setPassageId] = useState('');
+  const [playNonce, setPlayNonce] = useState(0);
   const [speaker, setSpeaker] = useState('');
   const [showCodes, setShowCodes] = useState(true);
   const [mainView, setMainView] = useState<
@@ -401,6 +413,7 @@ export function InterviewsScreen({
   }, [projectId, theme, ageBand]);
 
   const patchPrivacy = (key: keyof InterviewPrivacySettings, value: boolean) => {
+    if (!canEdit) return;
     setPrivacy(current => ({
       ...current,
       settings: { ...(current.settings || {}), [key]: value },
@@ -498,9 +511,8 @@ export function InterviewsScreen({
         body: JSON.stringify({
           guide_text: guideText,
           interviewer_names: ['Interviewer', 'Sarah', 'Moderator', 'Host'],
-          interview_label: (selected?.filename || selected?.display_label || 'Interview').replace(
-            /\.[^.]+$/,
-            ''
+          interview_label: interviewHeading(
+            selected || { id: selectedId || 'Interview', display_label: 'Interview' }
           ),
         }),
       }
@@ -817,6 +829,7 @@ export function InterviewsScreen({
         <ParticipantsSegmentsScreen
           projectId={projectId}
           interviewCount={(rows || []).length}
+          canEdit={canEdit}
           onBackToInterviews={() => setView('interviews')}
           onOpenSection={section => {
             setView('interviews');
@@ -952,14 +965,16 @@ export function InterviewsScreen({
         <Button className="interviews-chip" type="button" onClick={() => setView('participants')}>
           Participants and segments
         </Button>
-        <Button
-          className="interviews-chip"
-          type="button"
-          data-active={showTools}
-          onClick={() => setShowTools(current => !current)}
-        >
-          Transcript tools
-        </Button>
+        {canEdit ? (
+          <Button
+            className="interviews-chip"
+            type="button"
+            data-active={showTools}
+            onClick={() => setShowTools(current => !current)}
+          >
+            Transcript tools
+          </Button>
+        ) : null}
         {filtered.length ? (
           <div
             className="interviews-rail-list"
@@ -1239,26 +1254,38 @@ export function InterviewsScreen({
                   ]}
                 />
               ) : null}
-              <span className="interviews-player" title="Audio playback is coming soon">
-                ▶ {active?.start || '0:00'} / audio soon
-              </span>
-              <Button
-                className="interviews-chip"
-                type="button"
-                data-testid="delete-interview-toolbar"
-                title="Delete interview"
-                disabled={!selected}
-                onClick={() => setDeleteOpen(true)}
-              >
-                Delete
-              </Button>
+              {selected ? (
+                <InterviewsMediaPlayer
+                  projectId={projectId}
+                  interviewId={selected.id}
+                  hasMedia={Boolean(selected.has_media) || isMediaFilename(selected.filename || '')}
+                  seekSeconds={interviewClockSeconds(active?.start)}
+                  playNonce={playNonce}
+                />
+              ) : null}
+              {canEdit ? (
+                <Button
+                  className="interviews-chip"
+                  type="button"
+                  data-testid="delete-interview-toolbar"
+                  title="Delete interview"
+                  disabled={!selected}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  Delete
+                </Button>
+              ) : null}
             </>
           ) : null}
         </div>
         {mainView === 'grids' ? (
-          <InterviewGridsScreen projectId={projectId} />
+          <InterviewGridsScreen projectId={projectId} guideText={guideText} canEdit={canEdit} />
         ) : mainView === 'content-report' ? (
-          <InterviewContentReportScreen projectId={projectId} />
+          <InterviewContentReportScreen
+            projectId={projectId}
+            guideText={guideText}
+            canEdit={canEdit}
+          />
         ) : mainView === 'quote-finder' ? (
           <QuoteFinderPanel projectId={projectId} onAskInChat={onAskInChat} />
         ) : mainView === 'scorecard' ? (
@@ -1267,7 +1294,13 @@ export function InterviewsScreen({
           <ConceptsScreen
             projectId={projectId}
             guideText={guideText}
-            interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
+            canEdit={canEdit}
+            interviews={(rows || []).map(row => ({
+              id: row.id,
+              filename: row.filename,
+              display_label: row.display_label,
+              pseudonym: row.pseudonym,
+            }))}
           />
         ) : mainView === 'participant-quality' ? (
           <ParticipantQualityScreen
@@ -1293,21 +1326,16 @@ export function InterviewsScreen({
         ) : mainView === 'history' ? (
           <CodingAuditPanel
             projectId={projectId}
-            passageId={active?.passage_id || null}
             title="Coding history"
-            subtitle={
-              active
-                ? 'Changes for the selected passage, newest first'
-                : 'Every change to codes, newest first'
-            }
+            subtitle="Every change to codes, newest first"
             refreshKey={auditTick}
           />
         ) : selected ? (
-          editingTranscript && passages && passages.length ? (
+          canEdit && editingTranscript && passages && passages.length ? (
             <InterviewsTranscriptEditor
               projectId={projectId}
               interviewId={selected.id}
-              title={(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              title={interviewHeading(selected)}
               language={selected.language || 'English'}
               passages={passages}
               onClose={() => setEditingTranscript(false)}
@@ -1315,6 +1343,7 @@ export function InterviewsScreen({
                 load();
                 setEditingTranscript(false);
               }}
+              hasMedia={Boolean(selected.has_media) || isMediaFilename(selected.filename || '')}
               onRedo={
                 isMediaFilename(selected.filename || '')
                   ? () => openRedoDialog([selected.id])
@@ -1329,9 +1358,7 @@ export function InterviewsScreen({
                 {selected.media_kind || 'transcript'}
                 {selected.language ? ` · ${selected.language}` : ''}
               </p>
-              <h1 className="interviews-title">
-                {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
-              </h1>
+              <h1 className="interviews-title">{interviewHeading(selected)}</h1>
               <div className="interviews-tags">
                 <span>
                   {selected.passage_count || 0}{' '}
@@ -1343,7 +1370,7 @@ export function InterviewsScreen({
                 ) : speakers.length ? (
                   <span>{speakers.length} speakers</span>
                 ) : null}
-                {passages && passages.length ? (
+                {canEdit && passages && passages.length ? (
                   <Button
                     className="interviews-chip"
                     type="button"
@@ -1353,7 +1380,7 @@ export function InterviewsScreen({
                     Edit transcript
                   </Button>
                 ) : null}
-                {isMediaFilename(selected.filename || '') ? (
+                {canEdit && isMediaFilename(selected.filename || '') ? (
                   <Button
                     className="interviews-chip"
                     type="button"
@@ -1395,7 +1422,10 @@ export function InterviewsScreen({
                       data-active={item.passage_id === active?.passage_id}
                       data-coded={coded || undefined}
                       data-testid={`transcript-row-${item.passage_id}`}
-                      onClick={() => setPassageId(item.passage_id)}
+                      onClick={() => {
+                        setPassageId(item.passage_id);
+                        setPlayNonce(current => current + 1);
+                      }}
                     >
                       <span className="interviews-stamp">{item.start || '—'}</span>
                       <span className="interviews-passage-body">
@@ -1432,7 +1462,7 @@ export function InterviewsScreen({
                 onRetry={() => setSummaryRetryNonce(n => n + 1)}
               />
               <ImportFormatsPanel rows={rows} />
-              {showTools ? (
+              {canEdit && showTools ? (
                 <TranscriptToolsPanel
                   projectId={projectId}
                   interviewId={selected.id}
@@ -1511,6 +1541,7 @@ export function InterviewsScreen({
           <InterviewCodeCountsPanel
             projectId={projectId}
             refreshKey={frameTick}
+            canEdit={canEdit}
             onCoded={() => {
               setFrameTick(value => value + 1);
               load();
@@ -1576,17 +1607,21 @@ export function InterviewsScreen({
             </Button>
           </div>
           {sideMode === 'privacy' ? (
-            <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} />
+            <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} readOnly={!canEdit} />
           ) : (
             <InterviewSummaryPanel
               summary={summary}
               loading={summaryLoading}
               hasGuide={hasProjectGuide || Boolean(guideText.trim())}
               guideText={guideText}
-              onGuideTextChange={value => {
-                setGuideText(value);
-                if (value.trim()) setHasProjectGuide(true);
-              }}
+              onGuideTextChange={
+                canEdit
+                  ? value => {
+                      setGuideText(value);
+                      if (value.trim()) setHasProjectGuide(true);
+                    }
+                  : undefined
+              }
               onJumpToPassages={ids => {
                 if (ids[0]) setPassageId(ids[0]);
               }}
@@ -1597,6 +1632,7 @@ export function InterviewsScreen({
                     projectId={projectId}
                     sourceId={selected?.id}
                     refreshKey={frameTick}
+                    canEdit={canEdit}
                     onChanged={() => {
                       setFrameTick(value => value + 1);
                       load();

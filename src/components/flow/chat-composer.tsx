@@ -169,6 +169,12 @@ export function FlowComposer({
     onChange(insertColumnMention(value, column));
     setOpen(false);
   };
+  const modeHint =
+    mode === 'ask'
+      ? 'Read-only answers. No edits or analyses run.'
+      : mode === 'plan'
+        ? 'Propose a pipeline. Approve before anything runs.'
+        : 'Runs when the ask is clear. Asks when it is not.';
   const modes = (
     <Segmented
       className="mode-switch"
@@ -312,6 +318,11 @@ export function FlowComposer({
               ↑
             </Button>
           </div>
+          {showModes ? (
+            <p className="chat-mode-hint" data-testid="chat-mode-hint">
+              {modeHint}
+            </p>
+          ) : null}
         </div>
       </PopoverAnchor>
       <PopoverContent align="start" side="top" className="w-64 p-0">

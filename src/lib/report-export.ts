@@ -318,6 +318,14 @@ function chartToHtmlSnippet(chart: NonNullable<AnalysisReport['chart']>): string
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
       <p style="font-size:13px;color:#334155">Bar crosstab for ${cats || 'no categories'}.</p></figure>`;
   }
+  if (chart.kind === 'scatter') {
+    const labels = (chart.points || [])
+      .map(point => escHtml(String(point.label || '')))
+      .filter(Boolean)
+      .join(', ');
+    return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>
+      <p style="font-size:13px;color:#334155">Labelled points: ${labels || 'none'}.</p></figure>`;
+  }
   if (chart.kind === 'bar_race') {
     const frames = (chart.frames || []).map(frame => escHtml(frame.period)).join(', ');
     return `<figure style="margin:1.25rem 0"><figcaption style="font-weight:600">${title}</figcaption>

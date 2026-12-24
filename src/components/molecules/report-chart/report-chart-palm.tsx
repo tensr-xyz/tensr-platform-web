@@ -3,12 +3,6 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import type { ChartLayout } from '@/utils/chart-axis';
 
-function clipped(label: string, maxChars: number): string {
-  const text = String(label || '');
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
-}
-
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   if (!title) return null;
   return (
@@ -44,8 +38,8 @@ export function renderPalmChart(
   const trees = chart.trees || [];
   const comfortable = layout.density === 'comfortable';
   const W = layout.width;
-  const H = Math.max(layout.height, comfortable ? 360 : 260);
   if (!trees.length || attributes.length < 2) {
+    const H = Math.max(layout.height, comfortable ? 360 : 260);
     return (
       <svg
         data-chart-kind="palm"
@@ -57,14 +51,23 @@ export function renderPalmChart(
       </svg>
     );
   }
+  const longest = Math.max(...trees.map(tree => tree.name.length), 1);
+  const rotateLabels = longest > 12;
+  const legendCols = Math.max(1, Math.floor((W - 24) / (comfortable ? 168 : 132)));
+  const legendRows = Math.ceil(attributes.length / legendCols);
   const padT = layout.titleSize + (comfortable ? 28 : 18);
-  const padB = comfortable ? 56 : 44;
+  const padB =
+    (comfortable ? 28 : 22) +
+    (rotateLabels ? Math.min(96, longest * 4.2) : layout.fontSize + 16) +
+    legendRows * 18;
   const padX = comfortable ? 24 : 16;
+  const H = Math.max(layout.height, padT + padB + (comfortable ? 220 : 160));
   const slot = Math.max(72, (W - padX * 2) / trees.length);
   const maxStem = Math.max(...trees.map(tree => tree.stem), 1);
   const maxFrond = Math.max(...trees.flatMap(tree => tree.values), 1);
   const stemMax = H - padT - padB - 28;
   const frondMax = Math.min(slot * 0.42, 56);
+  const legendTop = H - legendRows * 18 - 4;
 
   return (
     <svg
@@ -111,24 +114,38 @@ export function renderPalmChart(
             })}
             <text
               x={cx}
-              y={H - padB + layout.fontSize + 10}
-              textAnchor="middle"
+              y={baseY + layout.fontSize + 8}
+              textAnchor={rotateLabels ? 'end' : 'middle'}
               fill="#52525b"
               style={{ fontSize: layout.fontSize }}
+              transform={
+                rotateLabels ? `rotate(-40 ${cx} ${baseY + layout.fontSize + 8})` : undefined
+              }
             >
-              {clipped(tree.name, comfortable ? 14 : 10)}
+              {tree.name}
             </text>
           </g>
         );
       })}
-      {attributes.map((attribute, index) => (
-        <g key={attribute} transform={`translate(${padX + index * 88}, ${H - 14})`}>
-          <rect width={8} height={8} rx={1} fill={seriesFill[index % seriesFill.length]} />
-          <text x={12} y={8} fill="#52525b" style={{ fontSize: layout.fontSize - 1 }}>
-            {clipped(attribute, 12)}
-          </text>
-        </g>
-      ))}
+      {attributes.map((attribute, index) => {
+        const col = index % legendCols;
+        const row = Math.floor(index / legendCols);
+        const x = padX + col * ((W - padX * 2) / legendCols);
+        const y = legendTop + row * 18;
+        return (
+          <g
+            key={attribute}
+            data-palm-legend={attribute}
+            data-palm-legend-y={String(y + 8)}
+            transform={`translate(${x}, ${y})`}
+          >
+            <rect width={8} height={8} rx={1} fill={seriesFill[index % seriesFill.length]} />
+            <text x={12} y={8} fill="#52525b" style={{ fontSize: layout.fontSize - 1 }}>
+              {attribute}
+            </text>
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -197,7 +214,7 @@ export function renderParallelChart(
             fill="#52525b"
             style={{ fontSize: layout.fontSize }}
           >
-            {clipped(axis.label, 12)}
+            {axis.label}
           </text>
         </g>
       ))}
@@ -223,7 +240,7 @@ export function renderParallelChart(
                 fill="#3f3f46"
                 style={{ fontSize: layout.fontSize }}
               >
-                {clipped(item.name, comfortable ? 16 : 12)}
+                {item.name}
               </text>
             ) : null}
           </g>

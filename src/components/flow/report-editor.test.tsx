@@ -1340,6 +1340,65 @@ describe('ReportEditor formatting', () => {
     expect(within(inspector).getByText('Sample size')).toBeTruthy();
   });
 
+  it('QA 21 Dec + Live value binds a row, a column, and a number instead of an amber dash', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Live value' }));
+
+    const inspector = screen.getByLabelText('Object inspector');
+    // Read the first paint. A later refresh must not be what fills the binding.
+    expect(within(inspector).getByText('Live value')).toBeTruthy();
+    expect((within(inspector).getByLabelText('Row label') as HTMLInputElement).value).toBe(
+      'Prompted awareness'
+    );
+    expect((within(inspector).getByLabelText('Column label') as HTMLInputElement).value).toBe(
+      'Total'
+    );
+    expect(within(inspector).getByLabelText('Source table')).toBeTruthy();
+    expect(within(inspector).queryByText(/stays amber/)).toBeNull();
+
+    const live = document.querySelector('[data-live="cell"]');
+    expect(live).toBeTruthy();
+    expect(live?.getAttribute('data-stale')).not.toBe('true');
+    expect(live?.textContent || '').toMatch(/62%/);
+    expect(live?.textContent || '').not.toMatch(/—/);
+  });
+
+  it('QA 21 Dec + Live value on a renamed awareness table binds that row on the first paint', async () => {
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        const body = await defaultFlowJson(path, init);
+        if (!String(path).includes('/tables/spec-live') || !body || typeof body !== 'object') {
+          return body;
+        }
+        const book = body as {
+          rows?: Array<{ label?: string }>;
+        };
+        return {
+          ...book,
+          rows: (book.rows || []).map((row, index) =>
+            index === 0 ? { ...row, label: 'Heard of the brand' } : row
+          ),
+        };
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Live value' }));
+
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(within(inspector).getByText('Live value')).toBeTruthy();
+    expect((within(inspector).getByLabelText('Row label') as HTMLInputElement).value).toBe(
+      'Heard of the brand'
+    );
+    expect((within(inspector).getByLabelText('Column label') as HTMLInputElement).value).toBe(
+      'Total'
+    );
+    const live = document.querySelector('[data-live="cell"]');
+    expect(live?.textContent || '').toMatch(/62%/);
+    expect(live?.getAttribute('data-stale')).not.toBe('true');
+  });
+
   it('shows an empty state instead of Loading pages when no document is stored', async () => {
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (String(path).includes('/report/document')) {
@@ -2955,6 +3014,20 @@ describe('charts and tables draw something real (TEN-144)', () => {
     ]);
   });
 
+  it('TEN-294 draws the QA satisfaction theme shares when the saved table has no banner columns', () => {
+    const book = {
+      title: 'Themes · Why did you give that satisfaction score?',
+      rows: [
+        { label: 'positive', n: 40, percent: 17.4 },
+        { label: 'Price', n: 28, percent: 12 },
+      ],
+    };
+    expect(shareBarsFromBannerBook(book).map(bar => [bar.label, bar.percent])).toEqual([
+      ['positive', 17.4],
+      ['Price', 12],
+    ]);
+  });
+
   it('TEN-294 draws theme share bars from coded open-end letters', () => {
     const book = {
       banner_columns: [{ id: 'total', label: 'Total' }],
@@ -3269,6 +3342,141 @@ describe('list bullets apply to every selected paragraph (TEN-143 C10)', () => {
         .find((item: { id?: string }) => item.id === 'text-list');
       const paragraphs = (obj?.paragraphs || []) as { list_indent?: number; listIndent?: number }[];
       expect(paragraphs.every(p => (p.list_indent ?? p.listIndent ?? 0) >= 1)).toBe(true);
+    });
+  });
+
+  it('Coffee QA r21 List stepper bullets the shown line and the box grows so line 3 stays visible', async () => {
+    const lines = 'Level one\nLevel two\nLevel three';
+    const saved: Array<{
+      pages: Array<{
+        objects: Array<{
+          id: string;
+          text?: string;
+          frame?: { h?: number };
+          paragraphs?: Array<{ list_style?: string; listStyle?: string }>;
+        }>;
+      }>;
+    }> = [];
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-coffee',
+                title: 'Coffee QA r21',
+                layout_id: 'title_and_content',
+                objects: [
+                  {
+                    id: 'coffee-title',
+                    kind: 'text',
+                    slot_id: 'title',
+                    frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+                    text: 'Coffee QA r21',
+                    text_style: { font_size_pt: 28, bold: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      if (init?.method === 'PUT') {
+        const document = JSON.parse(String(init.body || '{}')).document;
+        saved.push(document);
+        return { ok: true, document, n_pages: document.pages.length };
+      }
+      return defaultFlowJson(path, init);
+    });
+
+    renderEditor(<ReportEditor datasetId="ds-coffee-r21" pins={[]} />);
+    await screen.findByRole('toolbar', { name: 'Report formatting' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text box' }));
+    const slideReady = (await screen.findByLabelText('Coffee QA r21')) as HTMLElement;
+    fireEvent.doubleClick(await within(slideReady).findByText('New text'));
+    const box = (await screen.findByTestId('report-inline-text')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: lines } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(screen.queryByTestId('report-inline-text')).toBeNull());
+    const slide = screen.getByLabelText('Coffee QA r21') as HTMLElement;
+    await within(slide).findByText(/Level three/);
+
+    const created = within(slide)
+      .getByText(/Level three/)
+      .closest('.report-editor-object') as HTMLElement;
+    expect(created).toBeTruthy();
+    const paintedH = parseFloat(created.style.height) / 100;
+    // Headline 22 pt, three lines: the frame must be tall enough that line 3 is not clipped.
+    // 0.18 still lets a scaled page hide line 3 under padding; 0.20 keeps the third line inside.
+    expect(paintedH).toBeGreaterThanOrEqual(0.2);
+    expect(created.getAttribute('data-text-fit')).not.toBe('truncated');
+
+    fireEvent.click(within(slide).getByText(/Level one/));
+    const panel = await screen.findByTestId('report-list-panel');
+    const stepper = () => within(panel).getByText(/^\d of 3$/);
+    const setStepper = async (want: string) => {
+      for (let i = 0; i < 6; i++) {
+        if (stepper().textContent === want) return;
+        const now = Number((stepper().textContent || '1').split(' ')[0]);
+        const target = Number(want.split(' ')[0]);
+        // QA 17 Dec moved this stepper with the panel arrows, then clicked Bullets.
+        const next = within(panel).queryByRole('button', { name: 'Next line' });
+        const prev = within(panel).queryByRole('button', { name: 'Previous line' });
+        fireEvent.click(
+          target > now
+            ? next || within(panel).getByRole('button', { name: 'Increase indent' })
+            : prev || within(panel).getByRole('button', { name: 'Decrease indent' })
+        );
+      }
+      expect(stepper().textContent).toBe(want);
+    };
+
+    const bulletOnShownLine = async (shown: string, lineText: string) => {
+      await setStepper(shown);
+      fireEvent.click(within(panel).getByRole('button', { name: '• Bullets' }));
+      await waitFor(() => {
+        const para = within(slide).getByText(new RegExp(lineText)).closest('[data-list]');
+        expect(para?.getAttribute('data-list')).toBe('bullet');
+      });
+    };
+
+    await bulletOnShownLine('1 of 3', 'Level one');
+    await bulletOnShownLine('2 of 3', 'Level two');
+    await bulletOnShownLine('3 of 3', 'Level three');
+
+    const paras = [...created.querySelectorAll('.report-editor-text-para')];
+    expect(paras.map(node => node.getAttribute('data-list'))).toEqual([
+      'bullet',
+      'bullet',
+      'bullet',
+    ]);
+    expect(paras.map(node => (node.textContent || '').replace(/^[•–○]\s*/, ''))).toEqual([
+      'Level one',
+      'Level two',
+      'Level three',
+    ]);
+    expect(parseFloat(created.style.height) / 100).toBeGreaterThanOrEqual(0.2);
+
+    await setStepper('2 of 3');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Increase indent' }));
+    await waitFor(() => {
+      const lineTwo = within(slide)
+        .getByText(/Level two/)
+        .closest('.report-editor-text-para');
+      expect(lineTwo).toBeTruthy();
+      const puts = mockedFlowJson.mock.calls.filter(([, init]) => init?.method === 'PUT');
+      const body = JSON.parse(String(puts[puts.length - 1]?.[1]?.body));
+      const pages = body.document?.pages ?? body.pages;
+      const obj = pages
+        .flatMap((page: { objects: Record<string, unknown>[] }) => page.objects)
+        .find((item: { text?: string }) => item.text === lines);
+      const paragraphs = (obj?.paragraphs || []) as { list_indent?: number; listIndent?: number }[];
+      expect(paragraphs[1]?.list_indent ?? paragraphs[1]?.listIndent).toBe(1);
+      expect(paragraphs[0]?.list_indent ?? paragraphs[0]?.listIndent ?? 0).toBe(0);
     });
   });
 });
@@ -4105,6 +4313,144 @@ describe('TEN-149 From lists tables on other pages', () => {
     expect(title).toBeTruthy();
     expect(created).toBeTruthy();
     expect(created!.frame.y).toBeGreaterThan(title!.frame.y + 0.1);
+  });
+
+  it('Add text box on Coffee QA r21 slide 2 stays off the headline and does not raise Objects overlap', async () => {
+    const headline = 'Satisfaction holds, but younger drinkers are less loyal than last wave';
+    const coffeeDoc = {
+      ok: true,
+      has_document: true,
+      document: {
+        pages: [
+          {
+            id: 'page-cover',
+            title: 'Coffee QA r21',
+            layout_id: 'title_page',
+            objects: [
+              {
+                id: 'cover-title',
+                kind: 'text',
+                slot_id: 'title',
+                frame: { x: 0.06, y: 0.3, w: 0.88, h: 0.2 },
+                text: 'Coffee QA r21',
+                text_style: { font_size_pt: 36, bold: true },
+                z_index: 1,
+              },
+            ],
+          },
+          {
+            id: 'page-finding',
+            title: headline,
+            layout_id: 'title_and_content',
+            objects: [
+              {
+                id: 'finding-headline',
+                kind: 'text',
+                slot_id: 'title',
+                frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.12 },
+                text: headline,
+                text_style: { font_size_pt: 28, bold: true },
+                z_index: 1,
+              },
+              {
+                id: 'finding-table',
+                kind: 'table',
+                slot_id: 'content',
+                table_spec_id: 'spec-live',
+                frame: { x: 0.06, y: 0.22, w: 0.88, h: 0.58 },
+                table_style: { preset: 'default' },
+                table_rules: [],
+                table_edits: {},
+                z_index: 2,
+              },
+              {
+                id: 'finding-base',
+                kind: 'text',
+                frame: { x: 0.06, y: 0.88, w: 0.88, h: 0.08 },
+                text: 'Base: all respondents (n=1,204)',
+                text_style: { font_size_pt: 12 },
+                z_index: 3,
+              },
+            ],
+          },
+        ],
+        default_labels: { net: 'NET', total: 'Total' },
+      },
+    };
+    const saved: Array<{
+      pages: Array<{
+        objects: Array<{
+          id: string;
+          text?: string;
+          frame: { x: number; y: number; w: number; h: number };
+        }>;
+      }>;
+    }> = [];
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+          return coffeeDoc;
+        }
+        if (init?.method === 'PUT') {
+          const document = JSON.parse(String(init.body || '{}')).document;
+          saved.push(document);
+          return { ok: true, document, n_pages: document.pages.length };
+        }
+        return defaultFlowJson(path, init);
+      }
+    );
+
+    renderEditor(<ReportEditor datasetId="ds-coffee-r21" pins={[]} />);
+    await screen.findByRole('toolbar', { name: 'Report formatting' });
+    fireEvent.click(await screen.findByRole('button', { name: `Page 2: ${headline}` }));
+    const slide = (await screen.findByLabelText(headline)) as HTMLElement;
+    await within(slide).findByText(headline);
+    await waitFor(() => expect(slide.querySelector('[data-kind="table"]')).toBeTruthy());
+    // Rest-of-deck fit runs after first paint and snaps the base under the table.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add text box' }));
+    await within(slide).findByText('New text');
+
+    const frameOf = (node: Element) => {
+      const el = node as HTMLElement;
+      return {
+        x: parseFloat(el.style.left) / 100,
+        y: parseFloat(el.style.top) / 100,
+        w: parseFloat(el.style.width) / 100,
+        h: parseFloat(el.style.height) / 100,
+      };
+    };
+    const overlaps = (
+      a: { x: number; y: number; w: number; h: number },
+      b: { x: number; y: number; w: number; h: number }
+    ) =>
+      a.x < b.x + b.w - 0.01 &&
+      a.x + a.w > b.x + 0.01 &&
+      a.y < b.y + b.h - 0.01 &&
+      a.y + a.h > b.y + 0.01;
+
+    const headlineNode = within(slide)
+      .getByText(headline)
+      .closest('.report-editor-object') as HTMLElement;
+    const createdNode = within(slide)
+      .getByText('New text')
+      .closest('.report-editor-object') as HTMLElement;
+    expect(headlineNode).toBeTruthy();
+    expect(createdNode).toBeTruthy();
+    expect(overlaps(frameOf(createdNode), frameOf(headlineNode))).toBe(false);
+    expect(screen.queryByTestId('report-overlap-banner')).toBeNull();
+    expect(screen.queryByText('Objects overlap.')).toBeNull();
+
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    const page = saved[saved.length - 1]!.pages[1]!;
+    const title = page.objects.find(obj => obj.id === 'finding-headline');
+    const created = page.objects.find(obj => obj.text === 'New text');
+    expect(title).toBeTruthy();
+    expect(created).toBeTruthy();
+    expect(overlaps(created!.frame, title!.frame)).toBe(false);
   });
 });
 
