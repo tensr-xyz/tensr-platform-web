@@ -1130,4 +1130,111 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
     expect(screen.queryByTestId('tables-opening')).toBeNull();
   });
+
+  it('reopening a combined table shows its own grid after another table was open (TEN-164 C2)', async () => {
+    // QA 21 Dec: Tables opened T15, then T9 Combined table. The page kept T15's
+    // income stub and banner and labelled them T9. Clearing the book to open T9
+    // must not preview the previous stub onto the combined table's id.
+    const income = {
+      ...book('spec-t15', 'income', ['gender'], 'Personal annual income before tax', 15),
+      rows: [
+        {
+          id: 'band',
+          label: 'Under £30,000',
+          kind: 'value',
+          cells: [{ banner_id: 'gender', percent: 40 }],
+        },
+      ],
+    };
+    const combined = {
+      entered: true,
+      title: 'Combined table',
+      value_kind: 'percent',
+      spec: {
+        id: 'spec-t9',
+        title: 'Combined table',
+        entered: true,
+        entered_grid: {
+          title: 'Combined table',
+          value_kind: 'percent',
+          row_labels: ['Female'],
+          column_labels: ['Total'],
+          values: [[32]],
+        },
+        stubs: [{ column: 'entered', label: 'Combined table' }],
+        banners: [],
+        statistics: ['column_proportion'],
+      },
+      stubs: [{ column: 'entered', label: 'Combined table' }],
+      banner_columns: [{ id: 'col:0', label: 'Total' }],
+      rows: [
+        {
+          id: 'entered:Female',
+          label: 'Combined female share',
+          kind: 'value',
+          cells: [{ banner_id: 'col:0', percent: 32 }],
+        },
+      ],
+      table_number: 9,
+    };
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t15',
+        label: 'Personal annual income before tax',
+        datasetId: 'ds-coffee',
+        filename: 'ft.sav',
+        number: 15,
+      },
+      {
+        id: 'spec-t9',
+        label: 'Combined table (counts)',
+        datasetId: 'ds-coffee',
+        filename: 'ft.sav',
+        number: 9,
+      },
+    ]);
+    let releaseCombined: (value: unknown) => void = () => undefined;
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) => {
+      if (id === 'spec-t15') return Promise.resolve(income);
+      if (id === 'spec-t9') {
+        return new Promise(resolve => {
+          releaseCombined = resolve;
+        });
+      }
+      return Promise.reject(new Error(`unknown ${id}`));
+    });
+    let releasePreview: (value: unknown) => void = () => undefined;
+    const previewPosts: { spec_id?: string; stubs?: { column?: string }[] }[] = [];
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.includes('/tables') && init?.method === 'POST') {
+        const payload = JSON.parse(String(init.body || '{}')) as {
+          spec_id?: string;
+          stubs?: { column?: string }[];
+        };
+        previewPosts.push(payload);
+        return new Promise(resolve => {
+          releasePreview = resolve;
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T15 ·/)).toBeTruthy());
+    expect(screen.getByText('Under £30,000')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('T9').closest('button') || screen.getByText('T9'));
+    await act(async () => {
+      releaseCombined(combined);
+    });
+    await waitFor(() => expect(screen.getByText('Combined female share')).toBeTruthy());
+
+    await act(async () => {
+      releasePreview(income);
+    });
+    await waitFor(() => expect(screen.getByText('Combined female share')).toBeTruthy());
+    expect(screen.queryByText('Under £30,000')).toBeNull();
+    expect(screen.queryByText(/Personal annual income before tax by/)).toBeNull();
+    expect(previewPosts.filter(post => post.spec_id === 'spec-t9')).toEqual([]);
+  });
 });
