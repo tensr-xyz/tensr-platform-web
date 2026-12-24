@@ -19,6 +19,43 @@ describe('InterviewExportDialog (I13 / TEN-307 C94)', () => {
     expect(interviewExportFilename(['coded_passages'])).toBe('interview-passages.xlsx');
     expect(interviewExportFilename(['quotes_deck'])).toBe('interview-quotes.pptx');
     expect(interviewExportFilename(['coded_passages', 'quotes_deck'])).toBe('interview-export.zip');
+    expect(interviewExportFilename(['transcripts_docx'])).toBe('transcripts.zip');
+  });
+
+  it('offers transcripts and posts that kind from Export interviews', async () => {
+    const blob = new Blob(['zip'], { type: 'application/zip' });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      blob: async () => blob,
+    } as Response);
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: jest.fn(() => 'blob:test'),
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: jest.fn(), writable: true });
+
+    render(
+      <InterviewExportDialog
+        open
+        onOpenChange={() => undefined}
+        projectId="proj-1"
+        interviewCount={2}
+      />
+    );
+    expect(screen.getByLabelText(/Transcripts · \.docx/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Coded passages/i));
+    fireEvent.click(screen.getByLabelText(/Quotes · \.pptx/i));
+    fireEvent.click(screen.getByLabelText(/Transcripts · \.docx/i));
+    fireEvent.click(screen.getByRole('button', { name: /Export 1 file/i }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/projects/proj-1/interviews/export',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ kinds: ['transcripts_docx'] }),
+      })
+    );
   });
 
   it('posts selected kinds and downloads the job file', async () => {

@@ -165,6 +165,12 @@ export function interviewListLabel(row: InterviewRow): string {
   return row.display_label || row.pseudonym || row.filename || row.id;
 }
 
+/** Heading shown on the open interview. Prefer the P-code so a file stem cannot show a name. */
+export function interviewHeading(row: InterviewRow): string {
+  if (row.display_label || row.pseudonym) return interviewListLabel(row);
+  return (row.filename || 'Transcript').replace(/\.[^.]+$/, '');
+}
+
 export function InterviewsScreen({
   projectId,
   datasetId,
@@ -498,9 +504,8 @@ export function InterviewsScreen({
         body: JSON.stringify({
           guide_text: guideText,
           interviewer_names: ['Interviewer', 'Sarah', 'Moderator', 'Host'],
-          interview_label: (selected?.filename || selected?.display_label || 'Interview').replace(
-            /\.[^.]+$/,
-            ''
+          interview_label: interviewHeading(
+            selected || { id: selectedId || 'Interview', display_label: 'Interview' }
           ),
         }),
       }
@@ -1267,7 +1272,12 @@ export function InterviewsScreen({
           <ConceptsScreen
             projectId={projectId}
             guideText={guideText}
-            interviews={(rows || []).map(row => ({ id: row.id, filename: row.filename }))}
+            interviews={(rows || []).map(row => ({
+              id: row.id,
+              filename: row.filename,
+              display_label: row.display_label,
+              pseudonym: row.pseudonym,
+            }))}
           />
         ) : mainView === 'participant-quality' ? (
           <ParticipantQualityScreen
@@ -1307,7 +1317,7 @@ export function InterviewsScreen({
             <InterviewsTranscriptEditor
               projectId={projectId}
               interviewId={selected.id}
-              title={(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
+              title={interviewHeading(selected)}
               language={selected.language || 'English'}
               passages={passages}
               onClose={() => setEditingTranscript(false)}
@@ -1329,9 +1339,7 @@ export function InterviewsScreen({
                 {selected.media_kind || 'transcript'}
                 {selected.language ? ` · ${selected.language}` : ''}
               </p>
-              <h1 className="interviews-title">
-                {(selected.filename || 'Transcript').replace(/\.[^.]+$/, '')}
-              </h1>
+              <h1 className="interviews-title">{interviewHeading(selected)}</h1>
               <div className="interviews-tags">
                 <span>
                   {selected.passage_count || 0}{' '}

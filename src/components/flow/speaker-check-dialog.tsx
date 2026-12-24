@@ -26,6 +26,8 @@ export type SpeakerCheckVoice = {
 export type SpeakerCheckInterview = {
   id: string;
   filename?: string;
+  display_label?: string;
+  pseudonym?: string;
   speakers?: SpeakerCheckVoice[];
   speakers_found?: string;
   status?: string;
@@ -264,7 +266,8 @@ export function SpeakerCheckDialog({
     }
   };
 
-  const meta = [interview?.filename, interview?.speakers_found].filter(Boolean).join(' · ');
+  const fileLabel = interview?.display_label || interview?.pseudonym || interview?.filename || '';
+  const meta = [fileLabel, interview?.speakers_found].filter(Boolean).join(' · ');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
