@@ -29,6 +29,7 @@ export const SPECIALIST_BANNER_CHART_LABELS = [
   '2D Histogram',
   'Categorised Histogram',
   'Labelled Scatter',
+  'Labelled Bubble',
   'Bar Crosstab',
   'Bar Race',
   'Bar with Skews',
@@ -49,6 +50,7 @@ export type BannerSpecialistKind =
   | 'histogram_2d'
   | 'categorised_histogram'
   | 'labelled_scatter'
+  | 'labelled_bubble'
   | 'bar_crosstab'
   | 'bar_race'
   | 'bar_skews';
@@ -68,6 +70,7 @@ export const BANNER_SPECIALIST_KINDS = new Set<BannerSpecialistKind>([
   'histogram_2d',
   'categorised_histogram',
   'labelled_scatter',
+  'labelled_bubble',
   'bar_crosstab',
   'bar_race',
   'bar_skews',
@@ -157,26 +160,193 @@ export function collapseNestedBannerSeries(series: BannerChartSeries[]): BannerC
   }));
 }
 
-function periodLike(name: string): boolean {
+/** Date or wave labels. Region, gender and other banners are not periods. */
+export function labelLooksPeriod(name: string): boolean {
   const s = name.trim().toLowerCase();
   return (
     /\bwave\b/.test(s) ||
     /\bperiod\b/.test(s) ||
     /\bq[1-4]\b/.test(s) ||
-    /\b20\d{2}\b/.test(s) ||
-    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(s) ||
-    /^w\d+$/i.test(s) ||
-    /^t\d+$/i.test(s)
+    /\b(19|20)\d{2}\b/.test(s) ||
+    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/.test(s) ||
+    /^\d{4}[-/]\d{1,2}([-/]\d{1,2})?$/.test(s) ||
+    /^\d{1,2}[-/]\d{1,2}[-/](19|20)\d{2}$/.test(s) ||
+    /^w\d+$/i.test(s)
   );
 }
 
-function looksPeriodGrid(series: BannerChartSeries[]): boolean {
+function axisIsPeriod(labels: string[]): boolean {
+  if (labels.length < 2) return false;
+  const hits = labels.filter(labelLooksPeriod).length;
+  return hits >= Math.ceil(labels.length * 0.5);
+}
+
+/** Banner columns, or the stub rows, are a date or wave. */
+export function periodAxis(series: BannerChartSeries[]): 'columns' | 'rows' | null {
+  if (series.length < 2) return null;
   const cols = columnNames(series);
-  if (cols.length < 2 || series.length < 2) return false;
-  const periodCols = cols.filter(periodLike).length;
-  if (periodCols >= Math.ceil(cols.length * 0.5)) return true;
-  // Many equal-width banner columns (waves) without "wave" in the label still work.
-  return cols.length >= 3;
+  if (axisIsPeriod(cols)) return 'columns';
+  if (axisIsPeriod(series.map(row => row.label))) return 'rows';
+  return null;
+}
+
+/** Put wave or date labels on the columns so bump, stream and bar race read left to right. */
+export function seriesWithPeriodColumns(series: BannerChartSeries[]): BannerChartSeries[] {
+  if (periodAxis(series) !== 'rows') return series;
+  const cols = columnNames(series);
+  return cols.map(name => ({
+    label: name,
+    values: series.map(row => {
+      const cell = cellAt(row, name);
+      return {
+        name: row.label,
+        value: cell?.value ?? 0,
+        ...(typeof cell?.n === 'number' ? { n: cell.n } : {}),
+        ...(typeof cell?.columnBase === 'number' ? { columnBase: cell.columnBase } : {}),
+      };
+    }),
+  }));
+}
+
+/** Multi-select sets can overlap, so a column's answers sum past the base. */
+export function stubLooksMultiSelect(series: BannerChartSeries[]): boolean {
+  // Each brand-awareness row is its own yes/no column. Single-choice rows share one column.
+  const stubColumns = series.map(row => String(row.column || '').trim()).filter(Boolean);
+  if (
+    series.length >= 2 &&
+    series.length <= 3 &&
+    stubColumns.length === series.length &&
+    new Set(stubColumns).size === series.length
+  ) {
+    return true;
+  }
+  const cols = columnNames(series);
+  return cols.some(col => {
+    const cells = series.map(row => cellAt(row, col));
+    const percentSum = cells.reduce((sum, cell) => sum + (cell?.value ?? 0), 0);
+    if (percentSum > 105) return true;
+    const nSum = cells.reduce((sum, cell) => sum + (typeof cell?.n === 'number' ? cell.n : 0), 0);
+    const base = Math.max(0, ...cells.map(cell => cell?.columnBase ?? 0));
+    return base > 0 && nSum > base * 1.05;
+  });
+}
+
+function decodeBitset(encoded: string): Uint8Array | null {
+  const text = String(encoded || '').trim();
+  if (!text) return null;
+  try {
+    const binary =
+      typeof atob === 'function' ? atob(text) : Buffer.from(text, 'base64').toString('binary');
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function bitOn(bytes: Uint8Array, index: number): boolean {
+  const byte = bytes[index >> 3] ?? 0;
+  return (byte & (1 << (index & 7))) !== 0;
+}
+
+function bitLength(bytes: Uint8Array): number {
+  return bytes.length * 8;
+}
+
+function setBitset(row: BannerChartSeries): Uint8Array | null {
+  for (const cell of row.values) {
+    if (cell.bitset) {
+      const decoded = decodeBitset(cell.bitset);
+      if (decoded) return decoded;
+    }
+  }
+  return null;
+}
+
+/** Real exclusive regions from respondent bitsets. Null when the table has no membership bits. */
+export function vennRegionsFromBitsets(series: BannerChartSeries[]): {
+  sizes: number[];
+  base: number;
+  regions: {
+    only_a: number;
+    both: number;
+    only_b: number;
+    neither: number;
+    only_c?: number;
+    only_ab?: number;
+    only_ac?: number;
+    only_bc?: number;
+    abc?: number;
+  };
+} | null {
+  const sets = series.slice(0, 3);
+  if (sets.length < 2) return null;
+  const bits = sets.map(setBitset);
+  if (bits.some(item => !item)) return null;
+  const decoded = bits as Uint8Array[];
+  // Bitsets pad to a whole byte. Count the published base, not the padding bits.
+  const published = Math.max(
+    0,
+    ...sets.flatMap(row => row.values.map(cell => cell.columnBase ?? 0))
+  );
+  const encoded = Math.min(...decoded.map(bitLength));
+  const base = published > 0 ? published : Math.max(encoded, 1);
+  const member = (index: number, respondent: number) => bitOn(decoded[index]!, respondent);
+  let only_a = 0;
+  let only_b = 0;
+  let only_c = 0;
+  let only_ab = 0;
+  let only_ac = 0;
+  let only_bc = 0;
+  let abc = 0;
+  let neither = 0;
+  const sizes = sets.map(() => 0);
+  for (let respondent = 0; respondent < base; respondent += 1) {
+    const a = member(0, respondent);
+    const b = member(1, respondent);
+    const c = sets.length >= 3 ? member(2, respondent) : false;
+    if (a) sizes[0] += 1;
+    if (b) sizes[1] += 1;
+    if (c) sizes[2] += 1;
+    if (sets.length < 3) {
+      if (a && b) only_ab += 1;
+      else if (a) only_a += 1;
+      else if (b) only_b += 1;
+      else neither += 1;
+      continue;
+    }
+    if (a && b && c) abc += 1;
+    else if (a && b) only_ab += 1;
+    else if (a && c) only_ac += 1;
+    else if (b && c) only_bc += 1;
+    else if (a) only_a += 1;
+    else if (b) only_b += 1;
+    else if (c) only_c += 1;
+    else neither += 1;
+  }
+  if (sets.length < 3) {
+    return {
+      sizes,
+      base,
+      regions: { only_a, both: only_ab, only_b, neither },
+    };
+  }
+  return {
+    sizes,
+    base,
+    regions: {
+      only_a,
+      only_b,
+      only_c,
+      only_ab,
+      only_ac,
+      only_bc,
+      abc,
+      both: only_ab + abc,
+      neither,
+    },
+  };
 }
 
 /** Why a specialist kind should be disabled for this table shape. */
@@ -194,8 +364,11 @@ export function specialistKindsBlockedReason(
     return null;
   }
   if (kind === 'venn') {
-    if (rows < 2) {
-      return 'Venn needs at least two stub answers (set sizes).';
+    if (rows < 2 || rows > 3) {
+      return 'Venn is offered for 2 or 3 multi-select sets.';
+    }
+    if (!stubLooksMultiSelect(series)) {
+      return 'Venn needs 2 or 3 multi-select sets whose answers can overlap.';
     }
     return null;
   }
@@ -212,8 +385,8 @@ export function specialistKindsBlockedReason(
     kind === 'time_window' ||
     kind === 'bar_race'
   ) {
-    if (!looksPeriodGrid(series) && cols.length < 2) {
-      return 'Time-series charts need two or more period columns across items.';
+    if (!periodAxis(series)) {
+      return 'Time charts need a date or wave on the banner or the stub.';
     }
     if (rows < 2 || cols.length < 2) {
       return 'Time-series charts need at least two items and two periods.';
@@ -235,9 +408,9 @@ export function specialistKindsBlockedReason(
     if (seriesLooksNumericScale(series)) return null;
     return 'Bean and histograms need a numeric scale (spend, score) or a means table.';
   }
-  if (kind === 'labelled_scatter') {
+  if (kind === 'labelled_scatter' || kind === 'labelled_bubble') {
     if (rows < 2 && cols.length < 2) {
-      return 'Labelled scatter needs two or more points from the table.';
+      return 'Labelled scatter and labelled bubble need two or more points from the table.';
     }
     return null;
   }
@@ -250,7 +423,7 @@ export function specialistKindsBlockedReason(
 
 export function sankeyFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   if (series.length < 2) return null;
   const cols = columnNames(series);
@@ -286,7 +459,7 @@ export function sankeyFromBannerSeries(
   const arrow = cleaned.split(/\s*→\s*/);
   const bySplit = arrow.length < 2 ? cleaned.split(/\s+by\s+/i) : null;
   const parts = arrow.length >= 2 ? arrow : bySplit && bySplit.length >= 2 ? bySplit : null;
-  const sourceLabel = parts ? parts[0]!.trim() : '';
+  const sourceLabel = parts ? parts[0]!.trim() : String(opts?.axisLabel || '').trim();
   const targetLabel = parts
     ? parts
         .slice(1)
@@ -302,71 +475,6 @@ export function sankeyFromBannerSeries(
     ...(targetLabel ? { target_label: targetLabel } : {}),
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
-}
-
-/** Asked base for a Venn: prefer column base / largest n, else max set size. */
-function vennBase(series: BannerChartSeries[], sizes: number[]): number {
-  let best = 0;
-  for (const row of series) {
-    for (const cell of row.values) {
-      if (typeof cell.columnBase === 'number' && cell.columnBase > best) best = cell.columnBase;
-      if (typeof cell.n === 'number' && cell.n > best) best = cell.n;
-    }
-  }
-  // Independence regions need N ≥ each set size; prefer declared base when present.
-  return Math.max(best, ...sizes, 1);
-}
-
-/**
- * Exclusive regions that preserve set sizes and sum to the base with Neither.
- * Without respondent bitsets, use independence so |A∩B| = |A|·|B|/N (TEN-170 C2).
- */
-function vennExclusiveRegions(
-  sizes: number[],
-  base: number
-): {
-  only_a: number;
-  both: number;
-  only_b: number;
-  neither: number;
-  only_c?: number;
-  only_ab?: number;
-  only_ac?: number;
-  only_bc?: number;
-  abc?: number;
-} {
-  const N = Math.max(base, ...sizes, 1);
-  if (sizes.length >= 3) {
-    const [A, B, C] = sizes;
-    const pA = A / N;
-    const pB = B / N;
-    const pC = C / N;
-    const abc = N * pA * pB * pC;
-    const only_ab = N * pA * pB * (1 - pC);
-    const only_ac = N * pA * (1 - pB) * pC;
-    const only_bc = N * (1 - pA) * pB * pC;
-    const only_a = N * pA * (1 - pB) * (1 - pC);
-    const only_b = N * (1 - pA) * pB * (1 - pC);
-    const only_c = N * (1 - pA) * (1 - pB) * pC;
-    const neither = N * (1 - pA) * (1 - pB) * (1 - pC);
-    return {
-      only_a,
-      only_b,
-      only_c,
-      only_ab,
-      only_ac,
-      only_bc,
-      abc,
-      both: only_ab + abc,
-      neither,
-    };
-  }
-  const [A, B] = sizes;
-  const both = (A * B) / N;
-  const only_a = Math.max(0, A - both);
-  const only_b = Math.max(0, B - both);
-  const neither = Math.max(0, N - only_a - both - only_b);
-  return { only_a, both, only_b, neither };
 }
 
 function vennCircleLayout(sizes: number[]): { cx: number; cy: number; r: number }[] {
@@ -390,16 +498,35 @@ function vennCircleLayout(sizes: number[]): { cx: number; cy: number; r: number 
 
 export function vennFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: {
+    title?: string;
+    significanceNote?: string;
+    regions?: {
+      only_a: number;
+      both: number;
+      only_b: number;
+      neither: number;
+      only_c?: number;
+      only_ab?: number;
+      only_ac?: number;
+      only_bc?: number;
+      abc?: number;
+    };
+    sizes?: number[];
+  }
 ): AnalysisReportChart | null {
-  if (series.length < 2) return null;
-  const col = columnNames(series)[0] || series[0]!.values[0]?.name || '';
-  // Multi-select stubs: each row is a set (up to 3). Never drop the third brand.
+  if (series.length < 2 || series.length > 3) return null;
+  if (!stubLooksMultiSelect(series) && !opts?.regions) return null;
   const sets = series.slice(0, 3);
-  const sizes = sets.map(row => massOf(cellAt(row, col)));
+  const fromBits = opts?.regions ? null : vennRegionsFromBitsets(sets);
+  const regions = opts?.regions || fromBits?.regions;
+  // Margins alone do not say who chose both sets. Do not invent an overlap.
+  if (!regions) return null;
+  const sizes =
+    opts?.sizes ||
+    fromBits?.sizes ||
+    sets.map(row => massOf(cellAt(row, columnNames(sets)[0] || '')));
   if (sizes.every(size => size <= 0)) return null;
-  const base = vennBase(sets, sizes);
-  const regions = vennExclusiveRegions(sizes, base);
   const layout = vennCircleLayout(sizes);
   return {
     kind: 'venn',
@@ -848,7 +975,7 @@ export function categorisedHistogramFromBannerSeries(
 
 export function labelledScatterFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string }
+  opts?: { title?: string; significanceNote?: string; bubble?: boolean }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const cols = columnNames(series);
@@ -871,7 +998,7 @@ export function labelledScatterFromBannerSeries(
     x_label: yName ? xName : '',
     y_label: yName || 'Percent',
     points,
-    point_size: 'weight',
+    ...(opts?.bubble ? { point_size: 'weight' as const } : {}),
     label_points: true,
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
@@ -883,7 +1010,15 @@ export function specialistChartFromBannerSeries(
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   // Shared fix for C3–C8: never plot Region × Gender × Age as 30 leaf columns.
-  const grid = kind === 'venn' ? series : collapseNestedBannerSeries(series);
+  const collapsed = kind === 'venn' ? series : collapseNestedBannerSeries(series);
+  const timeKind =
+    kind === 'stream' ||
+    kind === 'sparkline' ||
+    kind === 'bump' ||
+    kind === 'time_window' ||
+    kind === 'bar_race';
+  if (timeKind && !periodAxis(collapsed)) return null;
+  const grid = timeKind ? seriesWithPeriodColumns(collapsed) : collapsed;
   if (kind === 'sankey') return sankeyFromBannerSeries(grid, opts);
   if (kind === 'venn') return vennFromBannerSeries(grid, opts);
   if (kind === 'palm') return palmFromBannerSeries(grid, opts);
@@ -897,7 +1032,9 @@ export function specialistChartFromBannerSeries(
   if (kind === 'bean') return beanFromBannerSeries(grid, opts);
   if (kind === 'histogram_2d') return histogram2dFromBannerSeries(grid, opts);
   if (kind === 'categorised_histogram') return categorisedHistogramFromBannerSeries(grid, opts);
-  if (kind === 'labelled_scatter') return labelledScatterFromBannerSeries(grid, opts);
+  if (kind === 'labelled_scatter' || kind === 'labelled_bubble') {
+    return labelledScatterFromBannerSeries(grid, { ...opts, bubble: kind === 'labelled_bubble' });
+  }
   if (kind === 'bar_crosstab') return barCrosstabFromBannerSeries(grid, opts);
   if (kind === 'bar_race') return barRaceFromBannerSeries(grid, opts);
   if (kind === 'bar_skews') return barSkewsFromBannerSeries(grid, opts);

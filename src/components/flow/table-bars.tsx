@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiClient } from '@/lib/api-client';
+import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
@@ -51,6 +53,7 @@ import {
 } from '@/lib/chart-data-labels';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
 import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
+import { downloadChartPptx } from '@/lib/chart-pptx';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
 
@@ -126,6 +129,7 @@ const KIND_PATH: Record<BannerChartKind, string> = {
   histogram_2d: 'M2 2h4v4H2zM7 2h5v3H7zM2 7h3v5H2zM6 8h6v4H6z',
   categorised_histogram: 'M2 11V6h2v5H2zm4 0V4h2v7H6zm4 0V7h2v4h-2z',
   labelled_scatter: 'M3 10l3-5 2 2 3-4M4 10a1 1 0 1 1 0.01 0M10 4a1 1 0 1 1 0.01 0',
+  labelled_bubble: 'M3 10a2 2 0 1 1 0.01 0M9 5a3 3 0 1 1 0.01 0M4 10l3-5',
   bar_crosstab: 'M2 11V7h2v4H2zm3 0V4h2v7H5zm5 0V6h2v5H10zm0-7h2v2h-2z',
   bar_race: 'M2 4h6M2 7h9M2 10h4M10 4v6',
   bar_skews: 'M3 11V5l2 1 2-2v7H3zm6 0V3l2 2 2-1v7H9z',
@@ -175,6 +179,8 @@ export function TableBars({
   onAddToReport,
   chartKind,
   onChartKindChange,
+  datasetId,
+  weightColumn,
 }: {
   series: BannerChartSeries[];
   title?: string;
@@ -195,6 +201,9 @@ export function TableBars({
   /** Tables keeps the chosen type when the stub chip is cleared (TEN-146 C13). */
   chartKind?: BannerChartKind;
   onChartKindChange?: (kind: BannerChartKind) => void;
+  /** Live file, so Venn can count real overlaps when the table has no membership bits. */
+  datasetId?: string;
+  weightColumn?: string | null;
 }) {
   const [innerKind, setInnerKind] = useState<BannerChartKind>('bar');
   const kind = chartKind ?? innerKind;
@@ -225,6 +234,8 @@ export function TableBars({
   const [textSize, setTextSize] = useState<ChartTextSize>('default');
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
   const [hydrated, setHydrated] = useState(!settingsKey);
+  const [vennChart, setVennChart] = useState<AnalysisReportChart | null>(null);
+  const chartRoot = useRef<HTMLDivElement>(null);
   const panels = useMemo(() => smallMultipleSeries(series), [series]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
@@ -312,12 +323,19 @@ export function TableBars({
       if (stored.title !== undefined) setTitleText(stored.title);
       if (stored.answersTitle !== undefined) setAnswersTitle(stored.answersTitle);
       if (stored.valuesTitle !== undefined) setValuesTitle(stored.valuesTitle);
+      if (
+        typeof stored.chartKind === 'string' &&
+        BANNER_CHART_KINDS.some(option => option.value === stored.chartKind)
+      ) {
+        setKind(stored.chartKind as BannerChartKind);
+      }
     }
     setHydrated(true);
   }, [settingsKey]);
   useEffect(() => {
     if (!settingsKey || !hydrated) return;
     saveChartViewSettings(settingsKey, {
+      chartKind: kind,
       dataLabels,
       labelPosition,
       labelDecimals,
@@ -336,6 +354,7 @@ export function TableBars({
   }, [
     settingsKey,
     hydrated,
+    kind,
     dataLabels,
     labelPosition,
     labelDecimals,
@@ -383,23 +402,61 @@ export function TableBars({
       valuesTitle,
     ]
   );
+  useEffect(() => {
+    if (kind !== 'venn' || !datasetId) {
+      setVennChart(null);
+      return;
+    }
+    const columns = [
+      ...new Set(series.map(row => String(row.column || '').trim()).filter(Boolean)),
+    ];
+    if (columns.length < 2 || columns.length > 3) {
+      setVennChart(null);
+      return;
+    }
+    if (series.every(row => row.values.some(cell => cell.bitset))) {
+      setVennChart(null);
+      return;
+    }
+    let cancelled = false;
+    void apiClient.datasets
+      .chartData(datasetId, {
+        kind: 'venn',
+        x: columns[0]!,
+        y: columns[1]!,
+        ...(columns[2] ? { attribute_columns: [columns[2]] } : {}),
+        ...(weightColumn ? { weight_column: weightColumn } : {}),
+      })
+      .then(result => {
+        if (!cancelled && result.chart?.kind === 'venn') setVennChart(result.chart);
+      })
+      .catch(() => {
+        if (!cancelled) setVennChart(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, datasetId, weightColumn, series]);
   const chart = useMemo(
     () =>
       finishBannerChart(
-        chartFromBannerSeries(series, kind, {
-          title,
-          significanceNote,
-          highlightAnswer: activeHighlight,
-          axisLabel,
-          focusLabel: activeMapFocus,
-          pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
-        }),
+        kind === 'venn' && vennChart
+          ? vennChart
+          : chartFromBannerSeries(series, kind, {
+              title,
+              significanceNote,
+              highlightAnswer: activeHighlight,
+              axisLabel,
+              focusLabel: activeMapFocus,
+              pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
+            }),
         titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
         series
       ),
     [
       series,
       kind,
+      vennChart,
       title,
       significanceNote,
       activeHighlight,
@@ -456,7 +513,7 @@ export function TableBars({
   const textScale = CHART_TEXT_SCALES[textSize];
 
   return (
-    <div className="table-chart">
+    <div className="table-chart" ref={chartRoot}>
       <div className="table-chart-head">
         <div className="chart-types" role="group" aria-label="Chart type">
           {BANNER_CHART_KINDS.map(option => {
@@ -518,6 +575,17 @@ export function TableBars({
           })}
         </div>
         <div className="table-chart-head-actions">
+          <Button
+            className="flow-btn"
+            type="button"
+            disabled={!chart}
+            onClick={() => {
+              if (!chart) return;
+              void downloadChartPptx(chart, `${title || 'chart'}.pptx`, chartRoot.current);
+            }}
+          >
+            PowerPoint
+          </Button>
           {kind === 'ranked' && rankedLabels.length > 1 ? (
             <label className="table-chart-highlight">
               <span>Highlight</span>

@@ -3813,7 +3813,7 @@ export function TablesBuilder({
         setChartFreeze({
           series,
           stub,
-          title: String(book?.title || labelFor(stub) || 'Chart'),
+          title: String(title || book?.title || labelFor(stub) || 'Chart'),
           significanceNote: chartSignificanceNote(book),
           runKey: chartViewSettingsKey({
             specId,
@@ -4997,6 +4997,53 @@ export function TablesBuilder({
                         >
                           Export
                         </Button>
+                        <Button
+                          className="flow-btn"
+                          type="button"
+                          onClick={() => {
+                            const chartTitle = String(openSaved?.label || title || 'chart');
+                            const filename = `${chartTitle.replace(/[^\w.-]+/g, ' ').trim() || 'chart'}.pptx`;
+                            if (view === 'chart') {
+                              const root = document.querySelector('.table-chart');
+                              void import('@/lib/chart-pptx')
+                                .then(({ downloadChartPptx, findOpenChartSvg }) => {
+                                  if (!findOpenChartSvg(root) || !chartKind) {
+                                    setError('Open the chart before exporting it to PowerPoint.');
+                                    return;
+                                  }
+                                  return downloadChartPptx(
+                                    { kind: chartKind, title: chartTitle },
+                                    filename,
+                                    root
+                                  );
+                                })
+                                .catch(err =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not export the chart to PowerPoint'
+                                  )
+                                );
+                              return;
+                            }
+                            if (!datasetId || !specId) {
+                              setError('Save the table before exporting.');
+                              return;
+                            }
+                            void downloadExport(
+                              `/datasets/${datasetId}/tables/${specId}/export.pptx`,
+                              filename
+                            ).catch(err =>
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Could not export the table to PowerPoint'
+                              )
+                            );
+                          }}
+                        >
+                          PowerPoint
+                        </Button>
                       </div>
                     </div>
                     {!railReady || opening ? (
@@ -5051,6 +5098,15 @@ export function TablesBuilder({
                                 chartFreeze?.runKey ||
                                 (book.run_id ? String(book.run_id) : undefined),
                             })}
+                            datasetId={datasetId}
+                            weightColumn={
+                              typeof book.resolved_weight === 'string'
+                                ? book.resolved_weight
+                                : typeof (book.weight as { column?: string } | undefined)
+                                      ?.column === 'string'
+                                  ? (book.weight as { column?: string }).column
+                                  : null
+                            }
                             highlightAnswer={
                               typeof book.highlight_answer === 'string'
                                 ? book.highlight_answer
