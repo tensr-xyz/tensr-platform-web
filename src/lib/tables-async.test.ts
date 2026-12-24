@@ -94,6 +94,7 @@ describe('tables-async (TEN-274 / TEN-154 C5)', () => {
   it.each([
     [{ status: 'external', book_url: 'https://s3.example/a.json' }, true],
     [{ status: 'External', book_url: 'https://s3.example/b.json' }, true],
+    [{ status: 'external', result_url: 'https://s3.example/run.json' }, true],
     [{ status: 'external' }, false],
     [{ status: 'pending', run_id: 'r1', book_url: 'https://s3.example/a.json' }, false],
     [{ ok: true, rows: [] }, false],
