@@ -25,7 +25,7 @@ type Props = {
   className?: string;
 };
 
-function wrapLabel(text: string, maxChars: number, maxLines: number): string[] {
+function wrapLabel(text: string, maxChars: number): string[] {
   const value = String(text || '').trim();
   if (!value) return [];
   if (value.length <= maxChars) return [value];
@@ -34,17 +34,15 @@ function wrapLabel(text: string, maxChars: number, maxLines: number): string[] {
   let current = '';
   for (const word of words) {
     const next = current ? `${current} ${word}` : word;
-    if (next.length <= maxChars) {
+    if (!current || next.length <= maxChars) {
       current = next;
       continue;
     }
-    if (current) lines.push(current);
+    lines.push(current);
     current = word;
-    if (lines.length >= maxLines - 1) break;
   }
-  if (lines.length < maxLines && current) lines.push(current);
-  // Never mid-word ellipsis: drop a leftover word rather than crop it.
-  return lines.slice(0, maxLines);
+  if (current) lines.push(current);
+  return lines;
 }
 
 /** Undirected network: labelled nodes and weighted links (rating-battery / edge list). */
@@ -52,19 +50,32 @@ export function NetworkChart({ chart, density = 'inline', className }: Props): R
   const layout = computeLayout(density, density === 'comfortable' ? 880 : 420);
   const width = layout.width;
   const hasNote = Boolean(String(chart.note || '').trim());
+  const fontSize = layout.fontSize;
+  const lineH = fontSize + 2;
+  const nodeR = density === 'comfortable' ? 7 : 6;
+  const labelChars = density === 'comfortable' ? 28 : 22;
+  const wrapped = chart.nodes.map(node => {
+    const shown = String(node.full_label || node.label || node.id).trim();
+    return wrapLabel(shown, labelChars);
+  });
+  const maxLines = Math.max(1, ...wrapped.map(lines => lines.length), 1);
+  const longest = Math.max(0, ...wrapped.flatMap(lines => lines.map(line => line.length)));
+  // Full statements sit on nodes at the plot edge. Keep every wrapped line inside.
+  const halfLabel = Math.ceil((longest * fontSize * 0.58) / 2) + 8;
+  const padL = Math.max(density === 'comfortable' ? 56 : 44, halfLabel);
+  const padR = padL;
+  const padT = Math.max(
+    density === 'comfortable' ? 44 : 34,
+    layout.titleSize + 10 + maxLines * lineH + nodeR
+  );
+  const padB = density === 'comfortable' ? (hasNote ? 52 : 36) : hasNote ? 44 : 28;
   const height = Math.max(
     layout.height,
-    density === 'comfortable' ? (hasNote ? 380 : 340) : hasNote ? 300 : 260
+    density === 'comfortable' ? (hasNote ? 380 : 340) : hasNote ? 300 : 260,
+    padT + padB + 160
   );
-  const padL = density === 'comfortable' ? 56 : 44;
-  const padR = padL;
-  const padT = density === 'comfortable' ? 44 : 34;
-  const padB = density === 'comfortable' ? (hasNote ? 52 : 36) : hasNote ? 44 : 28;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
-  const nodeR = density === 'comfortable' ? 7 : 6;
-  const labelChars = density === 'comfortable' ? 18 : 14;
-  const maxLines = 2;
 
   const pos = new Map<string, { cx: number; cy: number }>();
   for (const node of chart.nodes) {
@@ -137,8 +148,9 @@ export function NetworkChart({ chart, density = 'inline', className }: Props): R
       {chart.nodes.map(node => {
         const point = pos.get(node.id);
         if (!point) return null;
-        const lines = wrapLabel(node.label || node.id, labelChars, maxLines);
-        const tip = String(node.full_label || '').trim();
+        const shown = String(node.full_label || node.label || node.id).trim();
+        const lines = wrapLabel(shown, labelChars);
+        const tip = String(node.full_label || node.label || '').trim();
         const tipDiffers =
           Boolean(tip) &&
           tip.toLowerCase() !==
@@ -156,18 +168,23 @@ export function NetworkChart({ chart, density = 'inline', className }: Props): R
             >
               {tipDiffers ? <title>{tip}</title> : null}
             </circle>
-            {lines.map((line, index) => (
-              <text
-                key={`${node.id}-${index}`}
-                x={point.cx}
-                y={point.cy - nodeR - 6 - (lines.length - 1 - index) * (layout.fontSize + 2)}
-                textAnchor="middle"
-                fill="#1B1C1A"
-                style={{ fontSize: layout.fontSize, fontWeight: 500 }}
-              >
-                {line}
-              </text>
-            ))}
+            {lines.map((line, index) => {
+              const half = (line.length * fontSize * 0.58) / 2;
+              const labelX = Math.min(width - 8 - half, Math.max(8 + half, point.cx));
+              const labelY = point.cy - nodeR - 6 - (lines.length - 1 - index) * lineH;
+              return (
+                <text
+                  key={`${node.id}-${index}`}
+                  x={labelX}
+                  y={labelY}
+                  textAnchor="middle"
+                  fill="#1B1C1A"
+                  style={{ fontSize, fontWeight: 500 }}
+                >
+                  {line}
+                </text>
+              );
+            })}
           </g>
         );
       })}
