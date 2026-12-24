@@ -737,7 +737,14 @@ export function BannerGrid({
   const lettersShown = String(book.significance_display || 'column_letters') === 'column_letters';
   // Paired McNemar letters the stub rows; column slots would mislead (TEN-190).
   const pairedStubLetters = Boolean(book.paired_within_items);
-  const arrowsShown = String(book.significance_display || '') === 'cell_comparisons';
+  const previousWave =
+    String((book.significance_pairs as { mode?: string } | undefined)?.mode || '') ===
+    'previous_wave';
+  const significanceOff = ['none', 'off'].includes(String(book.significance_display || ''));
+  // Treat as wave marks significant steps with arrows, including the default letters grid.
+  const arrowsShown =
+    !significanceOff &&
+    (String(book.significance_display || '') === 'cell_comparisons' || previousWave);
   const stubMeta = ((book.stubs as {
     not_coded?: { unweighted_n?: number };
     source_text_column?: string | null;
@@ -929,7 +936,7 @@ export function BannerGrid({
                                 rowKind={row.kind}
                               />
                               {markLowBase && cell?.low_base ? ' *' : ''}
-                              {arrowsShown && !letter
+                              {arrowsShown && (!letter || previousWave)
                                 ? (() => {
                                     const arrow = arrowForCell(book, row.id, column.id);
                                     return arrow ? (
@@ -2863,7 +2870,10 @@ export function TablesBuilder({
           dataset_id: String(raw.dataset_id || datasetId),
           filename: String(raw.filename || ''),
           number: Number(raw.table_number || raw.number || 0) || undefined,
-          stale: Boolean(raw.stale),
+          stale:
+            Boolean(raw.stale) ||
+            (Array.isArray((raw as { missing_questions?: unknown }).missing_questions) &&
+              ((raw as { missing_questions?: unknown[] }).missing_questions || []).length > 0),
           detail: String(raw.detail || ''),
           parked: Boolean(raw.parked),
           hidden: Boolean(raw.hidden),

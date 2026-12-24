@@ -31,7 +31,10 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { LiveValueChip } from '@/components/flow/report-editor-live-chip';
 import { OutdatedOutputBadge } from '@/components/flow/outdated-output-badge';
-import { slideOutputIsOutdated } from '@/components/flow/report-slide-outdated';
+import {
+  slideOutputIsOutdated,
+  specIdsWithMissingQuestions,
+} from '@/components/flow/report-slide-outdated';
 import { Textarea } from '@/components/ui/textarea';
 import {
   OUTPUT_LANGUAGES,
@@ -2991,6 +2994,11 @@ export function ReportEditor({
   );
   const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
   const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
+  const slideStaleSpecIds = useMemo(() => {
+    const ids = new Set(staleSpecIdSet ? Array.from(staleSpecIdSet) : []);
+    for (const id of specIdsWithMissingQuestions(tableList.data?.specs)) ids.add(id);
+    return ids;
+  }, [staleSpecIdSet, tableList.data]);
   const savedTablesForTips = useMemo<LiveValueSavedTable[]>(
     () =>
       (tableList.data?.specs || []).map(spec => ({
@@ -5364,7 +5372,7 @@ export function ReportEditor({
                       pageTitle={page?.title || ''}
                       savedTables={savedTablesForTips}
                       liveSources={liveSourcesForTips}
-                      staleSpecIds={staleSpecIdSet}
+                      staleSpecIds={slideStaleSpecIds}
                       onUpdateOutdated={onUpdateOutdated}
                       onFollowPageLink={nextId => setPageId(nextId)}
                       onDoubleClick={

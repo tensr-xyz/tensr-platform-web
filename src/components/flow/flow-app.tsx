@@ -7055,8 +7055,10 @@ function ReportScreen({
           .map(row => ({ id: datasetRowId(row), name: datasetFileLabel(row) }))
           .filter(file => file.id)
       );
-      const staleRows = overview.tables.filter(row => row.stale);
-      const liveRows = overview.tables.filter(row => row.spec_id && !row.stale);
+      const tableHeld = (row: { stale?: boolean; missing_questions?: string[] }) =>
+        Boolean(row.stale) || Boolean(row.missing_questions && row.missing_questions.length);
+      const staleRows = overview.tables.filter(tableHeld);
+      const liveRows = overview.tables.filter(row => row.spec_id && !tableHeld(row));
       setExpectedLive(liveRows.length);
       setTablesSettled(false);
       setStaleTables(
