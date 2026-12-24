@@ -190,6 +190,55 @@ describe('ConceptsScreen (J7 / TEN-306 C40)', () => {
     );
   });
 
+  it('opens the timeline on an interview that has mentions', async () => {
+    flowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/concepts')) {
+        return { concepts: [{ id: 'c_a', label: 'Concept A', synonyms: ['quiet'], letter: 'A' }] };
+      }
+      if (path.endsWith('/concepts/analysis')) {
+        return {
+          concepts: [{ id: 'c_a', label: 'Concept A', letter: 'A' }],
+          cards: [{ id: 'c_a', letter: 'A', label: 'Concept A', badge: '2 mentions · 1 people' }],
+          mentions: [{ id: 'm1', concept_id: 'c_a', interview_id: 'talked', text: 'quiet' }],
+          empty_files: [],
+          empty_label: '',
+        };
+      }
+      if (path.includes('/concepts/timeline/talked')) {
+        return {
+          timeline: {
+            title: 'Concept timeline · talked',
+            letter_order: ['A'],
+            rows: [
+              {
+                concept_id: 'c_a',
+                letter: 'A',
+                bands: [{ mention_id: 'm1', start_pct: 10, width_pct: 12, text: 'quiet' }],
+              },
+            ],
+          },
+        };
+      }
+      if (path.includes('/concepts/timeline/')) {
+        return { timeline: { title: 'Concept timeline · empty', letter_order: [], rows: [] } };
+      }
+      return {};
+    });
+
+    render(
+      <ConceptsScreen
+        projectId="proj_1"
+        interviews={[
+          { id: 'silent', filename: 'silent.txt' },
+          { id: 'talked', filename: 'talked.txt' },
+        ]}
+      />
+    );
+
+    expect(await screen.findByText(/Concept timeline · talked/)).toBeTruthy();
+    expect(flowJson).toHaveBeenCalledWith('/api/projects/proj_1/concepts/timeline/talked');
+  });
+
   it('builds synonym blurbs without codes', () => {
     expect(
       conceptSynonymLine({
