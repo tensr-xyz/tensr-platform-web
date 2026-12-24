@@ -1340,6 +1340,65 @@ describe('ReportEditor formatting', () => {
     expect(within(inspector).getByText('Sample size')).toBeTruthy();
   });
 
+  it('QA 21 Dec + Live value binds a row, a column, and a number instead of an amber dash', async () => {
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Live value' }));
+
+    const inspector = screen.getByLabelText('Object inspector');
+    // Read the first paint. A later refresh must not be what fills the binding.
+    expect(within(inspector).getByText('Live value')).toBeTruthy();
+    expect((within(inspector).getByLabelText('Row label') as HTMLInputElement).value).toBe(
+      'Prompted awareness'
+    );
+    expect((within(inspector).getByLabelText('Column label') as HTMLInputElement).value).toBe(
+      'Total'
+    );
+    expect(within(inspector).getByLabelText('Source table')).toBeTruthy();
+    expect(within(inspector).queryByText(/stays amber/)).toBeNull();
+
+    const live = document.querySelector('[data-live="cell"]');
+    expect(live).toBeTruthy();
+    expect(live?.getAttribute('data-stale')).not.toBe('true');
+    expect(live?.textContent || '').toMatch(/62%/);
+    expect(live?.textContent || '').not.toMatch(/—/);
+  });
+
+  it('QA 21 Dec + Live value on a renamed awareness table binds that row on the first paint', async () => {
+    mockedFlowJson.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        const body = await defaultFlowJson(path, init);
+        if (!String(path).includes('/tables/spec-live') || !body || typeof body !== 'object') {
+          return body;
+        }
+        const book = body as {
+          rows?: Array<{ label?: string }>;
+        };
+        return {
+          ...book,
+          rows: (book.rows || []).map((row, index) =>
+            index === 0 ? { ...row, label: 'Heard of the brand' } : row
+          ),
+        };
+      }
+    );
+    renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
+    expect(await screen.findByText('62%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Live value' }));
+
+    const inspector = screen.getByLabelText('Object inspector');
+    expect(within(inspector).getByText('Live value')).toBeTruthy();
+    expect((within(inspector).getByLabelText('Row label') as HTMLInputElement).value).toBe(
+      'Heard of the brand'
+    );
+    expect((within(inspector).getByLabelText('Column label') as HTMLInputElement).value).toBe(
+      'Total'
+    );
+    const live = document.querySelector('[data-live="cell"]');
+    expect(live?.textContent || '').toMatch(/62%/);
+    expect(live?.getAttribute('data-stale')).not.toBe('true');
+  });
+
   it('shows an empty state instead of Loading pages when no document is stored', async () => {
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (String(path).includes('/report/document')) {
