@@ -167,9 +167,13 @@ export async function resolveTablePayload(
     return body;
   }
   opts?.onPending?.({ status: 'pending', result: pending });
+  // Tables stay on screen while the worker builds. Keep this poll short so a
+  // finished book is not held behind the analysis backoff (TEN-253 C11).
   const run = await waitForAnalysisRun(String(pending.run_id), {
     signal: opts?.signal,
     onPending: opts?.onPending,
+    intervalMs: 400,
+    maxIntervalMs: 1000,
   });
   const status = String(run?.status || '').toLowerCase();
   if (status === 'failed') {

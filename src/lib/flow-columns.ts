@@ -715,9 +715,15 @@ function incompleteMultiStem(stem: string): boolean {
     .replace(/[.?…]+$/, '');
   if (!text || stem.trim().endsWith('?')) return false;
   const words = text.split(/\s+/);
-  if (words.length <= 5) return true;
-  return ['of', 'about', 'for', 'to', 'a', 'an', 'the', 'in', 'on', 'with'].includes(
-    words[words.length - 1].toLowerCase()
+  const last = words[words.length - 1].toLowerCase();
+  // A short product name ("MaxDiff task", "Gabor-Granger") is already a title.
+  // Only an unfinished question stem gets the brand tail.
+  if (['of', 'about', 'for', 'to', 'a', 'an', 'the', 'in', 'on', 'with'].includes(last)) {
+    return true;
+  }
+  if (words.length > 5) return false;
+  return /^(how|what|which|who|why|when|where|have|has|had|do|does|did|are|is|was|were|can|could|would|will|should)$/i.test(
+    words[0]
   );
 }
 

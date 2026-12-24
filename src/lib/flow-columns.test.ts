@@ -957,6 +957,80 @@ describe('outline weights and multi stems', () => {
     expect(outline[0].kind).toBe('multi');
     expect(outline[0].label).toBe('Have you heard of…? (Brew & Co, Daily Grind, Bean There)');
   });
+
+  it('keeps Choice + PI set titles plain on the Details outline', () => {
+    const { questionnaireOutline: outlineFn } = jest.requireActual('./flow-columns');
+    const outline = outlineFn(
+      [
+        { name: 'md1', label: 'MaxDiff task 1: item 1 shown' },
+        { name: 'md2', label: 'MaxDiff task 1: most important' },
+        { name: 'cbc1', label: 'CBC task 1 option 1: brand' },
+        { name: 'cbc2', label: 'CBC task 1: which option would you choose?' },
+        { name: 'gg1', label: 'Gabor-Granger: would you buy at £1.49?' },
+        { name: 'gg2', label: 'Gabor-Granger: would you buy at £1.99?' },
+        { name: 'pi1', label: 'How likely would you be to buy Concept A?' },
+        { name: 'pi2', label: 'How likely would you be to buy Concept B?' },
+        { name: 'pi3', label: 'How likely would you be to buy Concept C?' },
+      ],
+      [
+        {
+          id: 'maxdiff',
+          name: 'MaxDiff task',
+          label: 'MaxDiff task',
+          kind: 'grid',
+          columns: ['md1', 'md2'],
+          items: [
+            { column: 'md1', label: 'MaxDiff task 1 - item 1 shown' },
+            { column: 'md2', label: 'MaxDiff task 1 - most important' },
+          ],
+        },
+        {
+          id: 'cbc1',
+          name: 'CBC task 1',
+          label: 'CBC task 1',
+          kind: 'grid',
+          columns: ['cbc1', 'cbc2'],
+          items: [
+            { column: 'cbc1', label: 'CBC task 1 option 1 - brand' },
+            { column: 'cbc2', label: 'CBC task 1 - which option would you choose?' },
+          ],
+        },
+        {
+          id: 'gabor',
+          name: 'Gabor-Granger',
+          label: 'Gabor-Granger',
+          kind: 'multiple_response',
+          columns: ['gg1', 'gg2'],
+          items: [
+            { column: 'gg1', label: 'would you buy at £1.49?' },
+            { column: 'gg2', label: 'would you buy at £1.99?' },
+          ],
+        },
+        {
+          id: 'pi',
+          name: 'How likely would you be to buy Concept',
+          label: 'How likely would you be to buy Concept',
+          kind: 'group',
+          columns: ['pi1', 'pi2', 'pi3'],
+          items: [
+            { column: 'pi1', label: 'A?' },
+            { column: 'pi2', label: 'B?' },
+            { column: 'pi3', label: 'C?' },
+          ],
+        },
+      ]
+    );
+    const labels = outline.map((item: { label: string }) => item.label);
+    expect(labels).toEqual([
+      'MaxDiff task',
+      'CBC task 1',
+      'Gabor-Granger',
+      'How likely would you be to buy Concept',
+    ]);
+    expect(labels.join(' ')).not.toMatch(/…\?/);
+    expect(labels.join(' ')).not.toMatch(/Likely would be/);
+    expect(labels.join(' ')).not.toMatch(/Maxdiff|Cbc/);
+  });
 });
 
 describe('id columns', () => {
