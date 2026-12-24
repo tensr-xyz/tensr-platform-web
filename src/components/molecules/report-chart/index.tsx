@@ -1290,9 +1290,9 @@ function ChartBody({
     const minV = -span - endPad;
     const maxV = span + endPad;
     const legendMax = baseLayout.density === 'comfortable' ? 28 : 16;
-    const labelChars = baseLayout.density === 'comfortable' ? 28 : 18;
+    const labelChars = baseLayout.density === 'comfortable' ? 52 : 36;
     const labelPad = Math.min(
-      180,
+      320,
       Math.max(
         72,
         Math.round(
@@ -1548,9 +1548,9 @@ function ChartBody({
     const endPad = hasLetters || showDataLabels ? Math.max(0.5, (maxRaw - minV) * 0.12) : 0;
     const maxV = maxRaw + endPad;
     const legendMax = baseLayout.density === 'comfortable' ? 28 : 16;
-    const labelChars = baseLayout.density === 'comfortable' ? 28 : 18;
+    const labelChars = baseLayout.density === 'comfortable' ? 52 : 36;
     const labelPad = Math.min(
-      180,
+      320,
       Math.max(
         72,
         Math.round(
@@ -2427,7 +2427,7 @@ function ChartBody({
     const stages = chart.stages;
     const labelChars = layout.density === 'comfortable' ? 28 : 18;
     const labelPad = Math.min(
-      180,
+      320,
       Math.max(
         72,
         Math.round(
@@ -2561,7 +2561,7 @@ function ChartBody({
     const layout = baseLayout;
     const labelChars = layout.density === 'comfortable' ? 28 : 18;
     const labelPad = Math.min(
-      180,
+      320,
       Math.max(
         72,
         Math.round(

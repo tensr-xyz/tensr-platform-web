@@ -188,6 +188,12 @@ export function AnalysisResult({
       : typeof loadedProjectPlaces === 'number' && Number.isFinite(loadedProjectPlaces)
         ? Math.max(0, Math.min(6, Math.round(loadedProjectPlaces)))
         : resolvedDecimalPlaces({ decimalPlaces: null }, styleId);
+  // QA 24 Dec: shares follow the lead at 1 decimal until the project sets places.
+  const sharePlaces =
+    typeof decimalOverride === 'number' ||
+    (typeof loadedProjectPlaces === 'number' && Number.isFinite(loadedProjectPlaces))
+      ? places
+      : 1;
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportNote, setExportNote] = useState('');
@@ -722,7 +728,7 @@ export function AnalysisResult({
                       >
                         {cellIndex === 0
                           ? value
-                          : formatDecimalText(value, places, columns[cellIndex] || '')}
+                          : formatDecimalText(value, sharePlaces, columns[cellIndex] || '')}
                       </td>
                     ))}
                   </tr>

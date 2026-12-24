@@ -111,6 +111,14 @@ export function pageHasUndersizedPrimaryTable(page: ReportPage | null | undefine
   const primary = tables.reduce((best, obj) => (area(obj.frame) > area(best.frame) ? obj : best));
   if (primary.frame.h < MIN_TABLE_HEIGHT) return true;
   if (primary.frame.y >= MIDSLIDE_TABLE_Y && primary.frame.h < READABLE_TABLE_HEIGHT) return true;
+  // QA 24 Dec: a short table near the top, with the rest of the slide empty,
+  // is still unreadable. Height under the readable floor is enough.
+  if (
+    primary.frame.h < READABLE_TABLE_HEIGHT &&
+    PAGE_BOTTOM - (primary.frame.y + primary.frame.h) > 0.25
+  ) {
+    return true;
+  }
   return false;
 }
 

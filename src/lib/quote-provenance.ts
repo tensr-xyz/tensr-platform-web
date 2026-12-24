@@ -33,6 +33,7 @@ export type ProvenanceQuote = {
   provenance?: QuoteProvenance;
   open_target?: QuoteOpenTarget | null;
   interview_id?: string | null;
+  question?: string | null;
 };
 
 export function quoteProvenanceLabel(quote: ProvenanceQuote): string {

@@ -17,6 +17,7 @@ describe('QualMixedAnswer', () => {
               interviews: '2 of 3',
               survey_percent: 33.3,
               sig_letter: 'a',
+              based_on: ['Why did you switch?'],
             },
           ],
           quotes: [
@@ -43,5 +44,6 @@ describe('QualMixedAnswer', () => {
     expect(screen.getByTestId('qual-mixed-quotes')).toHaveTextContent(
       'I want to switch for the price.'
     );
+    expect(screen.getByTestId('qual-mixed-based')).toHaveTextContent('Based on Why did you switch?');
   });
 });
