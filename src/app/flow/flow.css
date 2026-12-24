@@ -2010,10 +2010,18 @@ body:has(.flow) [data-radix-popper-content-wrapper],
 }
 
 .tables-foot {
-  height: 32px;
-  padding: 0 16px;
+  min-height: 32px;
+  height: auto;
+  padding: 6px 16px;
   background: var(--color-well);
   border-top: 1px solid var(--color-line);
+  white-space: normal;
+}
+
+.tables-foot > span:first-child {
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
 }
 
 .tables-agent-head {
@@ -9045,9 +9053,22 @@ a.chat-result-top {
 
 .themes-weight {
   width: auto;
-  max-width: 180px;
+  min-width: 12rem;
+  max-width: none;
   height: 28px;
   font-size: 12px;
+}
+
+.themes-weight > span {
+  overflow: visible;
+  display: inline;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.themes-footer {
+  margin: 8px 0 0;
+  white-space: normal;
 }
 
 .themes-add {

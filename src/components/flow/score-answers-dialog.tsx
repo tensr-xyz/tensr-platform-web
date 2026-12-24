@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,6 +38,7 @@ export function ScoreAnswersDialog({
   weightColumns,
   contextColumns,
   initialColumn,
+  initialWeight = '',
   initialKind = 'sentiment',
   open,
   onOpenChange,
@@ -48,6 +49,7 @@ export function ScoreAnswersDialog({
   weightColumns: { value: string; label: string }[];
   contextColumns?: { value: string; label: string }[];
   initialColumn?: string;
+  initialWeight?: string;
   initialKind?: ClassifierKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -64,6 +66,11 @@ export function ScoreAnswersDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<ScoreProgress | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setWeight(initialWeight);
+  }, [open, initialWeight]);
 
   const blocker = scoreAnswersBlocker({ textColumn: column, kind, labelsText, confirmed });
 
