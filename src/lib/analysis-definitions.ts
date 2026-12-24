@@ -1335,6 +1335,7 @@ export function buildBodyFromForm(form: AnalysisFormState): Record<string, unkno
       confidence_level: confidenceLevelNumber(confidenceLevel),
       include_constant: regressionIncludeConstant,
       ...(regressionRobustSe !== 'none' ? { robust_se: regressionRobustSe } : {}),
+      weight: form.weightCol.trim() || 'none',
     };
   }
   if (analysis === 'compare_models' || analysis === 'ensemble_models') {
