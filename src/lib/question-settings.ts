@@ -1,4 +1,4 @@
-/** Logic behind the question settings drawer on Details (TEN-163). Labels only, never codes in copy. */
+/** Logic behind the question settings drawer on Details (TEN-163). */
 
 export type StructureOption = {
   id: string;
@@ -19,6 +19,8 @@ export type ValuesPayload = {
 
 export type AnswerRow = {
   code: string;
+  /** Code as loaded. A code edit is measured against this. */
+  originalCode?: string;
   label: string;
   people: number | null;
   missing: boolean;
@@ -28,6 +30,7 @@ export type ValueAttributeEdit = {
   labels: Record<string, string>;
   missing: string[];
   not_missing: string[];
+  codes: Record<string, string>;
 };
 
 /** Normalise "1", "1.0" and 1 to one code string so labels and counts line up. */
@@ -56,6 +59,7 @@ export function answerRows(payload: ValuesPayload | null | undefined): AnswerRow
   for (const code of flagged) if (!codes.includes(code)) codes.push(code);
   return codes.map(code => ({
     code,
+    originalCode: code,
     label: labels.get(code) ?? '',
     people: counts.has(code) ? (counts.get(code) as number) : null,
     missing: flagged.has(code),
@@ -65,14 +69,17 @@ export function answerRows(payload: ValuesPayload | null | undefined): AnswerRow
 /** Only what the user changed: new labels, and codes newly flagged or cleared. */
 export function valueAttributeEdit(before: AnswerRow[], after: AnswerRow[]): ValueAttributeEdit {
   const original = new Map(before.map(row => [row.code, row]));
-  const edit: ValueAttributeEdit = { labels: {}, missing: [], not_missing: [] };
+  const edit: ValueAttributeEdit = { labels: {}, missing: [], not_missing: [], codes: {} };
   for (const row of after) {
-    const prior = original.get(row.code);
+    const priorKey = row.originalCode || row.code;
+    const prior = original.get(priorKey) || original.get(row.code);
     if (!prior) continue;
+    const nextCode = codeKey(row.code);
+    if (nextCode && nextCode !== codeKey(prior.code)) edit.codes[prior.code] = nextCode;
     const label = row.label.replace(/\s+/g, ' ').trim();
-    if (label && label !== prior.label) edit.labels[row.code] = label;
-    if (row.missing && !prior.missing) edit.missing.push(row.code);
-    if (!row.missing && prior.missing) edit.not_missing.push(row.code);
+    if (label && label !== prior.label) edit.labels[prior.code] = label;
+    if (row.missing && !prior.missing) edit.missing.push(nextCode || prior.code);
+    if (!row.missing && prior.missing) edit.not_missing.push(nextCode || prior.code);
   }
   return edit;
 }
@@ -134,7 +141,10 @@ export function pasteSummary(result: PasteResult | null | undefined): string {
 
 export function hasValueAttributeEdit(edit: ValueAttributeEdit): boolean {
   return (
-    Object.keys(edit.labels).length > 0 || edit.missing.length > 0 || edit.not_missing.length > 0
+    Object.keys(edit.labels).length > 0 ||
+    Object.keys(edit.codes).length > 0 ||
+    edit.missing.length > 0 ||
+    edit.not_missing.length > 0
   );
 }
 
