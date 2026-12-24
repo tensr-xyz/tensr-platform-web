@@ -14,10 +14,187 @@ export type ChoiceRole =
   | 'segment'
   | 'ignore';
 
-export type ChoiceColumn = string | ({ name: string } & ColumnKindRecord);
+export type ChoiceColumn = string | ({ name: string; label?: string | null } & ColumnKindRecord);
 
 function choiceColumnName(column: ChoiceColumn): string {
   return typeof column === 'string' ? column : String(column.name || '');
+}
+
+function choiceColumnLabel(column: ChoiceColumn): string {
+  if (typeof column === 'string') return '';
+  return String(column.label || '').trim();
+}
+
+function attributeSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
+export type WideCbcLayout = {
+  choiceColumns: string[];
+  attributeColumns: string[];
+  attributeNames: string[];
+};
+
+/**
+ * A wide choice file stores one choice column and the option attributes for each task.
+ * The stored question label names the task. When the file has no label, the design
+ * column name is the same structure. MaxDiff, pricing, and purchase-intent labels do not match.
+ */
+export function wideCbcLayout(columns: ChoiceColumn[]): WideCbcLayout | null {
+  const choices = new Map<number, string>();
+  const attributes = new Map<string, { task: number; alt: number; name: string }>();
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    const label = choiceColumnLabel(column);
+    const choiceLabel = label.match(/^CBC task\s+(\d+)\s*:\s*which option\b/i);
+    const choiceName = name.match(/^cbc_t(\d+)_choice$/i);
+    const choiceTask = choiceLabel
+      ? Number(choiceLabel[1])
+      : choiceName
+        ? Number(choiceName[1])
+        : NaN;
+    if (Number.isFinite(choiceTask)) {
+      choices.set(choiceTask, name);
+      continue;
+    }
+    const attrLabel = label.match(/^CBC task\s+(\d+)\s+option\s+(\d+)\s*:\s*(.+)$/i);
+    const attrName = name.match(/^cbc_t(\d+)_alt(\d+)_([A-Za-z0-9_]+)$/i);
+    if (attrLabel) {
+      attributes.set(name, {
+        task: Number(attrLabel[1]),
+        alt: Number(attrLabel[2]),
+        name: attributeSlug(attrLabel[3]),
+      });
+    } else if (attrName) {
+      attributes.set(name, {
+        task: Number(attrName[1]),
+        alt: Number(attrName[2]),
+        name: attributeSlug(attrName[3]),
+      });
+    }
+  }
+  if (choices.size < 2 || attributes.size < 4) return null;
+  const tasks = [...choices.keys()].sort((a, b) => a - b);
+  const attributeNames = [
+    ...new Set(
+      [...attributes.values()]
+        .filter(item => item.task === tasks[0] && item.alt === 1)
+        .map(item => item.name)
+        .filter(Boolean)
+    ),
+  ];
+  if (!attributeNames.length) return null;
+  for (const task of tasks) {
+    const alts = new Set(
+      [...attributes.values()].filter(item => item.task === task).map(item => item.alt)
+    );
+    if (alts.size < 2) return null;
+    for (const alt of alts) {
+      const names = new Set(
+        [...attributes.values()]
+          .filter(item => item.task === task && item.alt === alt)
+          .map(item => item.name)
+      );
+      if (attributeNames.some(attribute => !names.has(attribute))) return null;
+    }
+  }
+  return {
+    choiceColumns: tasks.map(task => choices.get(task) as string),
+    attributeColumns: [...attributes.keys()],
+    attributeNames,
+  };
+}
+
+/** Starting roles for the conjoint dialog. A wide choice file marks every task. */
+export function suggestConjointRoles(columns: ChoiceColumn[]): Record<string, ChoiceRole> {
+  const base = suggestChoiceRoles(columns);
+  const layout = wideCbcLayout(columns);
+  if (!layout) return base;
+  const choices = new Set(layout.choiceColumns);
+  const attributes = new Set(layout.attributeColumns);
+  const roles: Record<string, ChoiceRole> = {};
+  for (const column of columns) {
+    const name = choiceColumnName(column);
+    if (!name) continue;
+    if (base[name] === 'weight') roles[name] = 'weight';
+    else if (choices.has(name)) roles[name] = 'chosen';
+    else if (attributes.has(name)) roles[name] = 'attribute';
+    else if (typeof column !== 'string' && columnKind(column) === 'id') roles[name] = 'respondent';
+    else roles[name] = 'ignore';
+  }
+  return roles;
+}
+
+/** Why conjoint Run stays off. Null means the mapping can run. */
+export function conjointMappingProblem(
+  roles: Record<string, ChoiceRole>,
+  columns: ChoiceColumn[]
+): string | null {
+  const layout = wideCbcLayout(columns);
+  if (layout) {
+    if (layout.choiceColumns.some(column => roles[column] !== 'chosen')) {
+      return 'Mark every choice task as chosen';
+    }
+    const chosen = Object.entries(roles)
+      .filter(([, role]) => role === 'chosen')
+      .map(([column]) => column);
+    if (chosen.some(column => !layout.choiceColumns.includes(column))) {
+      return 'Only the choice tasks are chosen';
+    }
+    const attributes = Object.entries(roles)
+      .filter(([, role]) => role === 'attribute')
+      .map(([column]) => column);
+    if (attributes.some(column => !layout.attributeColumns.includes(column))) {
+      return 'Only the choice attributes are attributes';
+    }
+    if (!layout.attributeColumns.some(column => roles[column] === 'attribute')) {
+      return 'Mark chosen, task, and at least one attribute';
+    }
+    return null;
+  }
+  const has = (role: ChoiceRole) => Object.values(roles).includes(role);
+  if (!has('chosen') || !has('task') || !has('attribute')) {
+    return 'Mark chosen, task, and at least one attribute';
+  }
+  const chosen = Object.values(roles).filter(role => role === 'chosen').length;
+  if (chosen !== 1) return 'Mark one chosen column';
+  return null;
+}
+
+/** Body for a conjoint run. A wide choice file asks the API to stack every task. */
+export function conjointAnalyzeBody(input: {
+  roles: Record<string, ChoiceRole>;
+  columns: ChoiceColumn[];
+  priceAttribute?: string;
+  segment?: string;
+}): Record<string, unknown> {
+  const named = (role: ChoiceRole) =>
+    Object.entries(input.roles).find(([, value]) => value === role)?.[0];
+  const layout = wideCbcLayout(input.columns);
+  if (layout && !conjointMappingProblem(input.roles, input.columns)) {
+    const body: Record<string, unknown> = {
+      chosen_column: 'chosen',
+      profile_id_column: 'task_key',
+      attribute_columns: layout.attributeNames,
+      respondent_column: named('respondent'),
+      price_attribute:
+        input.priceAttribute || (layout.attributeNames.includes('price') ? 'price' : undefined),
+      segment_column: input.segment || named('segment') || undefined,
+    };
+    const weight = named('weight');
+    if (weight) body.weight_column = weight;
+    return body;
+  }
+  return conjointBodyFromRoles(input.roles, {
+    layout: 'long',
+    priceAttribute: input.priceAttribute,
+    segment: input.segment,
+  });
 }
 
 /**

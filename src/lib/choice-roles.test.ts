@@ -5,10 +5,13 @@ import {
   CHOICE_VARIABLE_GROUPS,
   choiceVariablesBody,
   choiceVariablesProblem,
+  conjointAnalyzeBody,
   conjointBodyFromRoles,
+  conjointMappingProblem,
   maxdiffAnalyzeBody,
   rolesFromSavedChoiceBody,
   suggestChoiceRoles,
+  suggestConjointRoles,
 } from './choice-roles';
 
 describe('choice column roles', () => {
@@ -25,6 +28,41 @@ describe('choice column roles', () => {
       set_2: 'attribute',
       notes: 'attribute',
     });
+  });
+
+  it('marks every wide choice task and leaves MaxDiff and purchase intent unused', () => {
+    const columns = [
+      { name: 'resp_id', label: 'Respondent ID', role: 'id' },
+      { name: 'weight', label: 'Weight', column_kind: 'weight' },
+      { name: 'md_t1_best', label: 'MaxDiff task 1: most important' },
+      { name: 'pi_concept_A', label: 'How likely would you be to buy Concept A?' },
+      { name: 'cbc_t1_alt1_brand', label: 'CBC task 1 option 1: brand' },
+      { name: 'cbc_t1_alt1_price', label: 'CBC task 1 option 1: price' },
+      { name: 'cbc_t1_alt2_brand', label: 'CBC task 1 option 2: brand' },
+      { name: 'cbc_t1_alt2_price', label: 'CBC task 1 option 2: price' },
+      { name: 'cbc_t1_choice', label: 'CBC task 1: which option would you choose?' },
+      { name: 'cbc_t2_alt1_brand', label: 'CBC task 2 option 1: brand' },
+      { name: 'cbc_t2_alt1_price', label: 'CBC task 2 option 1: price' },
+      { name: 'cbc_t2_alt2_brand', label: 'CBC task 2 option 2: brand' },
+      { name: 'cbc_t2_alt2_price', label: 'CBC task 2 option 2: price' },
+      { name: 'cbc_t2_choice', label: 'CBC task 2: which option would you choose?' },
+    ];
+    const roles = suggestConjointRoles(columns);
+    expect(roles.md_t1_best).toBe('ignore');
+    expect(roles.pi_concept_A).toBe('ignore');
+    expect(roles.cbc_t1_choice).toBe('chosen');
+    expect(roles.cbc_t2_choice).toBe('chosen');
+    expect(roles.cbc_t1_alt1_brand).toBe('attribute');
+    expect(roles.weight).toBe('weight');
+    expect(roles.resp_id).toBe('respondent');
+    expect(conjointMappingProblem(roles, columns)).toBeNull();
+    expect(conjointMappingProblem({ ...roles, pi_concept_A: 'attribute' }, columns)).toBe(
+      'Only the choice attributes are attributes'
+    );
+    expect(conjointMappingProblem({ ...roles, cbc_t2_choice: 'ignore' }, columns)).toBe(
+      'Mark every choice task as chosen'
+    );
+    expect(conjointAnalyzeBody({ roles, columns }).attribute_columns).toEqual(['brand', 'price']);
   });
 
   it('marks a weight from the API record, not from the name', () => {
