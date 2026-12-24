@@ -47,6 +47,10 @@ The base branch is `development` (the Vercel preview branch). `main` is producti
 - `playwright.config.ts` serves on 3000 and `playwright.auth.config.ts` on 3001, and both reuse a server that is already listening. If another agent holds the port, do not stop it and do not test against it; leave Playwright to CI or point a throwaway config at a free port.
 - Never dispatch `deploy-prod` in `tensr-api`.
 
+## Ticket checks
+
+Only numbered criteria count. Do not trust an Agent recheck. Recheck the criterion against current `development`. Last QA is the trusted result. A ticked box means a live QA pass. Check what is already built before building anything. Never move a ticket to Done. Live QA is Oliver's. Live QA uses localhost:3000 against the deployed dev API. Agents do not bind port 3000, and they never point the UI at a local API.
+
 ## Assistant contract
 
 Clarification goes through `ask_clarifying_question` only (`tensr-api/app/assistant/agent_tools.py`). `force_clarify` reasons stay the closed set in `assess_turn_clarity` (`tensr-api/app/assistant/agent_clarity.py`): `empty_message`, `greeting_no_task`, `underspecified_run`, `underspecified_significance`, `underspecified_groups`, `column_clarification_reply`, `low_clarity`.
