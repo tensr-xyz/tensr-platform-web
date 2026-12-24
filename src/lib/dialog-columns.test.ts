@@ -44,6 +44,8 @@ describe('columnOptions', () => {
       label: 'mystery',
       numeric: true,
       valueLabelCount: 0,
+      valueLabels: {},
+      weight: false,
     });
   });
 });

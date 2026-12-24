@@ -37,7 +37,43 @@ export type ColumnOption = {
   numeric: boolean;
   /** How many stored answer labels the column has. Zero when the file stores none. */
   valueLabelCount: number;
+  /** Stored answer labels, keyed by the code. Empty when the file stores none. */
+  valueLabels: Record<string, string>;
+  /** True when the dataset stamps this column as a weight. */
+  weight: boolean;
 };
+
+/** Same negated ends the purchase-intent calibration uses to read a buy scale. */
+const NEGATED_INTENT =
+  /\b(not|never|no|none|won'?t|wouldn'?t|unlikely|definitely\s+not|neither|nor|dis\w+)\b/i;
+
+function numericLabelOrder(labels: Record<string, string>): string[] {
+  const rows: { code: number; label: string }[] = [];
+  for (const [raw, label] of Object.entries(labels)) {
+    const code = Number(raw);
+    const text = label.trim();
+    if (!Number.isFinite(code) || !text) continue;
+    rows.push({ code, label: text });
+  }
+  rows.sort((a, b) => a.code - b.code);
+  return rows.map(row => row.label);
+}
+
+/** A 5-point scale whose answer labels run from a negated end to a positive end. */
+export function isIntentScale(option: ColumnOption): boolean {
+  if (option.weight) return false;
+  const ordered = numericLabelOrder(option.valueLabels);
+  if (ordered.length !== 5) return false;
+  const lowNegated = NEGATED_INTENT.test(ordered[0]);
+  const highNegated = NEGATED_INTENT.test(ordered[ordered.length - 1]);
+  return lowNegated !== highNegated;
+}
+
+function isWeightColumn(column: SchemaColumn | undefined): boolean {
+  if (!column) return false;
+  const marks = [column.role, column.column_kind, column.column_type, column.type];
+  return marks.some(mark => (mark ?? '').toString().trim().toLowerCase() === 'weight');
+}
 
 /**
  * Options for the given column names, in order, using the schema's labels and types.
@@ -53,11 +89,20 @@ export function columnOptions(
     const column = byName.get(name);
     const label = (column?.label ?? '').toString().trim();
     const labels = column?.value_labels;
+    const valueLabels: Record<string, string> = {};
+    if (labels) {
+      for (const [code, text] of Object.entries(labels)) {
+        if (text == null) continue;
+        valueLabels[String(code)] = String(text);
+      }
+    }
     return {
       name,
       label: label || name,
       numeric: schema ? (column ? column.type === 'numeric' : true) : false,
       valueLabelCount: labels ? Object.keys(labels).length : 0,
+      valueLabels,
+      weight: isWeightColumn(column),
     };
   });
 }
@@ -73,9 +118,7 @@ export function optionsForKind(
   kind: DialogColumnKind = 'any'
 ): ColumnOption[] {
   if (kind === 'volume') return options.filter(option => option.numeric);
-  if (kind === 'intent') {
-    return options.filter(option => option.valueLabelCount === 5);
-  }
+  if (kind === 'intent') return options.filter(isIntentScale);
   return [...options];
 }
 
