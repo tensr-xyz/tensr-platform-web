@@ -4,7 +4,7 @@
  */
 
 import { bannerBookFromPublicRun } from '@/lib/public-share-banner-book';
-import { cellValueText, type TextBinding } from '@/lib/report-document';
+import { cellValueText, sampleSizeDescriptionText, type TextBinding } from '@/lib/report-document';
 import type { PublicSharePageObject, PublicShareReportPage } from '@/lib/public-share';
 
 function asBinding(raw: unknown): TextBinding | null {
@@ -31,6 +31,15 @@ function asBinding(raw: unknown): TextBinding | null {
   };
 }
 
+function bookForRun(
+  runs: Record<string, Record<string, unknown>>,
+  key: string | null | undefined
+): Record<string, unknown> | null {
+  const id = String(key || '').trim();
+  if (!id) return null;
+  return bannerBookFromPublicRun(runs[id]);
+}
+
 function bookForBinding(
   binding: TextBinding,
   objects: PublicSharePageObject[],
@@ -43,8 +52,32 @@ function bookForBinding(
     if (runId) keys.unshift(runId);
   }
   for (const key of keys) {
-    const book = bannerBookFromPublicRun(runs[key]);
+    const book = bookForRun(runs, key);
     if (book) return book;
+  }
+  // QA 17 Dec: published live values store only table_spec_id. Public runs are
+  // keyed by the page table's run_id, so follow that table's book.
+  const specId = String(binding.tableSpecId || '').trim();
+  if (specId) {
+    const matched = objects.find(
+      obj => obj.kind === 'table' && String(obj.table_spec_id || '').trim() === specId
+    );
+    const matchedBook = bookForRun(runs, matched?.run_id);
+    if (matchedBook) return matchedBook;
+    // Older published payloads omitted table_spec_id on the table. One pinned
+    // table on the page is the Reach overview shape QA opened.
+    const tableRunIds = [
+      ...new Set(
+        objects
+          .filter(obj => obj.kind === 'table')
+          .map(obj => String(obj.run_id || '').trim())
+          .filter(Boolean)
+      ),
+    ];
+    if (tableRunIds.length === 1) {
+      const onlyBook = bookForRun(runs, tableRunIds[0]);
+      if (onlyBook) return onlyBook;
+    }
   }
   return null;
 }
@@ -55,22 +88,9 @@ function resolveBindingText(
   runs: Record<string, Record<string, unknown>>
 ): string {
   if (binding.kind === 'sample_size') {
-    for (const key of [binding.runId, binding.pinId, binding.tableSpecId].filter(
-      Boolean
-    ) as string[]) {
-      const run = runs[key];
-      const filter = run?.viewer_filter;
-      if (filter && typeof filter === 'object') {
-        const base = Number((filter as { base_n?: unknown }).base_n);
-        if (Number.isFinite(base) && base > 0) return String(Math.round(base));
-      }
-      const book = bannerBookFromPublicRun(run);
-      const total = (
-        book?.banner_columns as { id?: string; bases?: { unweighted_n?: number } }[] | undefined
-      )?.find(col => String(col.id || '') === 'total');
-      const n = total?.bases?.unweighted_n;
-      if (typeof n === 'number' && n > 0) return String(Math.round(n));
-    }
+    const book = bookForBinding(binding, objects, runs);
+    const line = sampleSizeDescriptionText(book);
+    if (line) return line;
     return '';
   }
   if (binding.kind !== 'cell') return '';

@@ -195,6 +195,97 @@ describe('refreshPublicReportLiveText (TEN-152 C2)', () => {
     expect(texts[2]).toMatch(/44\.5/);
   });
 
+  it('QA 17 Dec published Reach overview updates a tableSpecId-only live value and does not paint a bare base n', () => {
+    // Exact published FT payload shape: live run bound only by table_spec_id,
+    // page table keyed by run_id, books keyed by run_id. Baked 14.2% is the
+    // stuck editor value. All-view book is 43.2%; a country pick is 69.2%.
+    const specId = '27eb02dc4a7a3b5fecd9838fc5e9f777';
+    const runId = 'a3041d4f-d259-46cf-a7da-99e7df685d39';
+    const pages = [
+      {
+        id: 'reach',
+        title: 'Reach overview',
+        objects: [
+          {
+            id: 'obj-3e1a23fd14',
+            kind: 'table',
+            run_id: runId,
+          },
+          {
+            id: 'obj-94812b1fd2',
+            kind: 'text',
+            text: 'Top 14.2% two box is among readers x',
+            runs: [
+              { text: 'Top ' },
+              {
+                text: '14.2%',
+                binding: {
+                  kind: 'cell',
+                  table_spec_id: specId,
+                  row_key: 'Financial Times',
+                  col_key: 'Total',
+                  stat: 'percent',
+                },
+              },
+              { text: ' two box is among readers x' },
+            ],
+          },
+          {
+            id: 'obj-qvb7fi1ctc',
+            kind: 'text',
+            text: 'Sample size',
+            binding: {
+              kind: 'sample_size',
+              source_object_id: 'obj-3e1a23fd14',
+              run_id: runId,
+              pin_id: `pin-${runId}`,
+            },
+          },
+        ],
+      },
+    ];
+    const book = (percent: number, unweighted: number, weighted: number) => ({
+      result: {
+        base_label: `Base: answered · ${weighted.toLocaleString('en-GB')} weighted (unweighted ${unweighted.toLocaleString('en-GB')})`,
+        banner_columns: [
+          {
+            id: 'total',
+            label: 'Total',
+            bases: { unweighted_n: unweighted, weighted_n: weighted },
+          },
+        ],
+        rows: [
+          {
+            id: 'ft',
+            label: 'Financial Times',
+            cells: [{ banner_id: 'total', percent }],
+          },
+        ],
+      },
+    });
+
+    const allView = refreshPublicReportLiveText(pages, {
+      [runId]: book(43.17608994968439, 4875, 6522467),
+    });
+    const live = allView[0]?.objects?.find(obj => obj.id === 'obj-94812b1fd2');
+    const base = allView[0]?.objects?.find(obj => obj.id === 'obj-qvb7fi1ctc');
+    expect(live?.text || '').toMatch(/43\.2%/);
+    expect(live?.text || '').not.toMatch(/14\.2%/);
+    expect(live?.runs?.[1]?.text || '').toMatch(/43\.2%/);
+    expect(String(base?.text || '')).not.toBe('4875');
+    expect(String(base?.text || '')).not.toBe('4,875');
+    expect(String(base?.text || '')).toMatch(/Base:/);
+    expect(String(base?.text || '')).toMatch(/4,?875/);
+
+    const uk = refreshPublicReportLiveText(pages, {
+      [runId]: book(69.19480962420033, 946, 548637),
+    });
+    const ukLive = uk[0]?.objects?.find(obj => obj.id === 'obj-94812b1fd2');
+    expect(ukLive?.text || '').toMatch(/69\.2%/);
+    expect(ukLive?.text || '').not.toMatch(/14\.2%/);
+    expect(ukLive?.text || '').not.toMatch(/43\.2%/);
+  });
+
   it('refreshes mid-sentence runs with bindings', () => {
     const pages = [
       {
