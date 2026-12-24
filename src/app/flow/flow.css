@@ -10905,9 +10905,17 @@ video.interviews-player {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   font-size: 14px;
   line-height: 21px;
   color: var(--color-ink);
+  white-space: normal;
+}
+
+.interviews-quote > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .interviews-passage[data-coded] .interviews-quote {

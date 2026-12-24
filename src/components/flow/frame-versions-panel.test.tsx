@@ -132,6 +132,23 @@ describe('FrameVersionsPanel (I9 / TEN-303 C13)', () => {
     });
   });
 
+  it('does not call the frame locked before a version is locked', async () => {
+    flowJson.mockImplementation((path: string) => {
+      if (String(path).includes('open-end-frames')) return Promise.resolve({ frames: [] });
+      return Promise.resolve({ versions: [], locked: null, hint: 'Lock a frame first.' });
+    });
+
+    render(<FrameVersionsPanel projectId="proj-unlocked" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /No locked frame yet/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/With this locked frame/i)).toBeNull();
+    expect(
+      screen.getByText(/not coded until you use Code with project frame/i)
+    ).toBeInTheDocument();
+  });
+
   it('empty state offers import, draft, and reuse to lock a shared frame', async () => {
     let lockedNow = false;
     const lockedPayload = {

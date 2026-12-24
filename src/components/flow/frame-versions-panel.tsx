@@ -191,17 +191,26 @@ export function FrameVersionsPanel({
         <h2 className="frame-versions-title">{headline}</h2>
       </header>
 
-      <div className="frame-versions-impact">
-        <p className="frame-versions-section-label">With this locked frame</p>
-        <div className="frame-versions-row">
-          <span>Existing codes</span>
-          <span className="frame-versions-ok">unchanged</span>
+      {locked ? (
+        <div className="frame-versions-impact">
+          <p className="frame-versions-section-label">With this locked frame</p>
+          <div className="frame-versions-row">
+            <span>Existing codes</span>
+            <span className="frame-versions-ok">unchanged</span>
+          </div>
+          <div className="frame-versions-row">
+            <span>New interviews</span>
+            <span>coded with locked version</span>
+          </div>
         </div>
-        <div className="frame-versions-row">
-          <span>New interviews</span>
-          <span>coded with locked version</span>
+      ) : (
+        <div className="frame-versions-impact">
+          <p className="frame-versions-section-label">No locked frame</p>
+          <p className="frame-versions-hint">
+            Interviews already in the project are not coded until you use Code with project frame.
+          </p>
         </div>
-      </div>
+      )}
 
       <div className="frame-versions-list">
         <p className="frame-versions-section-label">Versions</p>
