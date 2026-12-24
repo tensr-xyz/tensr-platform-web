@@ -8,7 +8,14 @@ export type ResponsesPrepOpId =
   | 'cut_off'
   | 'exclude_from_averages'
   | 'filter_by_question'
-  | 'hide_uninteresting';
+  | 'hide_uninteresting'
+  | 'split_sample'
+  | 'clear_missing'
+  | 'add_empty'
+  | 'combine_by_value'
+  | 'make_unique_ids'
+  | 'delete_pii'
+  | 'random_subset';
 
 export type ResponsesPrepOp = {
   id: ResponsesPrepOpId;
@@ -21,6 +28,14 @@ export type ResponsesPrepOp = {
   promptByQuestion?: boolean;
   /** Whole-file op: ignore the clicked column. */
   wholeFile?: boolean;
+  /** Prompt for one typed label (empty category, missing value). */
+  promptLabel?: boolean;
+  /** Prompt for answers to combine. */
+  promptCombine?: boolean;
+  /** Prompt for subset size and optional seed. */
+  promptSubset?: boolean;
+  /** Detect personal-data columns, then confirm before delete. */
+  confirmPii?: boolean;
 };
 
 /** Menu entries QA expects: Filter, Set missing, Hide empty, Merge Other, Cut-off (+ C8–C10). */
@@ -69,6 +84,49 @@ export const RESPONSES_PREP_OPS: ResponsesPrepOp[] = [
     pathSegment: 'hide-uninteresting',
     wholeFile: true,
   },
+  {
+    id: 'split_sample',
+    label: 'Train / test split',
+    pathSegment: 'split-sample',
+    wholeFile: true,
+  },
+  {
+    id: 'clear_missing',
+    label: 'Turn missing off',
+    pathSegment: 'clear-missing-value',
+    promptLabel: true,
+  },
+  {
+    id: 'add_empty',
+    label: 'Add empty',
+    pathSegment: 'add-empty-category',
+    promptLabel: true,
+  },
+  {
+    id: 'combine_by_value',
+    label: 'Combine by value',
+    pathSegment: 'combine-by-value',
+    promptCombine: true,
+  },
+  {
+    id: 'make_unique_ids',
+    label: 'Make unique IDs',
+    pathSegment: 'make-unique-ids',
+  },
+  {
+    id: 'delete_pii',
+    label: 'Delete personal data',
+    pathSegment: 'delete-pii',
+    wholeFile: true,
+    confirmPii: true,
+  },
+  {
+    id: 'random_subset',
+    label: 'Random subset',
+    pathSegment: 'random-subset',
+    wholeFile: true,
+    promptSubset: true,
+  },
 ];
 
 /** Reorder moves for filters / weights / hidden (C10). */
@@ -104,8 +162,20 @@ export function responsesPrepOpBody(
   answers?: string[],
   by?: string
 ): Record<string, unknown> | null {
+  if (op.confirmPii) {
+    return { confirm: true };
+  }
+  if (op.id === 'split_sample') {
+    return { parts: ['train', 'test'], seed: 42 };
+  }
+  if (op.promptSubset) {
+    return null;
+  }
   if (op.wholeFile) {
     return {};
+  }
+  if (op.id === 'make_unique_ids') {
+    return { column };
   }
   if (op.promptByQuestion) {
     const gate = String(by || '').trim();
@@ -118,7 +188,29 @@ export function responsesPrepOpBody(
     if (!list.length) return null;
     return filterFromAnswersBody(column, list);
   }
+  if (op.promptLabel) {
+    const label = String(answers?.[0] || '').trim();
+    if (!label) return null;
+    if (op.id === 'add_empty') return { column, label };
+    return { columns: [column], values: [label] };
+  }
+  if (op.promptCombine) {
+    const list = (answers || []).map(a => String(a || '').trim()).filter(Boolean);
+    if (list.length < 2) return null;
+    return { column, values: list };
+  }
   return columnPrepBody(column);
+}
+
+/** Parse "200" or "200 seed=42" for a random subset. */
+export function parseRandomSubset(raw: string): { n: number; seed?: number } | null {
+  const text = String(raw || '').trim();
+  const match = text.match(/^(\d+)(?:\s+seed\s*=\s*(-?\d+))?$/i);
+  if (!match) return null;
+  const n = Number(match[1]);
+  if (!Number.isInteger(n) || n < 1) return null;
+  if (match[2] == null) return { n };
+  return { n, seed: Number(match[2]) };
 }
 
 export function responsesPrepOpNote(op: ResponsesPrepOp, summary?: string): string {
@@ -141,6 +233,20 @@ export function responsesPrepOpNote(op: ResponsesPrepOp, summary?: string): stri
       return 'Cut-off text removed in a new version.';
     case 'hide_uninteresting':
       return 'IDs and timestamps hidden in a new version.';
+    case 'split_sample':
+      return 'Train and test filters saved as a new version.';
+    case 'clear_missing':
+      return 'Missing turned off in a new version.';
+    case 'add_empty':
+      return 'Empty category added in a new version.';
+    case 'combine_by_value':
+      return 'Answers combined in a new version.';
+    case 'make_unique_ids':
+      return 'Duplicate IDs made unique in a new version.';
+    case 'delete_pii':
+      return 'Personal data removed in a new version.';
+    case 'random_subset':
+      return 'Random subset saved as a new version.';
     default:
       return 'Saved as a new version.';
   }

@@ -20,6 +20,13 @@ describe('responses prep ops (TEN-161)', () => {
       'Merge Other',
       'Cut-off',
       'Hide uninteresting',
+      'Train / test split',
+      'Turn missing off',
+      'Add empty',
+      'Combine by value',
+      'Make unique IDs',
+      'Delete personal data',
+      'Random subset',
     ]);
     expect(RESPONSES_REORDER_MOVES.map(item => item.move)).toEqual([
       'filters_top',
@@ -33,7 +40,28 @@ describe('responses prep ops (TEN-161)', () => {
     for (const column of columns) {
       for (const op of RESPONSES_PREP_OPS) {
         expect(responsesPrepOpPath('ds-x', op)).toBe(`/datasets/ds-x/${op.pathSegment}`);
-        if (op.wholeFile) {
+        if (op.confirmPii) {
+          expect(responsesPrepOpBody(op, column)).toEqual({ confirm: true });
+        } else if (op.id === 'split_sample') {
+          expect(responsesPrepOpBody(op, column)).toEqual({ parts: ['train', 'test'], seed: 42 });
+        } else if (op.promptSubset) {
+          expect(responsesPrepOpBody(op, column)).toBeNull();
+        } else if (op.id === 'make_unique_ids') {
+          expect(responsesPrepOpBody(op, column)).toEqual({ column });
+        } else if (op.promptLabel) {
+          expect(responsesPrepOpBody(op, column, ['None of these'])).toEqual(
+            op.id === 'add_empty'
+              ? { column, label: 'None of these' }
+              : { columns: [column], values: ['None of these'] }
+          );
+          expect(responsesPrepOpBody(op, column)).toBeNull();
+        } else if (op.promptCombine) {
+          expect(responsesPrepOpBody(op, column, ['4', '5'])).toEqual({
+            column,
+            values: ['4', '5'],
+          });
+          expect(responsesPrepOpBody(op, column, ['4'])).toBeNull();
+        } else if (op.wholeFile) {
           expect(responsesPrepOpBody(op, column)).toEqual({});
         } else if (op.promptByQuestion) {
           expect(responsesPrepOpBody(op, column, ['Yes'], 'Aware')).toEqual({
