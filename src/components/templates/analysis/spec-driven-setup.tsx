@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { Checkbox } from '@/components/atoms/checkbox';
 import { Input } from '@/components/atoms/input';
 import { Label } from '@/components/atoms/label';
@@ -29,6 +30,16 @@ import {
   type AnalysisSpec,
   type SpecParam,
 } from '@/lib/analysis-spec-setup';
+import { factorModelSpec } from '@/lib/factor-model-spec';
+
+const FACTOR_DEFAULT_KEYS = new Set([
+  'efa',
+  'confirmatory_factor_analysis',
+  'structural_equation_modelling',
+  'correspondence',
+  'multidimensional_scaling',
+  'mca',
+]);
 
 type Props = {
   spec: AnalysisSpec;
@@ -461,6 +472,26 @@ export function SpecDrivenSetup({
   const advanced = spec.params.filter(param => param.role === 'advanced' && !param.report);
   const seeded = storedBody ? undefined : valuesFromSpec(spec, null, activeWeight, schema, preview);
 
+  const generatedSpec = React.useRef('');
+  React.useEffect(() => {
+    if (
+      spec.key !== 'confirmatory_factor_analysis' &&
+      spec.key !== 'structural_equation_modelling'
+    ) {
+      return;
+    }
+    const columns = asColumns(
+      spec.key === 'confirmatory_factor_analysis' ? values.indicators : values.columns
+    );
+    const current = typeof values.model_spec === 'string' ? values.model_spec : '';
+    if (current.trim() && current !== generatedSpec.current) return;
+    const next = factorModelSpec(columns);
+    generatedSpec.current = next;
+    if (next && next !== current) onChange('model_spec', next);
+    // The parent setter is recreated each render. The selection is the input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spec.key, values.indicators, values.columns, values.model_spec]);
+
   return (
     <div className="space-y-4">
       {required.length ? (
@@ -481,7 +512,7 @@ export function SpecDrivenSetup({
           ))}
         </div>
       ) : null}
-      {defaults.length || advanced.length ? (
+      {defaults.length || advanced.length || spec.key in FACTOR_DEFAULT_KEYS ? (
         <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
           <span className="font-medium text-foreground">Defaults. </span>
           {defaultsLine(spec, values)}

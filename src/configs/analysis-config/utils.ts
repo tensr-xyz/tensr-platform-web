@@ -170,7 +170,7 @@ function paletteSearchBlob(menuName: string): string | undefined {
     'Van Westendorp': 'pricing price psm price sensitivity meter van westendorp acceptable price',
     'Gabor-Granger': 'pricing price gabor granger gabor-granger price ladder demand revenue',
     'Correspondence Analysis':
-      'mapping perceptual map brand map correspondence map moonplot supplementary points',
+      'mapping perceptual map brand map correspondence map moonplot supplementary points correspondence analysis',
   };
   return blobs[menuName];
 }
@@ -377,6 +377,16 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   ],
   cox_proportional_hazards: ['cox', 'survival', 'proportional hazards', 'survival analysis'],
   nelson_aalen: ['nelson', 'aalen', 'survival', 'survival analysis'],
+  efa: ['efa', 'factor analysis', 'exploratory factor', 'exploratory factor analysis'],
+  pca: ['pca', 'principal components'],
+  confirmatory_factor_analysis: ['cfa', 'confirmatory', 'confirmatory factor analysis'],
+  structural_equation_modelling: [
+    'sem',
+    'structural equation',
+    'structural equation modelling',
+    'structural equation modeling',
+  ],
+  multidimensional_scaling: ['mds', 'mapping', 'perceptual map', 'multidimensional scaling'],
   mca: ['mca', 'multiple correspondence', 'mapping', 'perceptual map'],
   tsne: ['tsne', 't-sne', 't sne', 'mapping', 'perceptual map'],
 };
