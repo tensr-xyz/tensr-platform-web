@@ -169,6 +169,8 @@ function paletteSearchBlob(menuName: string): string | undefined {
       'hb hierarchical bayes bayesian drivers stacked brands key drivers',
     'Van Westendorp': 'pricing price psm price sensitivity meter van westendorp acceptable price',
     'Gabor-Granger': 'pricing price gabor granger gabor-granger price ladder demand revenue',
+    'Correspondence Analysis':
+      'mapping perceptual map brand map correspondence map moonplot supplementary points',
   };
   return blobs[menuName];
 }
@@ -375,6 +377,8 @@ export const ANALYSIS_SEARCH_ALIASES: Partial<Record<AnalysisKey, string[]>> = {
   ],
   cox_proportional_hazards: ['cox', 'survival', 'proportional hazards', 'survival analysis'],
   nelson_aalen: ['nelson', 'aalen', 'survival', 'survival analysis'],
+  mca: ['mca', 'multiple correspondence', 'mapping', 'perceptual map'],
+  tsne: ['tsne', 't-sne', 't sne', 'mapping', 'perceptual map'],
 };
 
 /** Lower-case and drop hyphens, spaces and punctuation: "T-Test" and "t test" both give "ttest". */
