@@ -52,7 +52,7 @@ export function wideCbcLayout(columns: ChoiceColumn[]): WideCbcLayout | null {
     if (!name) continue;
     const label = choiceColumnLabel(column);
     const choiceLabel = label.match(/^CBC task\s+(\d+)\s*:\s*which option\b/i);
-    const choiceName = name.match(/^cbc_t(\d+)_choice$/i);
+    const choiceName = name.match(/^(?:cbc|wide)_t(\d+)_choice$/i);
     const choiceTask = choiceLabel
       ? Number(choiceLabel[1])
       : choiceName
@@ -63,7 +63,7 @@ export function wideCbcLayout(columns: ChoiceColumn[]): WideCbcLayout | null {
       continue;
     }
     const attrLabel = label.match(/^CBC task\s+(\d+)\s+option\s+(\d+)\s*:\s*(.+)$/i);
-    const attrName = name.match(/^cbc_t(\d+)_alt(\d+)_([A-Za-z0-9_]+)$/i);
+    const attrName = name.match(/^(?:cbc|wide)_t(\d+)_(?:alt|opt)(\d+)_([A-Za-z0-9_]+)$/i);
     if (attrLabel) {
       attributes.set(name, {
         task: Number(attrLabel[1]),

@@ -14,6 +14,7 @@ import {
 } from '@/lib/output-styles';
 import { cardReportBlocksFromTables, type CardReportCurveChart } from '@/lib/card-report-blocks';
 import { displayFooter } from '@/lib/api-result-copy';
+import { withConjointAttributeLabels } from '@/lib/conjoint-labels';
 
 export type RunTable = {
   title: string;
@@ -247,13 +248,14 @@ export function runDocument(run: Record<string, unknown>): RunDocument {
     report.answer_from_result === true && typeof report.answer === 'string'
       ? report.answer.trim()
       : '';
+  const op = text(run.op);
   return {
-    title: text(meta.title) || text(run.title) || text(run.op) || 'Analysis',
-    op: text(run.op),
+    title: text(meta.title) || text(run.title) || op || 'Analysis',
+    op,
     summary: structured || (typeof report.summary === 'string' ? report.summary.trim() : ''),
     base,
     createdAt: text(run.created_at) || text(meta.generated_at),
-    tables,
+    tables: withConjointAttributeLabels(op, tables),
     checks,
     script,
     pythonScript,
