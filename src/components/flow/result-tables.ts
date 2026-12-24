@@ -1780,11 +1780,7 @@ function takeSample(record: Record<string, unknown>, sample: SampleBits): void {
     } else {
       const column = realWeightToken(block.column);
       const label = stripCodeBrackets(cell(block.label), column);
-      if (
-        label &&
-        label.toLowerCase() !== column.toLowerCase() &&
-        label.toLowerCase() !== 'weight'
-      ) {
+      if (label && (label.toLowerCase() === 'weight' || label.toLowerCase() !== column.toLowerCase())) {
         sample.weight = label;
       } else if (column) sample.weight = column;
     }
@@ -1871,6 +1867,7 @@ function sampleWeightPhrase(sample: SampleBits): string {
   const named = (sample.weight || '').trim();
   if (named && !/^(none|unweighted|null)$/i.test(named)) {
     if (named.toLowerCase() === 'weighted') return 'Weight: Weighted';
+    if (named.toLowerCase() === 'weight') return 'Weight: Weight';
     // A snake_case column code is not a label a person should read.
     if (/[a-z]_[a-z0-9]/i.test(named)) return 'Weight: Weighted';
     return `Weight: ${named}`;
@@ -3019,17 +3016,18 @@ export function weightChipName(
   return 'Unweighted';
 }
 
-/** The weight's label. The bare column name "weight" is not a label. */
+/** The weight's label. A file label of Weight is the name; a bare column code is not. */
 export function weightNote(column: string, columns: ColumnLabels[] = []): string {
   const name = column.trim();
   if (!name || name.toLowerCase() === 'none' || name.toLowerCase() === 'unweighted')
     return 'Unweighted';
   const meta = columnMeta(columns, name);
   const label = stripCodeBrackets((meta?.label || '').trim(), name);
-  if (label && label.toLowerCase() !== 'weight' && label.toLowerCase() !== name.toLowerCase()) {
+  if (label && label.toLowerCase() !== name.toLowerCase()) {
     return `Weight: ${label}`;
   }
-  if (name.toLowerCase() === 'weight') return 'Weighted';
+  if (label && label.toLowerCase() === 'weight') return `Weight: ${label}`;
+  if (name.toLowerCase() === 'weight') return 'Weight: Weight';
   if (/[a-z]_[a-z0-9]/i.test(name)) return 'Weighted';
   return `Weight: ${stripCodeBrackets(name)}`;
 }
