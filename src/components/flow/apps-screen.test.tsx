@@ -343,4 +343,57 @@ describe('AppsScreen', () => {
       useProjectOutputs.mockReturnValue({ data: { runs: [] } });
     }
   );
+
+  it('lets the owner password-protect a published app link', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    flowJson.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith('/login-groups') && !init?.method) {
+        return Promise.resolve({ groups: [] });
+      }
+      if (path.endsWith('/shares') && !init?.method) {
+        return Promise.resolve({
+          shares: [
+            {
+              id: 'share-app',
+              token: 'tok-app',
+              kind: 'app',
+              app_id: 'a1',
+              password_required: false,
+            },
+          ],
+        });
+      }
+      if (path.includes('/password') && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body || '{}')).password).toBe('client-gate');
+        return Promise.resolve({
+          share: {
+            id: 'share-app',
+            token: 'tok-app',
+            kind: 'app',
+            app_id: 'a1',
+            password_required: true,
+          },
+        });
+      }
+      if (path.endsWith('/members') || path.includes('/organizations/')) {
+        return Promise.resolve({ members: [] });
+      }
+      return Promise.resolve({
+        apps: [
+          { id: 'a1', title: 'Choice simulator', access: 'public', css: '', js: '', widgets: [] },
+        ],
+      });
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'App' }));
+    expect(await screen.findByLabelText('App link')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Link password'), { target: { value: 'client-gate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    await waitFor(() =>
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/p1/shares/share-app/password',
+        expect.objectContaining({ method: 'PATCH' })
+      )
+    );
+  });
 });

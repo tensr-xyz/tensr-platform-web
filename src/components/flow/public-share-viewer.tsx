@@ -13,6 +13,7 @@ import { PublicShareSmallBase } from '@/components/flow/public-share-small-base'
 import { runDocument } from '@/components/flow/run-document';
 import { PublicShareGroupRail } from '@/components/flow/public-share-group-rail';
 import { ShareViewerFilters } from '@/components/flow/share-viewer-filters';
+import { TableBars } from '@/components/flow/table-bars';
 import {
   formatShareUpdated,
   viewerBaseLabel,
@@ -21,6 +22,7 @@ import {
   type PublicShareReportPage,
 } from '@/lib/public-share';
 import { bannerBookFromPublicRun } from '@/lib/public-share-banner-book';
+import { chartSeriesFromBook, type BannerChartKind } from '@/lib/flow-survey';
 import {
   evidencePageIdsFromPage,
   publicTextSegments,
@@ -88,11 +90,40 @@ function isPublicCanvasTable(table: { title: string; columns: string[] }): boole
   return true;
 }
 
-export function RunBlock({ run }: { run: Record<string, unknown> }) {
+const VIEWER_CHART_KIND: Record<string, BannerChartKind> = {
+  column: 'bar',
+  bar: 'horizontal',
+  line: 'line',
+  area: 'area',
+  pie: 'pie',
+  donut: 'donut',
+  stacked_column: 'stacked',
+  stacked_bar: 'stacked',
+};
+
+export function RunBlock({
+  run,
+  chartKind = '',
+}: {
+  run: Record<string, unknown>;
+  /** Viewer visualisation pick. Empty or table keeps the drill-down table. */
+  chartKind?: string;
+}) {
   const bannerBook = bannerBookFromPublicRun(run);
+  const mapped = VIEWER_CHART_KIND[String(chartKind || '').trim()];
   // Banner books: clickable number drill-down (TEN-171 / Paper TEN-171 · Number drill-down).
   // Never AnalysisReportView on a public link — that card shows Traceability /
   // Approach / Interpretation / analysis log (TEN-171 C9 regression).
+  if (bannerBook && mapped) {
+    const series = chartSeriesFromBook(bannerBook);
+    if (series.length) {
+      return (
+        <div data-testid="public-share-chart">
+          <TableBars series={series} chartKind={mapped} />
+        </div>
+      );
+    }
+  }
   if (bannerBook) {
     return <PublicShareDrill book={bannerBook} pageBaseN={pageBaseFromRun(run, bannerBook)} />;
   }
@@ -192,9 +223,12 @@ function PageLink({
   );
 }
 
+const PAGE_TIME_IDLE_MS = 60_000;
+
 export function PublicShareViewer({
   token,
   embedded = false,
+  objectId = '',
   payload,
   hiddenRuns = {},
   controls,
@@ -212,6 +246,8 @@ export function PublicShareViewer({
   token: string;
   /** Opened inside an iframe (`?embed=1`): no sign-in or print actions around the report. */
   embedded?: boolean;
+  /** `?object=` on a per-object embed: show only that output. */
+  objectId?: string;
   payload: PublicSharePayload;
   /** Outputs not shown under the viewer's picks (too few respondents), by output id. */
   hiddenRuns?: Record<string, HiddenRunNotice>;
@@ -236,7 +272,19 @@ export function PublicShareViewer({
     formatShareUpdated(payload.report?.updated_at || payload.project.updated_at) || '';
   const loginHref = `/login?${new URLSearchParams({ returnTo: `/s/${token}` })}`;
   const isOutput = payload.share.kind === 'output';
-  const pages = payload.report?.pages || [];
+  const wantedObject = String(objectId || '').trim();
+  const pages = useMemo(() => {
+    const all = payload.report?.pages || [];
+    if (!wantedObject) return all;
+    return all
+      .map(page => ({
+        ...page,
+        objects: (page.objects || []).filter(
+          obj => String(obj.run_id || '') === wantedObject || String(obj.id || '') === wantedObject
+        ),
+      }))
+      .filter(page => (page.objects || []).length > 0);
+  }, [payload.report?.pages, wantedObject]);
   const sharedPageIds = useMemo(
     () => new Set(pages.map(page => String(page.id || '')).filter(Boolean)),
     [pages]
@@ -264,6 +312,8 @@ export function PublicShareViewer({
     () => (!isOutput ? groupSwitcherControl(controls) : null),
     [controls, isOutput]
   );
+  const visualization = controls.find(control => control.type === 'visualization');
+  const chartKind = visualization ? String(filterValues[visualization.id] || '') : '';
   const barControls = useMemo(
     () => controlsWithoutGroupSwitcher(controls, groupControl),
     [controls, groupControl]
@@ -299,21 +349,38 @@ export function PublicShareViewer({
     if (nextId) goToPage(nextId);
   };
 
-  const pageStarted = useRef(Date.now());
   const lastPageId = useRef(String(activePage?.id || 'report'));
   const flushedForUnload = useRef(false);
+  const activeMs = useRef(0);
+  const sliceStarted = useRef(Date.now());
+  const lastActivity = useRef(Date.now());
+  const counting = useRef(typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  const accruePageTime = () => {
+    if (!counting.current) return;
+    const now = Date.now();
+    const idleAt = lastActivity.current + PAGE_TIME_IDLE_MS;
+    const end = Math.min(now, idleAt);
+    if (end > sliceStarted.current) activeMs.current += end - sliceStarted.current;
+    sliceStarted.current = now;
+    if (now >= idleAt) counting.current = false;
+  };
   const flushPageTime = (minimumSeconds = 0, opts?: { unload?: boolean }) => {
     if (!onPageTime) return;
-    const elapsed = Math.round((Date.now() - pageStarted.current) / 1000);
+    accruePageTime();
+    const elapsed = Math.round(activeMs.current / 1000);
     const seconds = Math.max(elapsed, minimumSeconds);
+    activeMs.current = 0;
+    sliceStarted.current = Date.now();
     if (seconds > 0) {
       onPageTime(lastPageId.current, seconds, opts);
       if (opts?.unload) flushedForUnload.current = true;
     }
-    pageStarted.current = Date.now();
   };
   useEffect(() => {
-    pageStarted.current = Date.now();
+    activeMs.current = 0;
+    sliceStarted.current = Date.now();
+    lastActivity.current = Date.now();
+    counting.current = document.visibilityState !== 'hidden';
     lastPageId.current = String(activePage?.id || 'report');
     flushedForUnload.current = false;
     // Heartbeat so a short open still lands in Time per page (TEN-171 C7).
@@ -327,15 +394,36 @@ export function PublicShareViewer({
   }, [activePage?.id, onPageTime]);
   useEffect(() => {
     if (!onPageTime) return;
+    const onActivity = () => {
+      accruePageTime();
+      lastActivity.current = Date.now();
+      if (document.visibilityState !== 'hidden') {
+        counting.current = true;
+        sliceStarted.current = Date.now();
+      }
+    };
     const onHide = () => {
-      if (document.visibilityState === 'hidden') flushPageTime(1, { unload: true });
+      if (document.visibilityState === 'hidden') {
+        flushPageTime(1, { unload: true });
+        counting.current = false;
+        return;
+      }
+      lastActivity.current = Date.now();
+      sliceStarted.current = Date.now();
+      counting.current = true;
     };
     const onUnload = () => flushPageTime(1, { unload: true });
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onUnload);
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    window.addEventListener('scroll', onActivity, true);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('scroll', onActivity, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onPageTime, activePage?.id]);
@@ -448,7 +536,7 @@ export function PublicShareViewer({
                   onApplyView={onApplyView}
                 />
                 {outputRun ? (
-                  <RunBlock run={outputRun} />
+                  <RunBlock run={outputRun} chartKind={chartKind} />
                 ) : (
                   <p className="pv-muted">This output has nothing to show.</p>
                 )}
@@ -476,8 +564,8 @@ export function PublicShareViewer({
                   />
                 ))}
                 {pageRuns.map(run => (
-                  <div key={String(run.id)} className="pv-run">
-                    <RunBlock run={run} />
+                  <div key={String(run.id)} className="pv-run" data-run={String(run.id || '')}>
+                    <RunBlock run={run} chartKind={chartKind} />
                     {viewerBaseLabel(run) ? (
                       <p className="pv-run-base">{viewerBaseLabel(run)}</p>
                     ) : null}

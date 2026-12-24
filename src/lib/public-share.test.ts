@@ -52,6 +52,18 @@ describe('publicShareEmbedSnippet', () => {
   it('escapes quotes in the title attribute', () => {
     expect(publicShareEmbedSnippet('t1', 'Say "hi"')).toContain('title="Say &quot;hi&quot;"');
   });
+
+  it('names one output in a per-object embed snippet', () => {
+    const snippet = publicShareEmbedSnippet('tok-out', {
+      title: 'Financial Times by country',
+      objectId: 'run-ft-country',
+      revision: 3,
+    });
+    expect(snippet).toContain('/s/tok-out?');
+    expect(snippet).toContain('embed=1');
+    expect(snippet).toContain('object=run-ft-country');
+    expect(snippet).toContain('v=3');
+  });
 });
 
 describe('publicShareUrl', () => {
