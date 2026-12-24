@@ -14,19 +14,30 @@ const META_ROWS: { key: keyof ProvenanceInspector; label: string }[] = [
   { key: 'people', label: 'People' },
 ];
 
+export type SetupAudit = {
+  label: string;
+  original_label: string;
+  codes: { code: string; label: string; original_label: string }[];
+  flags: string[];
+};
+
 /** Paper TEN-100 · Output · Provenance inspector — side panel for a clicked cell. */
 export function ProvenanceInspectorPanel({
   inspector,
+  setup,
   onClose,
   onShowRespondents,
   onComment,
   onCopyR,
+  onRestoreQuestion,
 }: {
   inspector: ProvenanceInspector;
+  setup?: SetupAudit | null;
   onClose: () => void;
   onShowRespondents?: () => void;
   onComment?: () => void;
   onCopyR?: () => void;
+  onRestoreQuestion?: () => void;
 }) {
   return (
     <SidePanel id="tables-provenance" defaultWidth={400} className="tables-provenance">
@@ -54,6 +65,33 @@ export function ProvenanceInspectorPanel({
             </div>
           ))}
         </div>
+        {setup ? (
+          <div className="provenance-inspector-block" data-testid="setup-audit">
+            <strong>Set-up</strong>
+            <p>
+              {setup.label}
+              {setup.original_label && setup.original_label !== setup.label
+                ? ` · original ${setup.original_label}`
+                : ''}
+            </p>
+            {setup.flags.length ? <p>{setup.flags.join(', ')}</p> : null}
+            <ul>
+              {setup.codes.map(row => (
+                <li key={row.code}>
+                  {row.code}: {row.label || '—'}
+                  {row.original_label && row.original_label !== row.label
+                    ? ` · original ${row.original_label}`
+                    : ''}
+                </li>
+              ))}
+            </ul>
+            {onRestoreQuestion ? (
+              <Button className="flow-btn" type="button" onClick={onRestoreQuestion}>
+                Restore question
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="provenance-inspector-block">
           <strong>Test</strong>
           <p>{inspector.test}</p>

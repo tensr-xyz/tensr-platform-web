@@ -135,7 +135,7 @@ import {
   provenanceInspectorFromCell,
   type ProvenanceInspector,
 } from '@/lib/number-trace';
-import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
+import { ProvenanceInspectorPanel, type SetupAudit } from '@/components/flow/provenance-inspector-panel';
 import { CellCommentDock } from '@/components/flow/cell-comment-dock';
 import './cell-comment-dock.css';
 import {
@@ -2753,6 +2753,7 @@ export function TablesBuilder({
     selected: SurveyCell | null;
     cellKey: string;
   } | null>(null);
+  const [setupAudit, setSetupAudit] = useState<SetupAudit | null>(null);
   const [cellCommentAnchor, setCellCommentAnchor] = useState('');
   const [commentedCellKeys, setCommentedCellKeys] = useState<Set<string>>(() => new Set());
 
@@ -5164,6 +5165,14 @@ export function TablesBuilder({
                             onInspectCell={payload => {
                               setSigPanelOpen(false);
                               setProvenanceInspect(payload);
+                              setSetupAudit(null);
+                              if (datasetId && stub) {
+                                void flowJson<SetupAudit>(
+                                  `/datasets/${datasetId}/setup-audit?column=${encodeURIComponent(stub)}`
+                                )
+                                  .then(setSetupAudit)
+                                  .catch(() => setSetupAudit(null));
+                              }
                             }}
                             onCommentCell={cell => {
                               const key = `${cell.stubRowId || ''}:${cell.bannerId || ''}`;
@@ -5220,8 +5229,27 @@ export function TablesBuilder({
           {provenanceInspect ? (
             <ProvenanceInspectorPanel
               inspector={provenanceInspect.inspector}
+              setup={setupAudit}
+              onRestoreQuestion={
+                datasetId && stub && setupAudit?.flags.includes('changed')
+                  ? () => {
+                      void flowJson<{ dataset_id?: string }>(
+                        `/datasets/${datasetId}/setup-audit/restore`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({ column: stub }),
+                        }
+                      ).then(saved => {
+                        if (saved.dataset_id) onAdopted?.(String(saved.dataset_id));
+                        setProvenanceInspect(null);
+                        setSetupAudit(null);
+                      });
+                    }
+                  : undefined
+              }
               onClose={() => {
                 setProvenanceInspect(null);
+                setSetupAudit(null);
                 setCellCommentAnchor('');
               }}
               onShowRespondents={
