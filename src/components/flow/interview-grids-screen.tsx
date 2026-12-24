@@ -203,6 +203,57 @@ export type GridChatResponse = {
 
 const BAR_COLORS = ['#2F8A6B', '#7FB8A2', '#C9C9C2', '#A8C5B8', '#8A8A82'];
 
+export function peopleCountLabel(count: number | undefined): string {
+  const n = Number(count ?? 0);
+  return n === 1 ? '1 person' : `${n} people`;
+}
+
+const UUID_LABEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readableGridLabel(candidates: Array<string | undefined>, personId = ''): string {
+  for (const candidate of candidates) {
+    const text = (candidate || '').trim();
+    if (!text) continue;
+    const folded = text.toLowerCase();
+    if (
+      folded === 'pick a respondent →' ||
+      folded === 'pick a respondent ->' ||
+      folded === 'segments set by hand' ||
+      folded === 'not counted' ||
+      (folded.startsWith('r') && folded.includes(' — matched'))
+    ) {
+      continue;
+    }
+    if (UUID_LABEL.test(text) || text === personId) continue;
+    return text;
+  }
+  return 'Participant';
+}
+
+export function gridSegmentEntries(
+  segments: Record<string, string> | undefined
+): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const [segment, value] of Object.entries(segments || {})) {
+    const key = segment.trim();
+    const shown = String(value || '').trim();
+    if (!key || !shown) continue;
+    const folded = key.toLowerCase();
+    if (
+      folded.includes('weight') ||
+      folded.includes('respondent id') ||
+      folded.includes('respondent_id') ||
+      folded.includes('resp_id') ||
+      folded.includes('email')
+    ) {
+      continue;
+    }
+    if (UUID_LABEL.test(shown) || UUID_LABEL.test(key)) continue;
+    out.push([key, shown]);
+  }
+  return out;
+}
+
 export function columnTypeLabel(column: GridColumn): string {
   const type = column.type || 'synthesis';
   const sectionBit =
@@ -495,24 +546,24 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
           const speaker = (row.speakers || []).find(
             item => (item.role || '').toLowerCase() === 'participant'
           );
-          const label =
-            speaker?.survey_label ||
-            speaker?.name ||
-            row.display_label ||
-            (row.filename || row.id).replace(/\.[^.]+$/, '');
+          const filenameStem = (row.filename || '').replace(/\.[^.]+$/, '');
+          const label = readableGridLabel(
+            [speaker?.name, row.display_label, filenameStem, speaker?.survey_label],
+            row.id
+          );
           return {
             id: row.id,
             label,
-            segments: speaker?.segments || {},
+            segments: Object.fromEntries(gridSegmentEntries(speaker?.segments)),
             filename: row.filename || '',
           };
         });
       const rows: Array<Record<string, string>> = [{ kind: 'overview', label: 'All' }];
       const seenSegments = new Set<string>();
       for (const person of participants) {
-        for (const [segment, value] of Object.entries(person.segments || {})) {
+        for (const [segment, value] of gridSegmentEntries(person.segments)) {
           const key = `${segment}::${value}`;
-          if (!segment || !value || seenSegments.has(key)) continue;
+          if (seenSegments.has(key)) continue;
           seenSegments.add(key);
           rows.push({
             kind: 'segment',
@@ -1032,7 +1083,7 @@ export function InterviewGridsScreen({ projectId, guideText = '' }: Props) {
                       </div>
                       <div className="interview-grids-muted">
                         {row.kind === 'custom' ? 'Custom row · ' : ''}
-                        {row.people_count ?? 0} people
+                        {peopleCountLabel(row.people_count)}
                       </div>
                     </div>
                     {row.row_state === 'removed' ? (

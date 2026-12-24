@@ -7,8 +7,11 @@ import {
   cellStateLabel,
   citationsStayInSection,
   columnTypeLabel,
+  gridSegmentEntries,
   isWarnCellState,
   overviewPercentsMatchPanel,
+  peopleCountLabel,
+  readableGridLabel,
   type CellPanel,
   type GridBreakdown,
 } from './interview-grids-screen';
@@ -1139,5 +1142,93 @@ describe('interview grids C14 base', () => {
       expect(posts).toHaveLength(1);
     });
     expect(String(posts[0].guide_text || '')).toContain('What would make you change provider?');
+  });
+});
+
+describe('interview grids Muse layout', () => {
+  beforeEach(() => {
+    flowJsonMock.mockReset();
+    flowFetchMock.mockReset();
+  });
+
+  it('says 1 person, keeps full count text, and skips UUID and weight segments', async () => {
+    expect(peopleCountLabel(1)).toBe('1 person');
+    expect(peopleCountLabel(12)).toBe('12 people');
+    expect(
+      readableGridLabel(
+        ['Pick a respondent →', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'p02_session'],
+        'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+      )
+    ).toBe('p02_session');
+    expect(
+      gridSegmentEntries({
+        'Age band': '18-34',
+        'Design weight': '1.04',
+        resp_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      })
+    ).toEqual([['Age band', '18-34']]);
+
+    flowJsonMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url.endsWith('/interview-grids') && method === 'GET') {
+        return { grids: [{ id: 'g-muse', title: 'Muse grid' }] };
+      }
+      if (url.includes('/interview-grids/g-muse') && method === 'GET') {
+        return {
+          view: {
+            id: 'g-muse',
+            title: 'Muse grid',
+            columns: [
+              {
+                id: 'cat',
+                title: 'Main objection',
+                type: 'category',
+                labels: [{ label: 'Bill shock' }],
+              },
+            ],
+            rows: [
+              {
+                id: 'ov',
+                kind: 'overview',
+                label: 'All',
+                people_count: 12,
+                cells: [
+                  {
+                    column_id: 'cat',
+                    type: 'category',
+                    display: 'Bill shock 4 (57.1%) · Price 2 (28.6%) · Moving 1 (14.3%)',
+                    breakdown: [
+                      { label: 'Bill shock', count: 4, percent: 57.1 },
+                      { label: 'Price', count: 2, percent: 28.6 },
+                      { label: 'Moving', count: 1, percent: 14.3 },
+                    ],
+                  },
+                ],
+              },
+              {
+                id: 'p1',
+                kind: 'participant',
+                label: 'Jordan Lee',
+                people_count: 1,
+                people: [{ id: 'p1', label: 'Jordan Lee' }],
+                cells: [{ column_id: 'cat', type: 'category', display: 'Price' }],
+              },
+            ],
+          },
+        };
+      }
+      if (url.endsWith('/chat') && method === 'GET') return { history: [] };
+      return {};
+    });
+
+    render(<InterviewGridsScreen projectId="proj-muse" />);
+    await waitFor(() => expect(screen.getByTestId('interview-grids-table')).toBeInTheDocument());
+    expect(screen.getByText('1 person')).toBeInTheDocument();
+    expect(screen.queryByText('1 people')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Bill shock 4 (57.1%) · Price 2 (28.6%) · Moving 1 (14.3%)')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('interview-grids-chat')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compute grid' })).toBeInTheDocument();
   });
 });

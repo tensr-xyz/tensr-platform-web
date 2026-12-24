@@ -5,6 +5,8 @@
   font-size: 11px;
   line-height: 14px;
   margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .interview-grids-footnote {
