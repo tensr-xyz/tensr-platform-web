@@ -261,11 +261,11 @@ function refusalCodes(row: TabSpecRow): Set<string> {
 
 /** Which parts of a row the review step lets a person write as code (DP shorthand). */
 export function tabSpecCodeable(row: TabSpecRow): { base: boolean; banner: boolean } {
-  if (tabSpecIsMatched(row)) return { base: false, banner: false };
   const codes = refusalCodes(row);
   return {
-    base: [...codes].some(code => BASE_CODE_REASONS.has(code)),
-    banner: [...codes].some(code => BANNER_CODE_REASONS.has(code)),
+    // A matched row can still take a banner written as code (TEN-156 C5).
+    base: !tabSpecIsMatched(row) && [...codes].some(code => BASE_CODE_REASONS.has(code)),
+    banner: true,
   };
 }
 
