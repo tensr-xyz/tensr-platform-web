@@ -3876,7 +3876,7 @@ describe('commentary linked to its table, and footer switches in the editor (TEN
         auto: true,
       }),
       {
-        percent: 70,
+        percent: 60,
       }
     );
     renderEditor(<ReportEditor datasetId="ds-1" pins={[]} />);
@@ -4518,6 +4518,108 @@ describe('Cmd/Ctrl-click follows in-report page links (TEN-143 C7)', () => {
       );
     });
     expect(screen.getByLabelText(targetTitle) || screen.getByText(targetTitle)).toBeTruthy();
+  });
+
+  it('follows a title link on a plain click and shows the title as linked', async () => {
+    // QA 25 Dec: the slide 3 title was linked to page 5. Click did nothing and
+    // the title did not look linked. The saved href sat on the object, not a run.
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            pages: [
+              {
+                id: 'page-start',
+                title: 'Slide 3',
+                layout_id: 'title_only',
+                objects: [
+                  {
+                    id: 'title-link',
+                    kind: 'text',
+                    slot_id: 'title',
+                    frame: { x: 0.08, y: 0.08, w: 0.8, h: 0.12 },
+                    text: 'Open the later slide',
+                    href: 'page:page-target',
+                    text_style: { font_size_pt: 28, bold: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+              {
+                id: 'page-target',
+                title: 'Slide 5',
+                layout_id: 'title_only',
+                objects: [
+                  {
+                    id: 'target-title',
+                    kind: 'text',
+                    slot_id: 'title',
+                    frame: { x: 0.1, y: 0.1, w: 0.7, h: 0.12 },
+                    text: 'Slide 5',
+                    text_style: { font_size_pt: 28, bold: true },
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-page-link-plain" pins={[]} />);
+    const linked = await screen.findByText('Open the later slide');
+    const box = linked.closest('[data-kind="text"]') as HTMLElement | null;
+    expect(box).toBeTruthy();
+    expect(box?.style.textDecoration || '').toMatch(/underline/);
+    fireEvent.click(box || linked);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Page 2: Slide 5').getAttribute('data-active')).toBe('true');
+    });
+  });
+});
+
+describe('French methods notes on the Report canvas (TEN-143 C2)', () => {
+  it('translates weighting, bases by question and comparisons on the page', async () => {
+    mockedFlowJson.mockImplementation(async (path, init) => {
+      if (String(path).includes('/report/document') && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          has_document: true,
+          document: {
+            output_language: 'fr',
+            pages: [
+              {
+                id: 'methods',
+                title: 'How to read this report',
+                section: 'Methods',
+                layout_id: 'title_and_content',
+                objects: [
+                  {
+                    id: 'body',
+                    kind: 'text',
+                    frame: { x: 0.06, y: 0.2, w: 0.88, h: 0.5 },
+                    text: 'Weighting: Raked weight. Bases by question: Taste: Base 40. Comparisons use a 95% confidence level.',
+                    z_index: 1,
+                  },
+                ],
+              },
+            ],
+            default_labels: { net: 'NET', total: 'Total' },
+          },
+        };
+      }
+      return defaultFlowJson(path, init);
+    });
+    renderEditor(<ReportEditor datasetId="ds-c2-fr" pins={[]} />);
+    expect(await screen.findByText(/Pondération : Raked weight/)).toBeTruthy();
+    const canvas = (document.body.textContent || '').replace(/\s+/g, ' ');
+    expect(canvas).toContain('Bases par question : Taste: Base 40.');
+    expect(canvas).toContain('Les comparaisons utilisent un niveau de confiance de 95 %');
+    expect(canvas).not.toMatch(/Weighting:|Bases by question|Comparisons use/);
   });
 });
 

@@ -141,6 +141,8 @@ export type ReportObject = {
   /** Per-line list style/indent (TEN-143 C10). Missing → derived from text + box style. */
   paragraphs?: TextParagraph[];
   runs: TextRun[];
+  /** Whole-box page or URL link when the runs do not carry it (TEN-143 C7). */
+  href?: string | null;
   binding: TextBinding | null;
   shapeType: ReportShapeType | null;
   imageUrl: string | null;
@@ -1834,12 +1836,18 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
       : null;
   const imageUrl =
     kind === 'image' ? String(source.image_url || source.imageUrl || '').trim() || null : null;
-  const runs = normalizeTextRuns(source.runs || source.text_runs || source.textRuns);
+  let runs = normalizeTextRuns(source.runs || source.text_runs || source.textRuns);
   // Keep author spaces on every keystroke. Trim only when deciding the field is
   // empty so a trailing space after a word is not eaten before the next letter
   // (inspector Content would otherwise glue words: "Top two" → "Toptwo").
   let text = String(source.text ?? '');
   if (runs.length && !text.trim()) text = textFromRuns(runs);
+  const objectHref = String(source.href || source.link || '').trim() || null;
+  if (objectHref && text && !runs.some(run => run.href)) {
+    runs = runsForText(text, runs, normalizeTextStyle(source.text_style || source.textStyle || source.style)).map(
+      run => ({ ...run, href: objectHref })
+    );
+  }
   const textStyle = normalizeTextStyle(source.text_style || source.textStyle || source.style);
   const explicitParagraphs = Array.isArray(source.paragraphs)
     ? source.paragraphs
@@ -1883,6 +1891,7 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
     textStyle,
     paragraphs,
     runs,
+    href: objectHref || runs.find(run => run.href)?.href || null,
     binding,
     shapeType,
     imageUrl,
@@ -2031,7 +2040,19 @@ export function setDocumentTheme(
   theme: ReportTheme | unknown
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
-  return { ...doc, theme: normalizeReportTheme(theme) };
+  const nextTheme = normalizeReportTheme(theme);
+  const heading = nextTheme.headingFontFamily;
+  return {
+    ...doc,
+    theme: nextTheme,
+    pages: doc.pages.map(page => ({
+      ...page,
+      objects: page.objects.map(obj => {
+        if (obj.kind !== 'text' || String(obj.slotId || '').trim() !== 'title') return obj;
+        return { ...obj, textStyle: { ...obj.textStyle, fontFamily: heading } };
+      }),
+    })),
+  };
 }
 
 export function savePageAsTemplate(
@@ -3669,6 +3690,34 @@ export function insertChart(
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   const page = doc.pages.find(item => item.id === String(pageId));
+  const emptyChart = page?.objects.find(
+    obj =>
+      obj.kind === 'chart' &&
+      isEmptySlotPlaceholder(obj) &&
+      ['content', 'content_left', 'content_right'].includes(String(obj.slotId || '').trim())
+  );
+  if (emptyChart && page && (options?.tableSpecId || options?.runId || options?.pinId)) {
+    return {
+      ...doc,
+      pages: doc.pages.map(item => {
+        if (item.id !== page.id) return item;
+        return {
+          ...item,
+          objects: item.objects.map(obj =>
+            obj.id !== emptyChart.id
+              ? obj
+              : {
+                  ...obj,
+                  tableSpecId: String(options?.tableSpecId || '').trim() || null,
+                  runId: options?.tableSpecId ? null : String(options?.runId || '').trim() || null,
+                  pinId: options?.tableSpecId ? null : String(options?.pinId || '').trim() || null,
+                  chartType: options?.chartType ?? obj.chartType,
+                }
+          ),
+        };
+      }),
+    };
+  }
   const size = { w: 0.72, h: 0.52 };
   const frame =
     options?.frame || nextFreeFrame(page, size, { x: 0.14, y: 0.24, w: size.w, h: size.h });
@@ -3755,6 +3804,38 @@ export function liveValueReasonText(binding: TextBinding | null | undefined): st
   return 'The table this comes from is no longer in the report.';
 }
 
+function commentaryFiguresMoved(written: string, source: unknown): boolean {
+  const figures = [...String(written || '').matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map(match =>
+    Number(match[1]).toFixed(1)
+  );
+  if (!figures.length) return false;
+  const shown = new Set<string>();
+  for (const cell of bookCellRecords(source)) {
+    const raw = cell.percent ?? cell.value;
+    const number = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(number)) continue;
+    const pct = number <= 1 && number >= 0 ? number * 100 : number;
+    shown.add(pct.toFixed(1));
+    shown.add(number.toFixed(1));
+  }
+  if (!shown.size) return false;
+  return figures.some(figure => !shown.has(figure));
+}
+
+/** A live number that cannot be recomputed must not keep the previous filter's figure. */
+function liveTextAfterRefresh(
+  binding: TextBinding,
+  result: { text: string },
+  previous: string,
+  loadState: 'loading' | 'failed' | 'ready'
+): string {
+  if (result.text) return result.text;
+  if (binding.kind === 'commentary') return previous;
+  if (loadState === 'loading') return 'Loading';
+  if (loadState === 'failed') return "Couldn't load";
+  return previous;
+}
+
 function refreshBinding(
   binding: TextBinding,
   options: {
@@ -3763,6 +3844,8 @@ function refreshBinding(
     pageCount: number;
     sourcesComplete: boolean;
     language?: string;
+    loadState?: 'loading' | 'failed' | 'ready';
+    writtenText?: string;
   }
 ): { text: string; binding: TextBinding } {
   const { source } = options;
@@ -3788,6 +3871,11 @@ function refreshBinding(
   const fingerprint = sourceFingerprint(source);
   if (binding.kind === 'commentary') {
     if (!binding.fingerprint) {
+      // A link saved without the numbers it was written from cannot silently adopt
+      // the filtered table. Flag when a figure in the commentary is not in this book.
+      if (commentaryFiguresMoved(options.writtenText || '', source)) {
+        return { text: '', binding: finish({ fingerprint, stale: true, reason: 'numbers_changed' }) };
+      }
       return { text: '', binding: finish({ fingerprint, stale: false, reason: null }) };
     }
     if (binding.fingerprint === fingerprint) {
@@ -3872,11 +3960,12 @@ function relinkCellBindingByLabels(binding: TextBinding, source: unknown): TextB
 export function refreshLiveText(
   document: ReportDocument | unknown,
   sources?: Record<string, unknown> | null,
-  options?: { sourcesComplete?: boolean }
+  options?: { sourcesComplete?: boolean; loadState?: 'loading' | 'failed' | 'ready' }
 ): ReportDocument {
   const doc = normalizeReportDocument(document);
   const lookup = sources && typeof sources === 'object' ? sources : {};
   const sourcesComplete = options?.sourcesComplete !== false;
+  const loadState = options?.loadState || (sourcesComplete ? 'ready' : 'loading');
   const pageCount = doc.pages.length;
   const reportTables = listReportTables(doc).map(entry => entry.table);
   return {
@@ -3903,12 +3992,15 @@ export function refreshLiveText(
             // Only a table we could have loaded can be reported as removed.
             sourcesComplete: sourcesComplete && Boolean(bindingSpecId(healed, page.objects)),
             language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
+            loadState,
+            writtenText: obj.text,
           });
+          const shown = liveTextAfterRefresh(healed, result, next.text, loadState);
           next = {
             ...next,
-            text: result.text || next.text,
+            text: shown,
             binding: result.binding,
-            runs: result.text ? [] : next.runs,
+            runs: shown !== next.text ? [] : next.runs,
           };
         }
         if (!next.runs.some(run => run.binding)) return next;
@@ -3932,8 +4024,14 @@ export function refreshLiveText(
               pageCount,
               sourcesComplete: sourcesComplete && Boolean(bindingSpecId(healed, page.objects)),
               language: linkedTable ? tableOutputLanguage(doc, linkedTable) : doc.outputLanguage,
+              loadState,
+              writtenText: run.text,
             });
-            return { ...run, text: result.text || run.text, binding: result.binding };
+            return {
+              ...run,
+              text: liveTextAfterRefresh(healed, result, run.text, loadState),
+              binding: result.binding,
+            };
           })
         );
         // Keep leading/trailing author spaces around mid-sentence chips (QA: Top14.2%two).
@@ -5715,6 +5813,7 @@ export function reportDocumentForApi(document: ReportDocument | unknown): Record
           href: run.href,
           binding: textBindingForApi(run.binding),
         })),
+        href: obj.href || obj.runs.find(run => run.href)?.href || null,
         binding: textBindingForApi(obj.binding),
         shape_type: obj.shapeType,
         image_url: obj.imageUrl,

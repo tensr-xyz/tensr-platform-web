@@ -2015,11 +2015,22 @@ function CanvasObjectView({
           listIndent: style.listIndent,
         }));
   const hasList = paragraphs.some(p => p.listStyle !== 'none');
+  const pageHref =
+    obj.runs.find(run => run.href)?.href || obj.href || '';
   const linked =
     obj.kind === 'text' &&
-    obj.runs.length > 0 &&
-    obj.runs.every(run => Boolean(run.href) || !run.text);
+    (Boolean(obj.href) ||
+      (obj.runs.length > 0 && obj.runs.every(run => Boolean(run.href) || !run.text)));
   const partlyLinked = obj.kind === 'text' && !linked && obj.runs.some(run => Boolean(run.href));
+  const followPageLink = (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+    if (!onFollowPageLink) return false;
+    const resolved = resolveTextHref(pageHref);
+    if (resolved?.kind !== 'page' || !resolved.pageId) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    onFollowPageLink(resolved.pageId);
+    return true;
+  };
   const deco = [
     style.underline || linked ? 'underline' : '',
     style.strikethrough ? 'line-through' : '',
@@ -2101,16 +2112,8 @@ function CanvasObjectView({
       onContextMenu={onContextMenu}
       onClick={event => {
         event.stopPropagation();
-        if ((event.metaKey || event.ctrlKey) && onFollowPageLink) {
-          const href =
-            obj.runs.find(run => run.href)?.href || (obj as { href?: string | null }).href || '';
-          const resolved = resolveTextHref(href);
-          if (resolved?.kind === 'page' && resolved.pageId) {
-            event.preventDefault();
-            onFollowPageLink(resolved.pageId);
-            return;
-          }
-        }
+        // A linked title follows on click and on Cmd/Ctrl-click (TEN-143 C7).
+        if (followPageLink(event)) return;
         onSelect();
       }}
       onDoubleClick={
@@ -2164,7 +2167,6 @@ function CanvasObjectView({
                     onClick={
                       run.href && onFollowPageLink
                         ? event => {
-                            if (!(event.metaKey || event.ctrlKey)) return;
                             const resolved = resolveTextHref(run.href);
                             if (resolved?.kind === 'page' && resolved.pageId) {
                               event.preventDefault();
@@ -2216,6 +2218,7 @@ function CanvasObjectView({
                   }}
                   onClick={event => {
                     event.stopPropagation();
+                    if (followPageLink(event)) return;
                     onSelect();
                     onPickListLine?.(index);
                   }}
@@ -2673,6 +2676,9 @@ export function ReportEditor({
   const reportFilter = useReportFilter(datasetId);
   const reportSegmentLabel = useReportFilterSegmentLabel(datasetId);
   const reportFilterAppliedAt = useReportFilterAppliedAt(datasetId);
+  const liveFilterKey = `${reportFilterParam || ''}|${reportFilterAppliedAt || ''}`;
+  const liveFilterSeen = useRef<string | null>(null);
+  const liveFilterReplace = useRef(false);
   const liveBooksKey = [
     ...liveBooks.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
     ...liveRuns.map(query => `${query.status}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`),
@@ -2682,6 +2688,9 @@ export function ReportEditor({
     // A table still loading, or one that failed for another reason, is not "removed".
     const settled = [...liveBooks, ...liveRuns].every(
       query => query.isSuccess || (query.isError && isTableGoneError(query.error))
+    );
+    const failed = [...liveBooks, ...liveRuns].some(
+      query => query.isError && !isTableGoneError(query.error)
     );
     const sources = sourcesFromBooks([
       ...liveBooks.map((query, index) =>
@@ -2695,7 +2704,18 @@ export function ReportEditor({
           : null
       ),
     ]);
-    const refreshed = refreshLiveText(document, sources, { sourcesComplete: settled });
+    // A filter change must not keep the previous filter's figure while the table
+    // reloads or after that load fails. An unfiltered open keeps the saved figure.
+    if (liveFilterSeen.current !== null && liveFilterSeen.current !== liveFilterKey) {
+      liveFilterReplace.current = true;
+    }
+    liveFilterSeen.current = liveFilterKey;
+    if (settled && !failed) liveFilterReplace.current = false;
+    const replaceFigure = Boolean(reportFilterParam) || liveFilterReplace.current;
+    const refreshed = refreshLiveText(document, sources, {
+      sourcesComplete: settled,
+      loadState: !replaceFigure ? 'ready' : failed ? 'failed' : settled ? 'ready' : 'loading',
+    });
     if (liveTextSignature(refreshed) !== liveTextSignature(document)) {
       // Opening a report refreshes live numbers on screen. It must not write the
       // document back. A filter is also look-only. Save only after the author edits.
@@ -4698,7 +4718,12 @@ export function ReportEditor({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {FONT_FAMILIES.map(font => (
+            {[
+              ...FONT_FAMILIES,
+              ...document.theme.customFonts
+                .map(font => font.family)
+                .filter(family => !FONT_FAMILIES.includes(family)),
+            ].map(font => (
               <DropdownMenuItem key={font} onSelect={() => patchStyle({ fontFamily: font })}>
                 <span style={{ fontFamily: cssFontStack(font) }}>{font}</span>
               </DropdownMenuItem>
@@ -5362,6 +5387,17 @@ export function ReportEditor({
                 </Button>
               </div>
             ) : (
+              <>
+              {document.theme.customFonts.length ? (
+                <style>
+                  {document.theme.customFonts
+                    .map(
+                      font =>
+                        `@font-face{font-family:${JSON.stringify(font.family)};src:url(${JSON.stringify(font.dataUrl)});}`
+                    )
+                    .join('')}
+                </style>
+              ) : null}
               <div
                 className="report-editor-page"
                 aria-label={page?.title || 'Page'}
@@ -5661,6 +5697,7 @@ export function ReportEditor({
                   />
                 ) : null}
               </div>
+              </>
             )}
           </div>
           {!isEmpty ? (
@@ -6222,7 +6259,11 @@ export function ReportEditor({
                         sourceObjectId: resolved.table?.id || null,
                         tableSpecId: resolved.tableSpecId || resolved.table?.tableSpecId || null,
                         auto: selectedLive.auto,
-                        source: cachedBook(resolved.table),
+                        source:
+                          cachedBook(resolved.table) ||
+                          liveSourcesForTips[
+                            String(resolved.tableSpecId || resolved.table?.tableSpecId || '')
+                          ],
                       })
                     );
                   }}
