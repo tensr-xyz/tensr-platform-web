@@ -88,6 +88,7 @@ import {
   readableTurnAnswer,
   EMPTY_TURN_ANSWER,
   CONTINUING_TURN_ANSWER,
+  RUN_TOOK_TOO_LONG_ANSWER,
   UNFINISHED_TURN_ANSWER,
   outputKind,
   outputRunIds,
@@ -2231,7 +2232,11 @@ export function AgentThreadColumn({
         ) : null}
         {(() => {
           const pendingScan = isAnalysisPending(thread.toolResults);
-          const failure = analysisFailureMessage(thread.toolResults);
+          const ended =
+            String(thread.answer || '').trim() === RUN_TOOK_TOO_LONG_ANSWER
+              ? RUN_TOOK_TOO_LONG_ANSWER
+              : '';
+          const failure = analysisFailureMessage(thread.toolResults) || ended;
           // Paper 14b: Building card only while the scan is still open. Once the
           // standout card or a finished lead is on screen, drop the progress block.
           const answerLanded = Boolean(
