@@ -737,6 +737,7 @@ export function BannerGrid({
         ? ((book.spec as { statistics?: string[] }).statistics as string[])
         : [];
   const [picked, setPicked] = useState('');
+  const [pickedMany, setPickedMany] = useState<string[]>([]);
   const columns = bannerColumns(book);
   const letters = (book.letters as SigLetter[]) || [];
   const lettersShown = String(book.significance_display || 'column_letters') === 'column_letters';
@@ -915,9 +916,20 @@ export function BannerGrid({
                             <Button
                               className="flow-cell"
                               type="button"
-                              data-active={picked === cellKey}
+                              data-active={picked === cellKey || pickedMany.includes(cellKey)}
                               data-commented={hasComment ? 'true' : undefined}
-                              onClick={() => {
+                              onClick={event => {
+                                if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                                  event.preventDefault();
+                                  setPickedMany(current =>
+                                    current.includes(cellKey)
+                                      ? current.filter(key => key !== cellKey)
+                                      : [...current, cellKey]
+                                  );
+                                  setPicked(cellKey);
+                                  return;
+                                }
+                                setPickedMany([cellKey]);
                                 if (!onInspectCell || !inspector) return;
                                 setPicked(cellKey);
                                 onInspectCell({

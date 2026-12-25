@@ -413,12 +413,9 @@ export function chatTurnChangesFromToolResults(
         ? entry.result
         : ({} as Record<string, unknown>);
     if (entryRecord.ok === false || result.ok === false || result.refused === true) continue;
-    // Slim stream drops the nested result. A failed step still names the procedure
-    // and the error, and that must not read as a saved version (TEN-161 C11, TEN-98 C2).
-    if (
-      (entryRecord.error || entryRecord.argument_error === true) &&
-      !String(entryRecord.derived_dataset_id || result.derived_dataset_id || '').trim()
-    ) {
+    if (result.executed === false) continue;
+    // A failed edit must never read as a saved change, even when a lineage id is still on the step.
+    if (entryRecord.error || result.error || entryRecord.argument_error === true) {
       continue;
     }
     // A timed-out / failed step must never read as "N changes · saved as a new version"
