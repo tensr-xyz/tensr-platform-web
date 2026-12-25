@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
+import { Loader } from '@/components/molecules/loading';
 import {
   filterHistoryRuns,
   formatHistoryWhen,
@@ -89,6 +90,41 @@ export function AnalysisHistoryScreen({
   const loadGen = useRef(0);
   const hasRows = useRef(false);
 
+  const nameHistoryRows = useCallback(
+    async (currentFiles: { id: string; name: string }[], runIds: string[], gen: number) => {
+      const tables: HistoryTableName[] = [];
+      for (const file of currentFiles) {
+        tables.push(...(await tablesForFile(file.id)));
+      }
+      if (gen !== loadGen.current || !tables.length) return;
+      const bodies = new Map<string, Record<string, unknown> | null>();
+      // Names can fill in after the list is on screen. A hung table body must
+      // not keep History on the grey block.
+      await Promise.all(
+        runIds.map(async id => {
+          try {
+            const full = await fetchAnalysisRun(id);
+            const body = full?.body && typeof full.body === 'object' ? full.body : null;
+            bodies.set(id, body);
+          } catch {
+            bodies.set(id, null);
+          }
+        })
+      );
+      if (gen !== loadGen.current) return;
+      setRuns(current =>
+        current.map(row => {
+          const named = historyRunTitle(
+            { op: row.op, title: row.title, body: bodies.get(row.id) },
+            tables
+          );
+          return named ? { ...row, title: named } : row;
+        })
+      );
+    },
+    []
+  );
+
   const load = useCallback(async () => {
     const currentFiles = filesRef.current;
     const gen = ++loadGen.current;
@@ -107,24 +143,13 @@ export function AnalysisHistoryScreen({
       const collected: HistoryRunRow[] = [];
       const seen = new Set<string>();
       for (const file of currentFiles) {
-        const [list, tables] = await Promise.all([
-          listDatasetAnalysisRuns(file.id, { fresh: true }),
-          tablesForFile(file.id),
-        ]);
+        // Outputs already lists runs. History must not wait on the saved-tables
+        // call, which can sit past the gateway while carry used to run.
+        const list = await listDatasetAnalysisRuns(file.id, { fresh: true });
         for (const run of list) {
           if (seen.has(run.id)) continue;
           seen.add(run.id);
-          const genericBanner =
-            (run.op === 'banner_table' ||
-              run.op === 'batch_banner_tables' ||
-              run.op === 'crosstab') &&
-            !/^T\d+\s·\s/.test(String(run.title || ''));
-          let body: Record<string, unknown> | null = null;
-          if (genericBanner && tables.length > 1) {
-            const full = await fetchAnalysisRun(run.id);
-            body = full?.body && typeof full.body === 'object' ? full.body : null;
-          }
-          collected.push(toRow(run, tables, body));
+          collected.push(toRow(run, [], null));
         }
       }
       if (gen !== loadGen.current) return;
@@ -132,12 +157,17 @@ export function AnalysisHistoryScreen({
       hasRows.current = collected.length > 0;
       setRuns(collected);
       setPhase('ready');
+      void nameHistoryRows(
+        currentFiles,
+        collected.map(row => row.id),
+        gen
+      );
     } catch (err) {
       if (gen !== loadGen.current) return;
       setError(err instanceof Error ? err.message : 'Could not load analysis history');
       setPhase('error');
     }
-  }, [fileKey, ready]);
+  }, [fileKey, ready, nameHistoryRows]);
 
   useEffect(() => {
     void load();
@@ -228,7 +258,12 @@ export function AnalysisHistoryScreen({
           </SelectContent>
         </Select>
       </div>
-      {phase === 'loading' ? <Skeleton className="h-40 w-full" /> : null}
+      {phase === 'loading' ? (
+        <div aria-busy="true">
+          <Loader size="sm" message="Loading history" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : null}
       {phase === 'error' ? (
         <p className="analysis-history-empty" role="alert">
           {error}{' '}

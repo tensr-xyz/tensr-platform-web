@@ -728,13 +728,28 @@ function incompleteMultiStem(stem: string): boolean {
   );
 }
 
+/** A stored multi-set title that joins item questions is not a plain name. */
+function plainJoinedQuestionTitle(label: string): string {
+  const text = String(label || '').trim();
+  const match = text.match(/^(.*?\?)\s*\((.*)\)\s*$/);
+  if (!match) return text;
+  const parts = match[2]
+    .split(',')
+    .map(part => part.trim().replace(/\?+$/g, '').trim())
+    .filter(Boolean);
+  if (parts.length < 2) return text;
+  // The stem already names the question. Item question marks inside the join
+  // are the pattern Tables must not show (TEN-253 C10).
+  return `${match[1]} (${parts.join(', ')})`;
+}
+
 /** Outline title for a multi set: stem plus brands when the stored label is a fragment. */
 function outlineMultiSetLabel(set: OutlineSetWithStructure, fallback: string): string {
-  const raw = String(set.label || set.name || fallback).trim();
+  const raw = plainJoinedQuestionTitle(String(set.label || set.name || fallback).trim());
   const stem = sentenceCaseStem(raw);
-  if (!incompleteMultiStem(stem)) return stem || fallback;
+  if (!incompleteMultiStem(stem)) return plainJoinedQuestionTitle(stem || fallback);
   const brands = (set.items || [])
-    .map(item => String(item.label || '').trim())
+    .map(item => String(item.label || '').trim().replace(/\?+$/g, '').trim())
     .filter(label => label && label.toLowerCase() !== stem.toLowerCase() && label.length <= 48);
   if (brands.length < 2) return stem || fallback;
   const shown = brands.slice(0, 8);

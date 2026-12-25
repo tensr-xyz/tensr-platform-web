@@ -3449,4 +3449,42 @@ describe('a weight shows what changed', () => {
     ]);
     expect(weighting?.rows[0]).toEqual(['Region', 'North', '31', '25', '25']);
   });
+
+  it('TEN-161: a missing-by-question summary keeps not asked, skipped, and % skipped', () => {
+    const view = resultViewFromToolResults({
+      summary: {
+        table: [
+          {
+            title: 'Missing by question',
+            rows: [
+              {
+                label: 'How satisfied are you with Brew & Co overall?',
+                n: 500,
+                Question: 'How satisfied are you with Brew & Co overall?',
+                Answered: 500,
+                'Blank: not asked (routing)': 300,
+                'Blank: skipped': '—',
+                '% skipped': '—',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(view.tables[0].columns).toEqual([
+      'Question',
+      'Answered',
+      'Blank: not asked (routing)',
+      'Blank: skipped',
+      '% skipped',
+    ]);
+    expect(view.tables[0].rows[0]).toEqual([
+      'How satisfied are you with Brew & Co overall?',
+      '500',
+      '300',
+      '—',
+      '—',
+    ]);
+    expect(view.tables[0].columns).not.toContain('Valid %');
+  });
 });

@@ -127,6 +127,58 @@ describe('AnalysisHistoryScreen', () => {
     expect(screen.queryByText('Custom Tables')).not.toBeInTheDocument();
   });
 
+  it('shows the run list without waiting for each table body', async () => {
+    const { listDatasetAnalysisRuns, fetchAnalysisRun } = jest.requireMock(
+      '@/lib/analysis-runs'
+    ) as {
+      listDatasetAnalysisRuns: jest.Mock;
+      fetchAnalysisRun: jest.Mock;
+    };
+    let release: (rows: unknown) => void = () => undefined;
+    const pendingRows = [
+      {
+        id: 'r-slow',
+        dataset_id: 'd1',
+        op: 'banner_table',
+        created_at: '2026-12-17T21:40:00Z',
+        title: 'Custom Tables',
+        status: 'complete',
+      },
+      {
+        id: 'r-slow-2',
+        dataset_id: 'd1',
+        op: 'banner_table',
+        created_at: '2026-12-17T21:41:00Z',
+        title: 'Custom Tables',
+        status: 'complete',
+      },
+    ];
+    listDatasetAnalysisRuns.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+    fetchAnalysisRun.mockImplementation(() => new Promise(() => undefined));
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/tables')) {
+        return {
+          specs: [
+            { spec_id: 's1', table_number: 1, label: 'Satisfaction by Region' },
+            { spec_id: 's2', table_number: 2, label: 'Awareness by Age' },
+          ],
+        };
+      }
+      return {};
+    });
+    render(<AnalysisHistoryScreen projectId="p1" files={[{ id: 'd1', name: 'Coffee' }]} ready />);
+    expect(screen.getByText('Loading history')).toBeInTheDocument();
+    release(pendingRows);
+    await waitFor(() => expect(screen.getAllByTestId('analysis-history-row')).toHaveLength(2));
+    expect(screen.queryByText('Loading history')).not.toBeInTheDocument();
+  });
+
   it('names each Custom Tables row when several tables share that catalog title', async () => {
     const { listDatasetAnalysisRuns, fetchAnalysisRun } = jest.requireMock(
       '@/lib/analysis-runs'

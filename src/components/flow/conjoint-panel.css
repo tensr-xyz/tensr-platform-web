@@ -110,3 +110,9 @@
 .conjoint-product-field button {
   min-width: 0;
 }
+
+.conjoint-sim-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}

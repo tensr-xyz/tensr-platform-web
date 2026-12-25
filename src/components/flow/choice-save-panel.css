@@ -1,0 +1,49 @@
+.choice-save-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-canvas);
+}
+
+.choice-save-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.choice-save-copy,
+.choice-save-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted, #6a6b66);
+}
+
+.choice-save-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px 12px;
+}
+
+.choice-save-option,
+.choice-save-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.choice-save-field input {
+  width: 4.5rem;
+}
+
+.choice-save-button {
+  align-self: flex-start;
+}

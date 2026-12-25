@@ -13,6 +13,7 @@ export type ResponsesPrepOpId =
   | 'clear_missing'
   | 'add_empty'
   | 'combine_by_value'
+  | 'combine_by_geography'
   | 'make_unique_ids'
   | 'delete_pii'
   | 'random_subset';
@@ -32,6 +33,8 @@ export type ResponsesPrepOp = {
   promptLabel?: boolean;
   /** Prompt for answers to combine. */
   promptCombine?: boolean;
+  /** Prompt for named regions and the countries in each. */
+  promptGeography?: boolean;
   /** Prompt for subset size and optional seed. */
   promptSubset?: boolean;
   /** Detect personal-data columns, then confirm before delete. */
@@ -109,6 +112,12 @@ export const RESPONSES_PREP_OPS: ResponsesPrepOp[] = [
     promptCombine: true,
   },
   {
+    id: 'combine_by_geography',
+    label: 'Combine by geography',
+    pathSegment: 'combine-by-geography',
+    promptGeography: true,
+  },
+  {
     id: 'make_unique_ids',
     label: 'Make unique IDs',
     pathSegment: 'make-unique-ids',
@@ -148,6 +157,28 @@ export function parseFilterAnswerLabels(raw: string): string[] {
     .filter(Boolean);
 }
 
+export type GeographyGroup = { label: string; values: string[] };
+
+/** "North America: United States, Canada; Europe: United Kingdom" */
+export function parseGeographyGroups(raw: string): GeographyGroup[] {
+  const groups: GeographyGroup[] = [];
+  for (const part of String(raw || '').split(';')) {
+    const text = part.trim();
+    if (!text) continue;
+    const split = text.indexOf(':');
+    if (split < 1) return [];
+    const label = text.slice(0, split).trim();
+    const values = text
+      .slice(split + 1)
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean);
+    if (!label || !values.length) return [];
+    groups.push({ label, values });
+  }
+  return groups;
+}
+
 export function filterFromAnswersBody(column: string, answers: string[]): Record<string, unknown> {
   return { column, answers };
 }
@@ -160,7 +191,8 @@ export function responsesPrepOpBody(
   op: ResponsesPrepOp,
   column: string,
   answers?: string[],
-  by?: string
+  by?: string,
+  groups?: GeographyGroup[]
 ): Record<string, unknown> | null {
   if (op.confirmPii) {
     return { confirm: true };
@@ -198,6 +230,11 @@ export function responsesPrepOpBody(
     const list = (answers || []).map(a => String(a || '').trim()).filter(Boolean);
     if (list.length < 2) return null;
     return { column, values: list };
+  }
+  if (op.promptGeography) {
+    const named = (groups || []).filter(group => group.label && group.values.length);
+    if (!named.length) return null;
+    return { column, groups: named };
   }
   return columnPrepBody(column);
 }
@@ -241,6 +278,8 @@ export function responsesPrepOpNote(op: ResponsesPrepOp, summary?: string): stri
       return 'Empty category added in a new version.';
     case 'combine_by_value':
       return 'Answers combined in a new version.';
+    case 'combine_by_geography':
+      return 'Countries grouped into regions in a new version.';
     case 'make_unique_ids':
       return 'Duplicate IDs made unique in a new version.';
     case 'delete_pii':

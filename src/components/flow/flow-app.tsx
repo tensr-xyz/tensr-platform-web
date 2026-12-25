@@ -192,6 +192,7 @@ import {
   RESPONSES_PREP_OPS,
   RESPONSES_REORDER_MOVES,
   parseFilterAnswerLabels,
+  parseGeographyGroups,
   parseRandomSubset,
   responsesPrepOpBody,
   responsesPrepOpNote,
@@ -5905,6 +5906,16 @@ function ResponsesScreen({
                     height: typeof window === 'undefined' ? 800 : window.innerHeight,
                   })}
                   role="menu"
+                  tabIndex={-1}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setColMenu(null);
+                    }
+                  }}
+                  ref={node => {
+                    node?.focus();
+                  }}
                 >
                   {columnMenuActions.suggested.length ? (
                     <>
@@ -6019,7 +6030,22 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        let body = responsesPrepOpBody(op, field, answers, by);
+                        let groups:
+                          | { label: string; values: string[] }[]
+                          | undefined;
+                        if (op.promptGeography) {
+                          const typed =
+                            window.prompt(
+                              'Regions and countries (for example North America: United States, Canada; Europe: United Kingdom, France)'
+                            ) || '';
+                          groups = parseGeographyGroups(typed);
+                          if (!groups.length) {
+                            setColMenu(null);
+                            setSheetNote('Name each region and the countries in it.');
+                            return;
+                          }
+                        }
+                        let body = responsesPrepOpBody(op, field, answers, by, groups);
                         if (op.promptSubset) {
                           const typed =
                             window.prompt(
@@ -7113,7 +7139,7 @@ function ReportScreen({
     if (reportLoadKey === null) return;
     // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
     if (overviewQuery.isError) {
-      setTablesSettled(true);
+      setTablesSettled(false);
       setError('Could not load saved tables');
       setPhase('error');
       setFindingsPhase('error');
@@ -7308,7 +7334,7 @@ function ReportScreen({
       writeFindings(nextTables, null, null);
     })().catch(err => {
       if (!live) return;
-      setTablesSettled(true);
+      setTablesSettled(false);
       setError(err instanceof Error ? err.message : 'Could not load saved tables');
       setPhase('error');
     });
@@ -7981,7 +8007,8 @@ function ReportScreen({
           onClick={() => {
             setError('');
             setFindingsPhase('loading');
-            setPhase('ready');
+            setTablesSettled(false);
+            setPhase('loading');
             setRefreshKey(key => key + 1);
           }}
         >

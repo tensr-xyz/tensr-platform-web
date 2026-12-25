@@ -459,6 +459,35 @@ function summaryTables(table: unknown, fallbackTitle: string): RunTable[] {
       Boolean(block.multiple_response) ||
       block.mr_base === 'percent_of_respondents' ||
       /percent of respondents who selected|people may select more than one/i.test(explanatory);
+    const frequencyKeys = new Set([
+      'label',
+      'n',
+      'value',
+      'variable',
+      'frequency',
+      'percent',
+      'mean',
+      'sd',
+      'std',
+      'median',
+      'min',
+      'max',
+      'column',
+    ]);
+    const namedColumns = records.length
+      ? Object.keys(records[0]).filter(key => !frequencyKeys.has(key))
+      : [];
+    if (!means && namedColumns.length >= 2) {
+      const body = records.map(record => namedColumns.map(column => cell(record[column])));
+      if (body.length) {
+        built.push({
+          title: questionTitle(cell(block.title) || fallbackTitle || 'Table'),
+          columns: namedColumns,
+          rows: body,
+        });
+      }
+      continue;
+    }
     const body: string[][] = [];
     for (const record of records) {
       const label = cell(record.label ?? record.value ?? record.variable);

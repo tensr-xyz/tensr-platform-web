@@ -43,7 +43,7 @@ import {
   localiseLabel,
   localiseNote,
 } from '@/lib/output-labels';
-import { savedTableOptions } from '@/lib/report-table-options';
+import { savedTableListPlaceholder, savedTableOptions } from '@/lib/report-table-options';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +58,7 @@ import { preferredCardTableTitle } from '@/lib/card-report-blocks';
 import { isEditableKeyboardTarget } from '@/utils/keyboard-shortcuts';
 import {
   useDatasetTableList,
+  useProjectDatasets,
   isTableGoneError,
   LIVE_TEXT_PAGE_ID,
   useLiveTextBooks,
@@ -195,7 +196,10 @@ import {
 } from '@/lib/report-document';
 import { useReportCollab } from '@/hooks/ui/use-report-collab';
 import { reportOpsBetween } from '@/lib/report-collab';
-import { ProvenanceInspectorPanel, type SetupAudit } from '@/components/flow/provenance-inspector-panel';
+import {
+  ProvenanceInspectorPanel,
+  type SetupAudit,
+} from '@/components/flow/provenance-inspector-panel';
 import { CellCommentDock } from '@/components/flow/cell-comment-dock';
 import { bannerColumns } from '@/lib/flow-survey';
 import { provenanceInspectorFromCell, type ProvenanceInspector } from '@/lib/number-trace';
@@ -3024,8 +3028,27 @@ export function ReportEditor({
         : (selectedTableBook.data as Record<string, unknown> | undefined),
     [selectedRunId, selectedRunTable.data, selectedTableBook.data]
   );
-  const tableList = useDatasetTableList(datasetId, { acrossVersions: true });
+  const projectFiles = useProjectDatasets(projectId);
+  const projectFileIds = useMemo(
+    () =>
+      (projectFiles.data || [])
+        .map(row => {
+          const file = row as { id?: string; dataset_id?: string };
+          return String(file.dataset_id || file.id || '');
+        })
+        .filter(Boolean),
+    [projectFiles.data]
+  );
+  const tableList = useDatasetTableList(datasetId, {
+    acrossVersions: true,
+    fileIds: projectFileIds,
+  });
   const sourceOptions = useMemo(() => savedTableOptions(tableList.data?.specs), [tableList.data]);
+  const tableListPlaceholder = savedTableListPlaceholder({
+    pending: tableList.isPending || (tableList.isFetching && !tableList.data),
+    failed: tableList.isError,
+    count: sourceOptions.length,
+  });
   const slideStaleSpecIds = useMemo(() => {
     const ids = new Set(staleSpecIdSet ? Array.from(staleSpecIdSet) : []);
     for (const id of specIdsWithMissingQuestions(tableList.data?.specs)) ids.add(id);
@@ -5737,7 +5760,7 @@ export function ReportEditor({
                   options={[
                     {
                       value: '',
-                      label: sourceOptions.length ? 'Choose a saved table' : 'No saved tables yet',
+                      label: tableListPlaceholder,
                     },
                     ...(selectedChart.tableSpecId &&
                     !sourceOptions.some(option => option.value === selectedChart.tableSpecId)
@@ -5872,11 +5895,7 @@ export function ReportEditor({
                   options={[
                     {
                       value: '',
-                      label: selectedRunId
-                        ? 'This analysis result'
-                        : sourceOptions.length
-                          ? 'Choose a saved table'
-                          : 'No saved tables yet',
+                      label: selectedRunId ? 'This analysis result' : tableListPlaceholder,
                     },
                     ...(selectedTable.tableSpecId &&
                     !sourceOptions.some(option => option.value === selectedTable.tableSpecId)

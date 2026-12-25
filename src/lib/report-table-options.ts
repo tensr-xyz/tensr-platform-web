@@ -28,6 +28,26 @@ export function savedTableOptions(
 }
 
 /** Where a file's saved tables are listed. `acrossVersions` adds tables saved on other versions. */
-export function tableListPath(datasetId: string, acrossVersions = false): string {
-  return `/datasets/${datasetId}/tables${acrossVersions ? '?across_versions=true' : ''}`;
+export function tableListPath(
+  datasetId: string,
+  acrossVersions = false,
+  fileIds: readonly string[] = []
+): string {
+  if (!acrossVersions) return `/datasets/${datasetId}/tables`;
+  const named = [...new Set(fileIds.map(id => String(id || '').trim()).filter(Boolean))];
+  const query = named.length
+    ? `across_versions=true&dataset_ids=${encodeURIComponent(named.join(','))}`
+    : 'across_versions=true';
+  return `/datasets/${datasetId}/tables?${query}`;
+}
+
+/** Slides copy for the saved-table list. A load that has not finished is never "no tables". */
+export function savedTableListPlaceholder(list: {
+  pending: boolean;
+  failed: boolean;
+  count: number;
+}): string {
+  if (list.pending) return 'Loading saved tables';
+  if (list.failed) return 'Could not load saved tables';
+  return list.count > 0 ? 'Choose a saved table' : 'No saved tables yet';
 }

@@ -4,6 +4,7 @@ import {
   columnPrepBody,
   filterFromAnswersBody,
   parseFilterAnswerLabels,
+  parseGeographyGroups,
   responsesPrepOpBody,
   responsesPrepOpNote,
   responsesPrepOpPath,
@@ -24,6 +25,7 @@ describe('responses prep ops (TEN-161)', () => {
       'Turn missing off',
       'Add empty',
       'Combine by value',
+      'Combine by geography',
       'Make unique IDs',
       'Delete personal data',
       'Random subset',
@@ -61,6 +63,16 @@ describe('responses prep ops (TEN-161)', () => {
             values: ['4', '5'],
           });
           expect(responsesPrepOpBody(op, column, ['4'])).toBeNull();
+        } else if (op.promptGeography) {
+          const groups = [
+            { label: 'North', values: ['A', 'B'] },
+            { label: 'South', values: ['C'] },
+          ];
+          expect(responsesPrepOpBody(op, column, undefined, undefined, groups)).toEqual({
+            column,
+            groups,
+          });
+          expect(responsesPrepOpBody(op, column)).toBeNull();
         } else if (op.wholeFile) {
           expect(responsesPrepOpBody(op, column)).toEqual({});
         } else if (op.promptByQuestion) {
@@ -86,6 +98,20 @@ describe('responses prep ops (TEN-161)', () => {
       answers: ['Often'],
     });
     expect(columnPrepBody('q2')).toEqual({ columns: ['q2'] });
+  });
+
+  it('parses named regions and the countries in each', () => {
+    expect(
+      parseGeographyGroups('North America: United States, Canada; Europe: United Kingdom, France')
+    ).toEqual([
+      { label: 'North America', values: ['United States', 'Canada'] },
+      { label: 'Europe', values: ['United Kingdom', 'France'] },
+    ]);
+    expect(parseGeographyGroups('Asia: Singapore, Japan')).toEqual([
+      { label: 'Asia', values: ['Singapore', 'Japan'] },
+    ]);
+    expect(parseGeographyGroups('no regions named')).toEqual([]);
+    expect(parseGeographyGroups('')).toEqual([]);
   });
 
   it('parses answer labels from varied typed wordings', () => {

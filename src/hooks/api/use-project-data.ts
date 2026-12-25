@@ -384,17 +384,24 @@ export function fetchDatasetTableList<T = { specs?: Record<string, unknown>[] }>
  */
 export function useDatasetTableList(
   datasetId: string | undefined | null,
-  options: { acrossVersions?: boolean } = {}
+  options: { acrossVersions?: boolean; fileIds?: readonly string[] } = {}
 ) {
   const across = Boolean(options.acrossVersions);
+  const fileIds = [
+    ...new Set((options.fileIds || []).map(id => String(id || '').trim()).filter(Boolean)),
+  ].sort();
+  const fileKey = fileIds.join(',');
   return useQuery({
     queryKey: across
-      ? ([...projectQueryKeys.tableList(datasetId || ''), 'acrossVersions'] as const)
+      ? ([...projectQueryKeys.tableList(datasetId || ''), 'acrossVersions', fileKey] as const)
       : projectQueryKeys.tableList(datasetId || ''),
     queryFn: () =>
-      flowJson<{ specs?: Record<string, unknown>[] }>(tableListPath(datasetId || '', across), {
-        signal: AbortSignal.timeout(30_000),
-      }),
+      flowJson<{ specs?: Record<string, unknown>[] }>(
+        tableListPath(datasetId || '', across, fileIds),
+        {
+          signal: AbortSignal.timeout(30_000),
+        }
+      ),
     enabled: Boolean(datasetId),
     staleTime: PROJECT_STALE_MS.tables,
     retry: false,
