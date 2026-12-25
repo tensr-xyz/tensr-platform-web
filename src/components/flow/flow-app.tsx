@@ -192,6 +192,7 @@ import {
   RESPONSES_PREP_OPS,
   RESPONSES_REORDER_MOVES,
   parseFilterAnswerLabels,
+  parseRandomSubset,
   responsesPrepOpBody,
   responsesPrepOpNote,
   responsesPrepOpPath,
@@ -5993,13 +5994,86 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        const body = responsesPrepOpBody(op, field, answers, by);
+                        if (op.promptLabel) {
+                          const typed =
+                            window.prompt(
+                              op.id === 'add_empty'
+                                ? 'Label for the empty category'
+                                : 'Answer to count again (label or code)'
+                            ) || '';
+                          answers = typed.trim() ? [typed.trim()] : [];
+                          if (!answers.length) {
+                            setColMenu(null);
+                            setSheetNote('Say the answer label.');
+                            return;
+                          }
+                        }
+                        if (op.promptCombine) {
+                          const typed =
+                            window.prompt('Answers to combine (comma-separated labels or codes)') ||
+                            '';
+                          answers = parseFilterAnswerLabels(typed);
+                          if (answers.length < 2) {
+                            setColMenu(null);
+                            setSheetNote('Name at least two answers to combine.');
+                            return;
+                          }
+                        }
+                        let body = responsesPrepOpBody(op, field, answers, by);
+                        if (op.promptSubset) {
+                          const typed =
+                            window.prompt(
+                              'How many respondents to keep (for example 200 seed=42)'
+                            ) || '';
+                          const parsed = parseRandomSubset(typed);
+                          if (!parsed) {
+                            setColMenu(null);
+                            setSheetNote('Say how many respondents to keep.');
+                            return;
+                          }
+                          body =
+                            parsed.seed == null
+                              ? { n: parsed.n }
+                              : { n: parsed.n, seed: parsed.seed };
+                        }
                         if (!body) {
                           setColMenu(null);
                           return;
                         }
                         const previousId = datasetId;
                         setColMenu(null);
+                        if (op.confirmPii) {
+                          void flowJson<{ columns?: { label?: string }[] }>(
+                            `/datasets/${previousId}/pii-columns`
+                          )
+                            .then(found => {
+                              const labels = (found.columns || [])
+                                .map(item => String(item.label || '').trim())
+                                .filter(Boolean);
+                              if (!labels.length) {
+                                setSheetNote('No email, name, or phone columns were found.');
+                                return;
+                              }
+                              if (!window.confirm(`Remove ${labels.join(', ')}?`)) return;
+                              return flowJson<{ dataset_id?: string; summary?: string }>(
+                                responsesPrepOpPath(previousId, op),
+                                { method: 'POST', body: JSON.stringify({ confirm: true }) }
+                              ).then(saved => {
+                                const next = String(saved.dataset_id || '');
+                                adoptVersion(
+                                  previousId,
+                                  next,
+                                  responsesPrepOpNote(op, saved.summary)
+                                );
+                              });
+                            })
+                            .catch(err =>
+                              setSheetNote(
+                                err instanceof Error ? err.message : 'That change was not saved.'
+                              )
+                            );
+                          return;
+                        }
                         void flowJson<{ dataset_id?: string; summary?: string }>(
                           responsesPrepOpPath(previousId, op),
                           { method: 'POST', body: JSON.stringify(body) }

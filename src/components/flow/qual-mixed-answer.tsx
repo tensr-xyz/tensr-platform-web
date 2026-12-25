@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { CheckedQuotes } from '@/components/flow/checked-quotes';
 import {
   ChatEvidenceQuality,
@@ -17,6 +18,7 @@ export type QualMixedTheme = {
   survey_n?: number | null;
   segment_percent?: number | null;
   sig_letter?: string | null;
+  based_on?: string[];
 };
 
 export type QualMixedAnswerPayload = {
@@ -50,6 +52,23 @@ export function QualMixedAnswer({ payload, projectId }: QualMixedAnswerProps) {
         <p className="qual-mixed-answer-lead" data-testid="qual-mixed-lead">
           {payload.lead}
         </p>
+      ) : null}
+      {themes.some(theme => (theme.based_on || []).length) ? (
+        <div className="qual-mixed-based" data-testid="qual-mixed-based">
+          {(themes[0]?.based_on || []).map(question => (
+            <Link
+              key={question}
+              className="qual-mixed-based-chip"
+              href={
+                projectId
+                  ? `/flow/p/${projectId}/interviews?view=grids&question=${encodeURIComponent(question)}`
+                  : '#'
+              }
+            >
+              Based on {question}
+            </Link>
+          ))}
+        </div>
       ) : null}
       {themes.length ? (
         <table className="qual-mixed-answer-table" data-testid="qual-mixed-themes">

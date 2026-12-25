@@ -1144,6 +1144,20 @@ describe('TEN-299 C2 mid-slide short primary + bold glued live text', () => {
     expect(pageHasGluedLiveText(out)).toBe(false);
     expect(pageHasDetachedBaseLines(out)).toBe(false);
   });
+
+  it('treats a short table near the top as undersized', () => {
+    const page = {
+      id: 'reach',
+      objects: [
+        {
+          id: 'table-a',
+          kind: 'table' as const,
+          frame: { x: 0.06, y: 0.16, w: 0.88, h: 0.22 },
+        },
+      ],
+    };
+    expect(pageHasUndersizedPrimaryTable(page)).toBe(true);
+  });
 });
 
 describe('TEN-294/299 Muse: duplicate bases and squeezed subtitle', () => {

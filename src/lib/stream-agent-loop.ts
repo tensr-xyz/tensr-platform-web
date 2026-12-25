@@ -577,7 +577,9 @@ export async function streamAgentLoop(
       // A turn that outlived every hop and every saved read with nothing landed and
       // nothing building is over. "Still running, nothing reported" would sit there for
       // ever, so say plainly that it did not produce a result (TEN-277).
-      if (turnOutlivedWithNothing(forced)) {
+      // QA 24 Dec: a run that never landed must not stay on "still running".
+      // After every hop and saved read, say plainly that it failed.
+      if (!hasFinishedAnalysisResult(forced)) {
         return { ...forced, answer_markdown: RUN_TOOK_TOO_LONG_ANSWER };
       }
       return withVisibleAnswer(forced);

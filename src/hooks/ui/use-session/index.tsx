@@ -79,6 +79,7 @@ class WebSocketService {
   private projectPresenceEmitter = new EventEmitter<Map<string, ProjectViewerPresence>>();
   private sessionsListEmitter = new EventEmitter<Session[]>();
   private analysisEmitter = new EventEmitter<{ datasetId: string; runId: string; op?: string }>();
+  private interviewEmitter = new EventEmitter<{ projectId: string; sourceId?: string }>();
   // Sheet (`sheet_live` op-log) messages — `initial_state` (sheet flavor), `op_applied`,
   // `op_rejected`, `snapshot_saved`, and any `error` — routed here instead of the
   // session-specific emitters above. See `subscribeToSheet`/`sendSheetOp`/`onSheetMessage`.
@@ -407,6 +408,15 @@ class WebSocketService {
 
           case 'project_presence_update':
             this.handleProjectPresenceUpdate(message);
+            break;
+
+          case 'interview_updated':
+            if (message.projectId) {
+              this.interviewEmitter.emit({
+                projectId: String(message.projectId),
+                sourceId: message.sourceId ? String(message.sourceId) : undefined,
+              });
+            }
             break;
 
           case 'participant_joined':
@@ -829,6 +839,10 @@ class WebSocketService {
     callback: (event: { datasetId: string; runId: string; op?: string }) => void
   ) {
     return this.analysisEmitter.subscribe(callback);
+  }
+
+  onInterviewUpdated(callback: (event: { projectId: string; sourceId?: string }) => void) {
+    return this.interviewEmitter.subscribe(callback);
   }
 
   /**

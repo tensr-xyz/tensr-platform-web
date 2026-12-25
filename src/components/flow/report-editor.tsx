@@ -195,7 +195,7 @@ import {
 } from '@/lib/report-document';
 import { useReportCollab } from '@/hooks/ui/use-report-collab';
 import { reportOpsBetween } from '@/lib/report-collab';
-import { ProvenanceInspectorPanel } from '@/components/flow/provenance-inspector-panel';
+import { ProvenanceInspectorPanel, type SetupAudit } from '@/components/flow/provenance-inspector-panel';
 import { CellCommentDock } from '@/components/flow/cell-comment-dock';
 import { bannerColumns } from '@/lib/flow-survey';
 import { provenanceInspectorFromCell, type ProvenanceInspector } from '@/lib/number-trace';
@@ -2297,6 +2297,7 @@ export function ReportEditor({
   const storedDocument = useReportDocument(datasetId);
   const [document, setDocument] = useState<ReportDocument>(() => emptyDocument());
   const [reportInspect, setReportInspect] = useState<ProvenanceInspector | null>(null);
+  const [reportSetup, setReportSetup] = useState<SetupAudit | null>(null);
   const [reportCommentAnchor, setReportCommentAnchor] = useState('');
   const [reportCommentRunId, setReportCommentRunId] = useState('');
   const inspectReportCell = (info: {
@@ -2321,6 +2322,15 @@ export function ReportEditor({
         : null;
     if (!inspector) return;
     setReportInspect(inspector);
+    setReportSetup(null);
+    const question = String((row as { column?: string } | undefined)?.column || '').trim();
+    if (datasetId && question) {
+      void flowJson<SetupAudit>(
+        `/datasets/${datasetId}/setup-audit?column=${encodeURIComponent(question)}`
+      )
+        .then(setReportSetup)
+        .catch(() => setReportSetup(null));
+    }
     setReportCommentRunId(
       String(info.book.run_id || info.book.analysis_run_id || datasetId || '').trim()
     );
@@ -7431,8 +7441,10 @@ export function ReportEditor({
       {reportInspect ? (
         <ProvenanceInspectorPanel
           inspector={reportInspect}
+          setup={reportSetup}
           onClose={() => {
             setReportInspect(null);
+            setReportSetup(null);
             setReportCommentAnchor('');
             setReportCommentRunId('');
           }}

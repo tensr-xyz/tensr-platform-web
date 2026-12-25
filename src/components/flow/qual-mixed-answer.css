@@ -34,6 +34,21 @@
   border-bottom: 1px solid #e6e8eb;
 }
 
+.qual-mixed-based {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.qual-mixed-based-chip {
+  border: 1px solid #d0d5dd;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  color: #344054;
+  text-decoration: none;
+}
+
 .qual-mixed-answer-quotes-label {
   font-size: 0.75rem;
   color: #667085;

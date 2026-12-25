@@ -857,7 +857,7 @@ describe('streamAgentLoop', () => {
   );
 
   it.each([{ status: 'pending' }, { status: 'running' }])(
-    'TEN-277: a run still $status keeps the building state, never the ended copy',
+    'TEN-277: a run still $status ends plainly once every wait is spent',
     async ({ status }) => {
       continuingWith('This turn is still running. Nothing has been reported yet.', [
         { procedure: 'banner_table', run_id: 'run-x', result: { status, pending: true } },
@@ -867,7 +867,7 @@ describe('streamAgentLoop', () => {
         { message: 'Reach by title.', mode: 'agent', agentVersion: 'v2', sessionId: 'sess-dead' },
         { recover, savedPollMs: 0 }
       );
-      expect(result.answer_markdown).not.toBe(RUN_TOOK_TOO_LONG_ANSWER);
+      expect(result.answer_markdown).toBe(RUN_TOOK_TOO_LONG_ANSWER);
     }
   );
 

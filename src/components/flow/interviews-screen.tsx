@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
 import { flowFetch, flowJson } from '@/lib/flow-api';
+import { wsService } from '@/hooks/ui/use-session';
 import { CodingAuditPanel } from '@/components/flow/coding-audit-panel';
 import { FrameVersionsPanel } from '@/components/flow/frame-versions-panel';
 import { InterviewCodeCountsPanel } from '@/components/flow/interview-code-counts-panel';
@@ -409,6 +410,23 @@ export function InterviewsScreen({
       .then(page => setMarketCount(page.market_count || 0))
       .catch(() => setMarketCount(0));
     // Reload when theme or Age band filter changes. load closes over projectId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, theme, ageBand]);
+
+  useEffect(() => {
+    if (searchParams.get('view') === 'grids') setMainView('grids');
+  }, [searchParams]);
+
+  useEffect(() => {
+    wsService.joinProject(projectId, 'Interviews');
+    const stop = wsService.onInterviewUpdated(event => {
+      if (event.projectId !== projectId) return;
+      load(theme, ageBand);
+    });
+    return () => {
+      stop();
+    };
+    // Reload the list when another editor changes a speaker or a code.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
 
