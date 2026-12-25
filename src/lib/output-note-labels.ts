@@ -47,6 +47,43 @@ type NoteSentence = { pattern: string; flags: string; templates: NoteTemplates }
 
 const NOTE_SENTENCES: NoteSentence[] = [
   {
+    pattern: 'Weighting: (?<name>.+?)(?<detail> \\([^)]*\\))?(?:\\.|$)',
+    flags: 'g',
+    templates: {
+      fr: 'Pondération : {name}{detail}.',
+      de: 'Gewichtung: {name}{detail}.',
+      es: 'Ponderación: {name}{detail}.',
+      it: 'Ponderazione: {name}{detail}.',
+      pt: 'Ponderação: {name}{detail}.',
+      nl: 'Weging: {name}{detail}.',
+    },
+  },
+  {
+    pattern: 'Bases by question: (?<bases>.+)',
+    flags: 'g',
+    templates: {
+      fr: 'Bases par question : {bases}',
+      de: 'Basen nach Frage: {bases}',
+      es: 'Bases por pregunta: {bases}',
+      it: 'Basi per domanda: {bases}',
+      pt: 'Bases por pergunta: {bases}',
+      nl: 'Bases per vraag: {bases}',
+    },
+  },
+  {
+    pattern:
+      'Comparisons use a (?<c>\\d+)% confidence level\\.(?: No multiple-comparison correction is applied(?: unless a step names one)?\\.)?',
+    flags: 'g',
+    templates: {
+      fr: 'Les comparaisons utilisent un niveau de confiance de {c} %. Aucune correction pour comparaisons multiples n’est appliquée, sauf si une étape en nomme une.',
+      de: 'Vergleiche verwenden ein Konfidenzniveau von {c} %. Eine Korrektur für Mehrfachvergleiche wird nur angewendet, wenn ein Schritt eine nennt.',
+      es: 'Las comparaciones usan un nivel de confianza del {c} %. No se aplica corrección por comparaciones múltiples salvo que un paso nombre una.',
+      it: 'I confronti usano un livello di confidenza del {c}%. Non si applica alcuna correzione per confronti multipli, salvo che un passaggio ne indichi una.',
+      pt: 'As comparações usam um nível de confiança de {c}%. Não se aplica correção para comparações múltiplas, salvo se um passo nomear uma.',
+      nl: 'Vergelijkingen gebruiken een betrouwbaarheidsniveau van {c}%. Er wordt geen correctie voor meervoudige vergelijkingen toegepast, tenzij een stap er een noemt.',
+    },
+  },
+  {
     pattern: 'Figures shown: (?<names>[^.]+)\\.',
     flags: 'g',
     templates: {
@@ -625,9 +662,7 @@ function capLike(source: string, text: string): string {
 }
 
 function fillTemplate(template: string, groups: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
-    Object.prototype.hasOwnProperty.call(groups, key) ? groups[key] : `{${key}}`
-  );
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => groups[key] ?? '');
 }
 
 function builtInBaseLabel(key: string, language: string): string {

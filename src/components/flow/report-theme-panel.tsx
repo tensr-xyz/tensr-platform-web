@@ -29,6 +29,11 @@ export function ReportThemePanel({
   onPageAspectChange?: (aspect: PageAspectId) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const fontRef = useRef<HTMLInputElement>(null);
+  const fontChoices = [
+    ...FONT_OPTIONS,
+    ...theme.customFonts.map(font => font.family).filter(family => !FONT_OPTIONS.includes(family)),
+  ];
   const palette = theme.chartPalette.slice(0, 6);
   while (palette.length < 6) {
     palette.push('#E7E6E1');
@@ -84,7 +89,7 @@ export function ReportThemePanel({
               aria-label="Heading font"
               value={theme.headingFontFamily}
               onValueChange={value => patch({ headingFontFamily: value })}
-              options={FONT_OPTIONS.map(font => ({ value: font, label: font }))}
+              options={fontChoices.map(font => ({ value: font, label: font }))}
             />
           </label>
           <label className="report-theme-font-card">
@@ -94,10 +99,37 @@ export function ReportThemePanel({
               aria-label="Body font"
               value={theme.fontFamily}
               onValueChange={value => patch({ fontFamily: value })}
-              options={FONT_OPTIONS.map(font => ({ value: font, label: font }))}
+              options={fontChoices.map(font => ({ value: font, label: font }))}
             />
           </label>
         </div>
+        <Button type="button" className="report-theme-link" onClick={() => fontRef.current?.click()}>
+          Upload a font
+        </Button>
+        <Input
+          ref={fontRef}
+          type="file"
+          accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+          className="report-theme-file"
+          aria-label="Upload a font"
+          onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            const family = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').trim() || 'Uploaded font';
+            const reader = new FileReader();
+            reader.onload = () => {
+              const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+              if (!dataUrl.startsWith('data:')) return;
+              const customFonts = [
+                ...theme.customFonts.filter(font => font.family !== family),
+                { family, dataUrl },
+              ];
+              patch({ customFonts, headingFontFamily: family });
+            };
+            reader.readAsDataURL(file);
+          }}
+        />
       </div>
 
       <div className="report-editor-field">
