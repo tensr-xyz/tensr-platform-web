@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { RunTable } from '@/components/flow/run-document';
 import { withConjointAttributeLabels } from '@/lib/conjoint-labels';
 import { ChoiceSelect } from '@/components/ui/select';
+import { flowJson } from '@/lib/flow-api';
 import './conjoint-panel.css';
 
 export type ConjointImportanceRow = {
@@ -146,20 +147,252 @@ function starterProducts(grouped: Record<string, ConjointLevelRow[]>): Record<st
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
 
+function productName(index: number): string {
+  return String.fromCharCode(65 + index);
+}
+
+function marketShares(
+  products: Record<string, string>[],
+  grouped: Record<string, ConjointLevelRow[]>,
+  available: boolean[],
+  calibration: number[],
+  extras: number[]
+): number[] {
+  const scores = products.map((product, index) => productScore(product, grouped) + (extras[index] || 0));
+  const raw = softmax(scores).map((share, index) => (available[index] === false ? 0 : share));
+  const scaled = raw.map((share, index) => share * (calibration[index] ?? 1));
+  const total = scaled.reduce((sum, value) => sum + value, 0) || 1;
+  return scaled.map(value => value / total);
+}
+
+function utilitiesFromLevels(levels: ConjointLevelRow[]): Record<string, number> {
+  const utilities: Record<string, number> = {};
+  for (const row of levels) utilities[`${row.attribute}=${row.level}`] = row.utility;
+  return utilities;
+}
+
+function optimizerLine(
+  products: Record<string, string>[],
+  grouped: Record<string, ConjointLevelRow[]>,
+  available: boolean[],
+  calibration: number[],
+  extras: number[]
+): string {
+  const attributes = Object.keys(grouped);
+  let bestShare = -1;
+  let best = products[0] || {};
+  let seen = 0;
+  const walk = (index: number, current: Record<string, string>) => {
+    if (seen > 2000) return;
+    if (index === attributes.length) {
+      seen += 1;
+      const next = products.map((product, productIndex) =>
+        productIndex === 0 ? { ...current } : product
+      );
+      const share = marketShares(next, grouped, available, calibration, extras)[0] || 0;
+      if (share > bestShare) {
+        bestShare = share;
+        best = { ...current };
+      }
+      return;
+    }
+    const attribute = attributes[index];
+    for (const option of grouped[attribute] || []) {
+      walk(index + 1, { ...current, [attribute]: option.level });
+    }
+  };
+  if (attributes.length) walk(0, {});
+  const levels = attributes.map(attribute => `${attribute} ${best[attribute]}`).join(', ');
+  return `Best Product A: ${levels} (${(bestShare * 100).toFixed(1)}%).`;
+}
+
+function priceNumber(level: string): number | null {
+  const match = String(level).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const value = Number(match[0]);
+  return Number.isFinite(value) ? value : null;
+}
+
+function valueLine(
+  products: Record<string, string>[],
+  grouped: Record<string, ConjointLevelRow[]>,
+  available: boolean[],
+  calibration: number[],
+  extras: number[]
+): string {
+  const attributes = Object.keys(grouped);
+  const attribute =
+    attributes.find(name => /price/i.test(name)) || attributes[attributes.length - 1] || '';
+  const levels = grouped[attribute] || [];
+  if (!attribute || levels.length < 2 || products.length < 2) return '';
+  const points = levels.map(option => {
+    const next = products.map((product, index) =>
+      index === 0 ? { ...product, [attribute]: option.level } : product
+    );
+    const shares = marketShares(next, grouped, available, calibration, extras);
+    return { level: option.level, left: shares[0] || 0, right: shares[1] || 0 };
+  });
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const left = points[index];
+    const right = points[index + 1];
+    const gapLeft = left.left - left.right;
+    const gapRight = right.left - right.right;
+    const leftPrice = priceNumber(left.level);
+    const rightPrice = priceNumber(right.level);
+    if (leftPrice != null && rightPrice != null && (gapLeft === 0 || gapLeft * gapRight < 0)) {
+      const span = rightPrice - leftPrice;
+      const crossed =
+        gapLeft === gapRight ? leftPrice : leftPrice + span * (gapLeft / (gapLeft - gapRight));
+      return `Product A matches Product B when ${attribute} is ${crossed.toFixed(2)}.`;
+    }
+  }
+  const closest = points.reduce((best, point) =>
+    Math.abs(point.left - point.right) < Math.abs(best.left - best.right) ? point : best
+  );
+  return `Product A is closest to Product B when ${attribute} is ${closest.level}.`;
+}
+
+type ColumnOption = { name: string; label: string };
+
 /** Paper TEN-96 · Output · Conjoint: importance, labelled levels, share simulator. */
-export function ConjointPanel({ panel }: { panel: ConjointPanelData }) {
+export function ConjointPanel({
+  panel,
+  datasetId,
+}: {
+  panel: ConjointPanelData;
+  datasetId?: string;
+}) {
   const grouped = useMemo(() => levelsByAttribute(panel.levels), [panel.levels]);
   const attributes = Object.keys(grouped);
   const [products, setProducts] = useState(() => starterProducts(grouped));
-  const shares = softmax(products.map(product => productScore(product, grouped)));
+  const [available, setAvailable] = useState(() => [true, true, true]);
+  const [calibration, setCalibration] = useState(() => [1, 1, 1]);
+  const [extras, setExtras] = useState(() => [0, 0, 0]);
+  const [weightMode, setWeightMode] = useState<'file' | 'unweighted'>('file');
+  const [columns, setColumns] = useState<ColumnOption[]>([]);
+  const [filterColumn, setFilterColumn] = useState('');
+  const [filterValue, setFilterValue] = useState('');
+  const [filterValues, setFilterValues] = useState<string[]>([]);
+  const [remoteShares, setRemoteShares] = useState<number[] | null>(null);
+  const [simNote, setSimNote] = useState('');
+  const localShares = marketShares(products, grouped, available, calibration, extras);
+  const shares = remoteShares && remoteShares.length === products.length ? remoteShares : localShares;
 
   const setLevel = (productIndex: number, attribute: string, level: string) => {
+    setRemoteShares(null);
     setProducts(current =>
       current.map((product, index) =>
         index === productIndex ? { ...product, [attribute]: level } : product
       )
     );
   };
+
+  useEffect(() => {
+    if (!datasetId) return;
+    let cancelled = false;
+    void flowJson<{
+      column_metadata?: Record<string, { label?: string }>;
+      columns?: Array<{ name?: string; label?: string }>;
+    }>(`/datasets/${datasetId}/metadata`)
+      .then(payload => {
+        if (cancelled) return;
+        const meta = payload.column_metadata || {};
+        const fromMeta = Object.keys(meta).map(name => ({
+          name,
+          label: String(meta[name]?.label || name),
+        }));
+        const fromList = (payload.columns || []).map(row => ({
+          name: String(row.name || ''),
+          label: String(row.label || row.name || ''),
+        }));
+        setColumns((fromMeta.length ? fromMeta : fromList).filter(row => row.name));
+      })
+      .catch(() => {
+        if (!cancelled) setColumns([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId]);
+
+  useEffect(() => {
+    if (!datasetId || !filterColumn) {
+      setFilterValues([]);
+      return;
+    }
+    let cancelled = false;
+    void flowJson<{ values?: Array<string | { value?: string; label?: string }> }>(
+      `/datasets/${datasetId}/columns/${encodeURIComponent(filterColumn)}/values`
+    )
+      .then(payload => {
+        if (cancelled) return;
+        const values = (payload.values || []).map(item =>
+          typeof item === 'string' ? item : String(item.label || item.value || '')
+        );
+        setFilterValues(values.filter(Boolean));
+      })
+      .catch(() => {
+        if (!cancelled) setFilterValues([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId, filterColumn]);
+
+  useEffect(() => {
+    if (!datasetId) return;
+    if (!filterColumn && weightMode === 'file') {
+      setRemoteShares(null);
+      return;
+    }
+    let cancelled = false;
+    const body: Record<string, unknown> = {
+      utilities: utilitiesFromLevels(panel.levels),
+      profiles: products.map((product, index) => ({ name: productName(index), ...product })),
+      calibration: Object.fromEntries(
+        products.map((_, index) => [productName(index), calibration[index] ?? 1])
+      ),
+      availability: products
+        .map((_, index) => productName(index))
+        .filter((_, index) => available[index] !== false),
+      alternative_specific: Object.fromEntries(
+        products.map((_, index) => [productName(index), extras[index] || 0])
+      ),
+      weight_column: weightMode === 'unweighted' ? 'unweighted' : undefined,
+    };
+    if (filterColumn && filterValue) {
+      body.row_filters = [{ column: filterColumn, op: '=', value: filterValue }];
+    }
+    setSimNote('Updating shares.');
+    void flowJson<{ result?: { shares?: number[] }; shares?: number[] }>(
+      `/datasets/${datasetId}/analyze/choice_simulator`,
+      { method: 'POST', body: JSON.stringify(body) }
+    )
+      .then(payload => {
+        if (cancelled) return;
+        const next = payload.result?.shares || payload.shares;
+        if (Array.isArray(next) && next.length === products.length) setRemoteShares(next);
+        setSimNote('');
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setRemoteShares(null);
+        setSimNote(err instanceof Error ? err.message : 'The simulator did not update.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    datasetId,
+    filterColumn,
+    filterValue,
+    weightMode,
+    products,
+    calibration,
+    available,
+    extras,
+    panel.levels,
+  ]);
 
   return (
     <div className="conjoint-panel" data-testid="conjoint-panel">
@@ -214,6 +447,59 @@ export function ConjointPanel({ panel }: { panel: ConjointPanelData }) {
                     />
                   </label>
                 ))}
+                <label className="conjoint-product-field">
+                  <span>Available</span>
+                  <input
+                    type="checkbox"
+                    aria-label={`Product ${name} available`}
+                    checked={available[productIndex] !== false}
+                    onChange={event => {
+                      setRemoteShares(null);
+                      setAvailable(current =>
+                        current.map((flag, index) =>
+                          index === productIndex ? event.target.checked : flag
+                        )
+                      );
+                    }}
+                  />
+                </label>
+                <label className="conjoint-product-field">
+                  <span>Calibration</span>
+                  <input
+                    aria-label={`Product ${name} calibration`}
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    value={calibration[productIndex] ?? 1}
+                    onChange={event => {
+                      const value = Number(event.target.value);
+                      setRemoteShares(null);
+                      setCalibration(current =>
+                        current.map((flag, index) =>
+                          index === productIndex ? (Number.isFinite(value) ? value : 1) : flag
+                        )
+                      );
+                    }}
+                  />
+                </label>
+                <label className="conjoint-product-field">
+                  <span>Alternative-specific utility</span>
+                  <input
+                    aria-label={`Product ${name} alternative-specific utility`}
+                    type="number"
+                    step={0.1}
+                    value={extras[productIndex] ?? 0}
+                    onChange={event => {
+                      const value = Number(event.target.value);
+                      setRemoteShares(null);
+                      setExtras(current =>
+                        current.map((flag, index) =>
+                          index === productIndex ? (Number.isFinite(value) ? value : 0) : flag
+                        )
+                      );
+                    }}
+                  />
+                </label>
                 <p className="conjoint-product-share" data-testid={`conjoint-share-${name}`}>
                   {(shares[productIndex] * 100).toFixed(1)}%
                 </p>
@@ -221,7 +507,60 @@ export function ConjointPanel({ panel }: { panel: ConjointPanelData }) {
             );
           })}
         </div>
+        <div className="conjoint-sim-tools">
+          <label className="conjoint-product-field">
+            <span>Weight</span>
+            <ChoiceSelect
+              aria-label="Simulator weight"
+              value={weightMode}
+              searchable={false}
+              noun="weight"
+              onValueChange={value => setWeightMode(value === 'unweighted' ? 'unweighted' : 'file')}
+              options={[
+                { value: 'file', label: 'File weight' },
+                { value: 'unweighted', label: 'Unweighted' },
+              ]}
+            />
+          </label>
+          <label className="conjoint-product-field">
+            <span>Filter</span>
+            <ChoiceSelect
+              aria-label="Simulator filter"
+              value={filterColumn}
+              searchable={false}
+              noun="question"
+              onValueChange={value => {
+                setFilterColumn(value);
+                setFilterValue('');
+              }}
+              options={[
+                { value: '', label: 'Everyone' },
+                ...columns.map(column => ({ value: column.name, label: column.label })),
+              ]}
+            />
+          </label>
+          {filterColumn ? (
+            <label className="conjoint-product-field">
+              <span>Answer</span>
+              <ChoiceSelect
+                aria-label="Simulator filter answer"
+                value={filterValue}
+                searchable={false}
+                noun="answer"
+                onValueChange={setFilterValue}
+                options={filterValues.map(value => ({ value, label: value }))}
+              />
+            </label>
+          ) : null}
+        </div>
         <p className="conjoint-note">Change a level and the shares update.</p>
+        <p className="conjoint-note" data-testid="conjoint-optimizer">
+          {optimizerLine(products, grouped, available, calibration, extras)}
+        </p>
+        <p className="conjoint-note" data-testid="conjoint-value-line">
+          {valueLine(products, grouped, available, calibration, extras)}
+        </p>
+        {simNote ? <p className="conjoint-note">{simNote}</p> : null}
       </section>
     </div>
   );

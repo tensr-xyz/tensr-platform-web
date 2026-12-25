@@ -3,6 +3,21 @@ import type { RunTable } from '@/components/flow/run-document';
 import { AnalysisResult } from './analysis-result';
 import { CONJOINT_PANEL_TABLES, conjointPanelFromTables } from './conjoint-panel';
 
+jest.mock('@/lib/flow-api', () => ({
+  flowJson: jest.fn(async (path: string) => {
+    if (String(path).includes('/columns/') && String(path).endsWith('/values')) {
+      return { values: ['One', 'Two'] };
+    }
+    if (String(path).endsWith('/metadata')) {
+      return { column_metadata: { segment: { label: 'Segment' } } };
+    }
+    if (String(path).includes('/analyze/choice_simulator')) {
+      return { result: { shares: [0.2, 0.3, 0.5] } };
+    }
+    return {};
+  }),
+}));
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
@@ -165,5 +180,31 @@ describe('AnalysisResult with a conjoint run', () => {
     const total = after.reduce((sum, text) => sum + Number(String(text).replace('%', '')), 0);
     expect(total).toBeGreaterThan(99);
     expect(total).toBeLessThan(101);
+  });
+
+  it('updates shares from calibration and availability, and shows the optimizer and value line', () => {
+    render(<AnalysisResult tables={tables(CASES[0])} />);
+    expect(screen.queryByRole('button', { name: /^Run$/i })).toBeNull();
+    expect(screen.getByTestId('conjoint-optimizer')).toHaveTextContent('Best Product A');
+    expect(screen.getByTestId('conjoint-value-line').textContent).toMatch(/Product A/);
+    const before = screen.getByTestId('conjoint-share-A').textContent;
+    fireEvent.change(screen.getByLabelText('Product A calibration'), { target: { value: '3' } });
+    expect(screen.getByTestId('conjoint-share-A').textContent).not.toEqual(before);
+    const calibrated = screen.getByTestId('conjoint-share-B').textContent;
+    fireEvent.click(screen.getByLabelText('Product B available'));
+    expect(screen.getByTestId('conjoint-share-B').textContent).toEqual('0.0%');
+    expect(screen.getByTestId('conjoint-share-B').textContent).not.toEqual(calibrated);
+  });
+
+  it('sends a weight change to the simulator', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    render(<AnalysisResult tables={tables(CASES[0])} datasetId="ds-choice" />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Simulator weight' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Unweighted' }));
+    await screen.findByTestId('conjoint-share-A');
+    expect(flowJson).toHaveBeenCalledWith(
+      '/datasets/ds-choice/analyze/choice_simulator',
+      expect.objectContaining({ method: 'POST' })
+    );
   });
 });

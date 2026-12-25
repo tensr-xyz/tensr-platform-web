@@ -658,7 +658,7 @@ export function AnalysisResult({
       {maxdiff ? <MaxDiffPanel panel={maxdiff} /> : null}
       {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
       {gaborGranger ? <GaborGrangerPanel panel={gaborGranger} /> : null}
-      {conjoint ? <ConjointPanel panel={conjoint} /> : null}
+      {conjoint ? <ConjointPanel panel={conjoint} datasetId={datasetId} /> : null}
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
