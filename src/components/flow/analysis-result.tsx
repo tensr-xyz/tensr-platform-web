@@ -59,6 +59,7 @@ import {
   ConjointPanel,
   conjointPanelFromTables,
 } from '@/components/flow/conjoint-panel';
+import { ChoiceSavePanel } from '@/components/flow/choice-save-panel';
 import {
   StandoutStatsPanel,
   standoutMetaLine,
@@ -659,6 +660,7 @@ export function AnalysisResult({
       {vanWestendorp ? <VanWestendorpPanel panel={vanWestendorp} /> : null}
       {gaborGranger ? <GaborGrangerPanel panel={gaborGranger} /> : null}
       {conjoint ? <ConjointPanel panel={conjoint} datasetId={datasetId} /> : null}
+      <ChoiceSavePanel runId={runId} datasetId={datasetId} />
       {shownCharts.length ? (
         <div className="analysis-charts">
           {shownCharts.map((chart, index) => (
