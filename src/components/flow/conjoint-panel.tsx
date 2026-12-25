@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { RunTable } from '@/components/flow/run-document';
 import { withConjointAttributeLabels } from '@/lib/conjoint-labels';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { flowJson } from '@/lib/flow-api';
 import './conjoint-panel.css';
@@ -158,7 +160,9 @@ function marketShares(
   calibration: number[],
   extras: number[]
 ): number[] {
-  const scores = products.map((product, index) => productScore(product, grouped) + (extras[index] || 0));
+  const scores = products.map(
+    (product, index) => productScore(product, grouped) + (extras[index] || 0)
+  );
   const raw = softmax(scores).map((share, index) => (available[index] === false ? 0 : share));
   const scaled = raw.map((share, index) => share * (calibration[index] ?? 1));
   const total = scaled.reduce((sum, value) => sum + value, 0) || 1;
@@ -207,7 +211,9 @@ function optimizerLine(
 }
 
 function priceNumber(level: string): number | null {
-  const match = String(level).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+  const match = String(level)
+    .replace(/,/g, '')
+    .match(/-?\d+(?:\.\d+)?/);
   if (!match) return null;
   const value = Number(match[0]);
   return Number.isFinite(value) ? value : null;
@@ -276,7 +282,8 @@ export function ConjointPanel({
   const [remoteShares, setRemoteShares] = useState<number[] | null>(null);
   const [simNote, setSimNote] = useState('');
   const localShares = marketShares(products, grouped, available, calibration, extras);
-  const shares = remoteShares && remoteShares.length === products.length ? remoteShares : localShares;
+  const shares =
+    remoteShares && remoteShares.length === products.length ? remoteShares : localShares;
 
   const setLevel = (productIndex: number, attribute: string, level: string) => {
     setRemoteShares(null);
@@ -449,15 +456,14 @@ export function ConjointPanel({
                 ))}
                 <label className="conjoint-product-field">
                   <span>Available</span>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={`Product ${name} available`}
                     checked={available[productIndex] !== false}
-                    onChange={event => {
+                    onCheckedChange={checked => {
                       setRemoteShares(null);
                       setAvailable(current =>
                         current.map((flag, index) =>
-                          index === productIndex ? event.target.checked : flag
+                          index === productIndex ? checked === true : flag
                         )
                       );
                     }}
@@ -465,7 +471,7 @@ export function ConjointPanel({
                 </label>
                 <label className="conjoint-product-field">
                   <span>Calibration</span>
-                  <input
+                  <Input
                     aria-label={`Product ${name} calibration`}
                     type="number"
                     min={0}
@@ -484,7 +490,7 @@ export function ConjointPanel({
                 </label>
                 <label className="conjoint-product-field">
                   <span>Alternative-specific utility</span>
-                  <input
+                  <Input
                     aria-label={`Product ${name} alternative-specific utility`}
                     type="number"
                     step={0.1}

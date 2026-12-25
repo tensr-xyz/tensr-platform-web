@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/rest';
+import { Loader } from '@/components/molecules/loading';
 import {
   filterHistoryRuns,
   formatHistoryWhen,
@@ -90,11 +91,7 @@ export function AnalysisHistoryScreen({
   const hasRows = useRef(false);
 
   const nameHistoryRows = useCallback(
-    async (
-      currentFiles: { id: string; name: string }[],
-      runIds: string[],
-      gen: number
-    ) => {
+    async (currentFiles: { id: string; name: string }[], runIds: string[], gen: number) => {
       const tables: HistoryTableName[] = [];
       for (const file of currentFiles) {
         tables.push(...(await tablesForFile(file.id)));
@@ -263,7 +260,7 @@ export function AnalysisHistoryScreen({
       </div>
       {phase === 'loading' ? (
         <div aria-busy="true">
-          <p className="flow-muted">Loading history</p>
+          <Loader size="sm" message="Loading history" />
           <Skeleton className="h-40 w-full" />
         </div>
       ) : null}

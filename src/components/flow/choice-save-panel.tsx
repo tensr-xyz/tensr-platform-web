@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { fetchAnalysisRun } from '@/lib/analysis-runs';
 import { adoptDerivedDataset } from '@/lib/adopt-derived-dataset';
 import { flowJson } from '@/lib/flow-api';
@@ -194,12 +197,11 @@ export function ChoiceSavePanel({ runId, datasetId }: { runId?: string; datasetI
       <div className="choice-save-options">
         {options.map(option => (
           <label key={option.value} className="choice-save-option">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={kinds.includes(option.value)}
-              onChange={event =>
+              onCheckedChange={checked =>
                 setKinds(current =>
-                  event.target.checked
+                  checked === true
                     ? [...current.filter(key => key !== option.value), option.value]
                     : current.filter(key => key !== option.value)
                 )
@@ -212,7 +214,7 @@ export function ChoiceSavePanel({ runId, datasetId }: { runId?: string; datasetI
       {op === 'maxdiff_hb' ? (
         <label className="choice-save-field">
           Alternatives shown together
-          <input
+          <Input
             type="number"
             min={2}
             max={50}
@@ -223,7 +225,7 @@ export function ChoiceSavePanel({ runId, datasetId }: { runId?: string; datasetI
       ) : null}
       <label className="choice-save-field">
         Segments
-        <input
+        <Input
           type="number"
           min={2}
           max={8}
@@ -233,7 +235,7 @@ export function ChoiceSavePanel({ runId, datasetId }: { runId?: string; datasetI
       </label>
       <label className="choice-save-field">
         Fit cutoff
-        <input
+        <Input
           type="number"
           min={0}
           max={1}
@@ -242,14 +244,14 @@ export function ChoiceSavePanel({ runId, datasetId }: { runId?: string; datasetI
           onChange={event => setRlhCutoff(Number(event.target.value) || 0)}
         />
       </label>
-      <button
+      <Button
         type="button"
         className="choice-save-button"
         disabled={phase === 'saving'}
         onClick={() => void save()}
       >
         Save variables
-      </button>
+      </Button>
       {note ? <p className="choice-save-note">{note}</p> : null}
     </section>
   );
