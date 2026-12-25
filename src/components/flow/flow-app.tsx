@@ -192,6 +192,7 @@ import {
   RESPONSES_PREP_OPS,
   RESPONSES_REORDER_MOVES,
   parseFilterAnswerLabels,
+  parseGeographyGroups,
   parseRandomSubset,
   responsesPrepOpBody,
   responsesPrepOpNote,
@@ -6029,7 +6030,22 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        let body = responsesPrepOpBody(op, field, answers, by);
+                        let groups:
+                          | { label: string; values: string[] }[]
+                          | undefined;
+                        if (op.promptGeography) {
+                          const typed =
+                            window.prompt(
+                              'Regions and countries (for example North America: United States, Canada; Europe: United Kingdom, France)'
+                            ) || '';
+                          groups = parseGeographyGroups(typed);
+                          if (!groups.length) {
+                            setColMenu(null);
+                            setSheetNote('Name each region and the countries in it.');
+                            return;
+                          }
+                        }
+                        let body = responsesPrepOpBody(op, field, answers, by, groups);
                         if (op.promptSubset) {
                           const typed =
                             window.prompt(
