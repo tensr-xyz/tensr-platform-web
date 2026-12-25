@@ -66,4 +66,30 @@ describe('ProvenanceInspectorPanel', () => {
     expect(screen.getByText('Crosstab · Today')).toBeInTheDocument();
     expect(screen.getAllByText('None').length).toBeGreaterThan(0);
   });
+
+  it('shows a changed question codes, original labels, and restore', () => {
+    const onRestore = jest.fn();
+    render(
+      <ProvenanceInspectorPanel
+        inspector={inspector}
+        setup={{
+          label: 'Satisfaction',
+          original_label: 'How satisfied are you?',
+          flags: ['changed'],
+          codes: [
+            { code: '4', label: 'Top 2', original_label: 'Satisfied' },
+            { code: '5', label: 'Top 2', original_label: 'Very satisfied' },
+          ],
+        }}
+        onRestoreQuestion={onRestore}
+        onClose={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId('setup-audit')).toBeInTheDocument();
+    expect(screen.getByText(/original How satisfied are you/)).toBeInTheDocument();
+    expect(screen.getByText(/4: Top 2/)).toBeInTheDocument();
+    expect(screen.getByText(/original Satisfied/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore question' }));
+    expect(onRestore).toHaveBeenCalled();
+  });
 });
