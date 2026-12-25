@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentThread } from './agent-thread';
-import { analysisFailureMessage, CONTINUING_TURN_ANSWER, EMPTY_TURN_ANSWER } from './chat-output';
+import {
+  analysisFailureMessage,
+  CONTINUING_TURN_ANSWER,
+  EMPTY_TURN_ANSWER,
+  RUN_TOOK_TOO_LONG_ANSWER,
+} from './chat-output';
 import { ThreadResult } from './use-enriched-results';
 import { restoredChatAnswer } from '@/lib/chat-session-turn';
 import { runAgentLoop } from '@/lib/run-agent-loop';
@@ -68,6 +73,23 @@ describe('TEN-242 Muse FAIL web leftovers', () => {
       (document.body.textContent || '').split('That analysis ran out of time').length - 1;
     expect(hits).toBe(1);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('offers Retry when a run ends with no result', async () => {
+    send.mockResolvedValue({
+      status: 'ok',
+      mode: 'agent',
+      session_id: 's-dead',
+      answer_markdown: RUN_TOOK_TOO_LONG_ANSWER,
+      tool_results: [],
+    });
+    wrap(<AgentThread {...threadProps} />);
+    const box = await screen.findByPlaceholderText('Ask…');
+    fireEvent.change(box, { target: { value: 'What stands out on personal health?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(screen.getByTestId('analysis-failure-card')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText(/still running/i)).toBeNull();
   });
 
   it('keeps a transform reply visible next to the change list', async () => {

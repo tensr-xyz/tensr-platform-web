@@ -287,7 +287,11 @@ import '@/components/flow/report-editor-page-size.css';
 import '@/components/flow/report-editor-pyramid.css';
 import '@/components/flow/report-editor-table-fit.css';
 import '@/components/flow/report-overlap-banner.css';
-import { pageHasSevereOverlap, tidyDocumentPage } from '@/lib/report-page-layout';
+import {
+  pageHasSevereOverlap,
+  repairCollapsedDocument,
+  tidyDocumentPage,
+} from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
 import {
   calcBindingPayload,
@@ -381,9 +385,12 @@ function ensurePages(document: ReportDocument): ReportDocument {
 }
 
 function materializeForFirstPaint(document: ReportDocument): ReportDocument {
-  const firstId = document.pages[0]?.id;
-  if (!firstId) return document;
-  return fitPageTextFrames(document, firstId);
+  // TEN-299: a stored page can still be a thin table, a detached base, or glued
+  // live text. Repair on open so Slides does not wait for a later GET.
+  const repaired = repairCollapsedDocument(document).document;
+  const firstId = repaired.pages[0]?.id;
+  if (!firstId) return repaired;
+  return fitPageTextFrames(repaired, firstId);
 }
 
 function objectPlainText(obj: ReportObject): string {
@@ -2345,7 +2352,9 @@ export function ReportEditor({
     projectId,
     enabled: Boolean(datasetId && projectId),
     onDocument: remote => {
-      const ensured = ensurePages(normalizeReportDocument(remote));
+      const ensured = ensurePages(
+        repairCollapsedDocument(normalizeReportDocument(remote)).document
+      );
       documentRef.current = ensured;
       collabBase.current = ensured;
       setDocument(ensured);
@@ -2691,7 +2700,9 @@ export function ReportEditor({
       // Opening a report refreshes live numbers on screen. It must not write the
       // document back. A filter is also look-only. Save only after the author edits.
       if (reportFilterParam || !dirtyRef.current) {
-        const next = ensurePages(normalizeReportDocument(refreshed));
+        const next = ensurePages(
+          repairCollapsedDocument(normalizeReportDocument(refreshed)).document
+        );
         documentRef.current = next;
         setDocument(next);
       } else commit(refreshed, { recordHistory: false });

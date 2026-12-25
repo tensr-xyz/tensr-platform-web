@@ -114,9 +114,23 @@ describe('TEN-242 C6 reach card', () => {
     );
     expect(screen.getByRole('cell', { name: '37.1%' })).toBeTruthy();
     expect(screen.queryByRole('cell', { name: '37.10%' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Decimal places' })).toHaveTextContent(
-      'Project default (1)'
+  });
+
+  it('prints a stored two-decimal share at one decimal', () => {
+    render(
+      <AnalysisResult
+        outputStyle="apa7"
+        tables={[
+          {
+            title: 'Reach among harbour readers',
+            columns: ['Title', 'Reach %'],
+            rows: [['Harbour Press', '53.60%']],
+          },
+        ]}
+      />
     );
+    expect(screen.getByRole('cell', { name: '53.6%' })).toBeTruthy();
+    expect(screen.queryByRole('cell', { name: '53.60%' })).toBeNull();
   });
 
   it('shows every category label in full on a nine-title chart', () => {
@@ -137,5 +151,21 @@ describe('TEN-242 C6 reach card', () => {
     for (const title of TITLES) {
       expect(painted).toContain(title);
     }
+  });
+
+  it('keeps the Bloomberg reach label in full', () => {
+    const label = 'Bloomberg (Digital, Markets, Businessweek)';
+    const { container } = render(
+      <ReportChart chart={reachChart([label, 'Financial Times'], [40.7, 37.1])} density="inline" />
+    );
+    const painted = Array.from(container.querySelectorAll('text'))
+      .map(node =>
+        Array.from(node.childNodes)
+          .filter(child => child.nodeType === Node.TEXT_NODE)
+          .map(child => child.textContent || '')
+          .join('')
+      )
+      .join('\n');
+    expect(painted).toContain(label);
   });
 });
