@@ -1051,6 +1051,39 @@ describe('outline weights and multi stems', () => {
     expect(outline[0].label).toBe('Have you heard of…? (Brew & Co, Daily Grind, Bean There)');
   });
 
+  it('does not show a joined question-mark title in the Tables picker (TEN-253 C10)', () => {
+    const { tableStubPickerOptions } = jest.requireActual('./flow-columns') as typeof import('./flow-columns');
+    const stubs = tableStubPickerOptions(
+      [
+        { name: 'aware_brewco', label: 'Have you heard of Brew & Co?' },
+        { name: 'aware_dailygrind', label: 'Have you heard of Daily Grind?' },
+        { name: 'aware_beanthere', label: 'Have you heard of Bean There?' },
+        { name: 'region', label: 'Region' },
+      ],
+      [
+        {
+          id: 'aware',
+          name: 'aware',
+          label: 'Have you heard of…? (Brew & Co?, Daily Grind?, Bean There?)',
+          kind: 'multiple_response',
+          columns: ['aware_brewco', 'aware_dailygrind', 'aware_beanthere'],
+          items: [
+            { column: 'aware_brewco', label: 'Brew & Co?' },
+            { column: 'aware_dailygrind', label: 'Daily Grind?' },
+            { column: 'aware_beanthere', label: 'Bean There?' },
+          ],
+        },
+      ],
+      []
+    );
+    const aware = stubs.find(item => item.value === 'aware' || item.label.toLowerCase().includes('heard'));
+    expect(aware?.label).toBeTruthy();
+    expect(aware?.label).not.toMatch(/Brew & Co\?/);
+    expect(aware?.label).not.toMatch(/Daily Grind\?/);
+    expect(aware?.label).not.toMatch(/Bean There\?/);
+    expect(aware?.label?.toLowerCase()).toContain('have you heard of');
+  });
+
   it('keeps Choice + PI set titles plain on the Details outline', () => {
     const { questionnaireOutline: outlineFn } = jest.requireActual('./flow-columns');
     const outline = outlineFn(
