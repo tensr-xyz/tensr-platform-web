@@ -1167,6 +1167,56 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     expect(screen.queryByTestId('tables-opening')).toBeNull();
   });
 
+  it('hides the old numbers and says Loading table while significance rebuilds', async () => {
+    const t6 = book('spec-t6', 'spend', ['age', 'gender'], 'Monthly spend', 6);
+    fetchDatasetTableList.mockResolvedValue({
+      specs: [
+        {
+          spec_id: 'spec-t6',
+          label: 'Monthly spend',
+          dataset_id: 'ds-coffee',
+          table_number: 6,
+        },
+      ],
+      saved_work_unmatched: [],
+    });
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+    ]);
+    fetchTableBook.mockResolvedValue(t6);
+    let releaseRebuild: (value: unknown) => void = () => undefined;
+    flowJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.includes('/tables') && init?.method === 'POST') {
+        return new Promise(resolve => {
+          releaseRebuild = resolve;
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T6 ·/)).toBeTruthy());
+    expect(screen.getAllByText('20%').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Significance/ }));
+    fireEvent.click(screen.getByText('Compare rows inside each column'));
+    await waitFor(() => expect(screen.getByTestId('tables-opening')).toBeTruthy());
+    expect(screen.getByText('Loading table')).toBeTruthy();
+    expect(screen.queryByText('20%')).toBeNull();
+
+    await act(async () => {
+      releaseRebuild(t6);
+    });
+    await waitFor(() => expect(screen.queryByTestId('tables-opening')).toBeNull());
+    expect(screen.getAllByText('20%').length).toBeGreaterThan(0);
+  });
+
   it('reopening a combined table shows its own grid after another table was open (TEN-164 C2)', async () => {
     // QA 21 Dec: Tables opened T15, then T9 Combined table. The page kept T15's
     // income stub and banner and labelled them T9. Clearing the book to open T9

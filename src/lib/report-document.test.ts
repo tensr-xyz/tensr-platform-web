@@ -49,6 +49,7 @@ import {
   insertPageNumber,
   insertSampleSizeDescription,
   insertShape,
+  insertChart,
   insertTable,
   setTableSource,
   insertTextBox,
@@ -1681,7 +1682,11 @@ describe('live text over real table books (TEN-149)', () => {
       'The table this comes from is no longer in the report.',
     ]);
     expect(gone.pages[0]!.objects.find(obj => obj.binding)!.text).toBe('40%');
-    expect(staleLiveText(refreshLiveText(withCell, {}, { sourcesComplete: false }))).toEqual([]);
+    const waiting = refreshLiveText(withCell, {}, { sourcesComplete: false });
+    expect(staleLiveText(waiting)).toEqual([]);
+    expect(waiting.pages[0]!.objects.find(obj => obj.binding)!.text).toBe('Loading');
+    const failed = refreshLiveText(withCell, {}, { sourcesComplete: false, loadState: 'failed' });
+    expect(failed.pages[0]!.objects.find(obj => obj.binding)!.text).toBe("Couldn't load");
     const otherBook = liveBook({
       shape: 'presented',
       rows: [['z', 'Maybe']],
@@ -1775,9 +1780,8 @@ describe('live text over real table books (TEN-149)', () => {
       Object.keys(sourcesFromBooks([{ spec: { id: 'spec-z' }, run_id: 'run-9' }, null]))
     ).toEqual(['spec-z', 'run-9']);
     const before = liveTextSignature(withPageNo);
-    expect(liveTextSignature(refreshLiveText(withPageNo, {}, { sourcesComplete: false }))).toBe(
-      before
-    );
+    const waiting = refreshLiveText(withPageNo, {}, { sourcesComplete: false });
+    expect(waiting.pages[0]!.objects.find(obj => obj.binding?.kind === 'cell')!.text).toBe('Loading');
   });
 
   it('keeps the page footer switches through a save', () => {
@@ -3177,4 +3181,105 @@ describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {
       expect(next.binding?.sourceObjectId).not.toBe(gender.id);
     }
   );
+
+  it('keeps an object-level page link on the title and writes it for export', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        { id: 'p3', title: 'Slide 3', objects: [] },
+        {
+          id: 'p5',
+          title: 'Slide 5',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              text: 'See the later slide',
+              href: 'page:p3',
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+            },
+          ],
+        },
+      ],
+    });
+    const title = doc.pages[1]!.objects[0]!;
+    expect(title.href).toBe('page:p3');
+    expect(title.runs.some(run => run.href === 'page:p3')).toBe(true);
+    const api = reportDocumentForApi(doc);
+    const exported = (api.pages as Array<{ objects: Array<{ href?: string }> }>)[1]!.objects[0]!;
+    expect(exported.href).toBe('page:p3');
+  });
+
+  it('flags commentary whose figure is missing from the filtered book', () => {
+    const base = normalizeReportDocument({ pages: [{ id: 'p1', title: 'Page', objects: [] }] });
+    const withTable = insertTable(base, 'p1', { tableSpecId: 'spec-top' });
+    const table = withTable.pages[0]!.objects.find(obj => obj.kind === 'table')!;
+    const withText = insertTextBox(withTable, 'p1', { text: 'Top 2 is 56.7%.' });
+    const textId = withText.pages[0]!.objects.find(obj => obj.kind === 'text')!.id;
+    const linked = bindCommentary(withText, 'p1', textId, { sourceObjectId: table.id });
+    const book = {
+      spec_id: 'spec-top',
+      rows: [
+        {
+          id: 'top',
+          label: 'Top 2',
+          kind: 'net',
+          cells: [{ banner_id: 'total', percent: 57.9 }],
+        },
+      ],
+      banner_columns: [{ id: 'total', label: 'Total' }],
+    };
+    const refreshed = refreshLiveText(linked, { 'spec-top': book });
+    expect(commentaryToRewrite(refreshed)).toEqual([{ page_id: 'p1', object_id: textId }]);
+    expect(refreshed.pages[0]!.objects.find(obj => obj.id === textId)!.text).toBe('Top 2 is 56.7%.');
+  });
+
+  it('fills the empty chart slot on a Headline + chart page from a saved table', () => {
+    const blank = normalizeReportDocument({
+      pages: [{ id: 'p1', title: 'Choice', layout_id: 'blank', objects: [] }],
+    });
+    const laid = setPageLayout(blank, 'p1', 'title_and_content');
+    const slot = laid.pages[0]!.objects.find(obj => obj.slotId === 'content')!;
+    expect(slot.kind).toBe('chart');
+    const filled = insertTable(laid, 'p1', { tableSpecId: 'spec-saved' });
+    const chart = filled.pages[0]!.objects.find(obj => obj.slotId === 'content')!;
+    expect(chart.kind).toBe('chart');
+    expect(chart.tableSpecId).toBe('spec-saved');
+    expect(filled.pages[0]!.objects.filter(obj => obj.kind === 'chart' || obj.kind === 'table')).toHaveLength(1);
+    const charted = insertChart(laid, 'p1', { tableSpecId: 'spec-saved' });
+    const slotted = charted.pages[0]!.objects.find(obj => obj.slotId === 'content')!;
+    expect(slotted.tableSpecId).toBe('spec-saved');
+    expect(charted.pages[0]!.objects.filter(obj => obj.kind === 'chart')).toHaveLength(1);
+  });
+
+  it('puts an uploaded heading font on the title and keeps it for the API', () => {
+    const blank = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Choice',
+          objects: [
+            {
+              id: 'title',
+              kind: 'text',
+              slot_id: 'title',
+              text: 'Choice',
+              frame: { x: 0.06, y: 0.06, w: 0.88, h: 0.1 },
+            },
+          ],
+        },
+      ],
+    });
+    const themed = setDocumentTheme(blank, {
+      headingFontFamily: 'Brand Face',
+      customFonts: [{ family: 'Brand Face', dataUrl: 'data:font/ttf;base64,AAAA' }],
+    });
+    expect(themed.theme.customFonts).toEqual([
+      { family: 'Brand Face', dataUrl: 'data:font/ttf;base64,AAAA' },
+    ]);
+    expect(themed.pages[0]!.objects[0]!.textStyle.fontFamily).toBe('Brand Face');
+    const api = reportDocumentForApi(themed);
+    expect((api.theme as { custom_fonts: unknown[] }).custom_fonts).toEqual([
+      { family: 'Brand Face', data_url: 'data:font/ttf;base64,AAAA' },
+    ]);
+  });
 });

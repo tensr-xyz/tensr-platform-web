@@ -6974,6 +6974,7 @@ function ReportScreen({
     REPORT_OVERVIEW_BOOT.findingsPhase
   );
   const [findingsError, setFindingsError] = useState('');
+  const [slidesReload, setSlidesReload] = useState(0);
   const [segmentId, setSegmentId] = useState<string | null>(null);
   const [template, setTemplate] = useState('');
   const [templateName, setTemplateName] = useState('');
@@ -7956,6 +7957,7 @@ function ReportScreen({
                 setView('slides');
                 setNote('Template pages added to Slides.');
                 setDecksTick(value => value + 1);
+                setSlidesReload(value => value + 1);
               }}
             />
             <Button
@@ -7968,14 +7970,14 @@ function ReportScreen({
             </Button>
           </div>
         </div>
-        {busy === 'deck' && note ? <p className="flow-muted">{note}</p> : null}
+        {note ? <p className="flow-muted">{note}</p> : null}
         {error ? <p className="flow-error">{error}</p> : null}
         <ReportFilterBanner datasetId={exportFileId || null} />
         <ReportEditor
           datasetId={exportFileId || null}
           projectId={projectId}
           pins={reportPins}
-          labelsRevision={labelsRevision}
+          labelsRevision={labelsRevision + slidesReload}
           focusRunId={openRunId}
           projectHighlight={projectHighlight || undefined}
           fileListReady={reportLoadKey !== null}
@@ -8030,6 +8032,7 @@ function ReportScreen({
               setView('slides');
               setNote('Template pages added to Slides.');
               setDecksTick(value => value + 1);
+              setSlidesReload(value => value + 1);
             }}
           />
         </div>

@@ -54,7 +54,7 @@ describe('numberTraceFromCell', () => {
       { label: 'Respondents', value: '286 of 402 · 18–34' },
       { label: 'Weighted', value: '291.4 of 410.2 · Design weight' },
       { label: 'Filter', value: 'None' },
-      { label: 'Significance', value: 'Higher than 55+ (p < 0.01)' },
+      { label: 'Significance', value: 'Higher than 55+ · p = 0.0040' },
     ]);
   });
 
@@ -104,11 +104,58 @@ describe('numberTraceFromCell', () => {
 
 describe('significanceTrace', () => {
   it('formats a letter as Higher than with the adjusted p', () => {
-    expect(significanceTrace(book, 'aware', 'age=18-34', 'C')).toBe('Higher than 55+ (p < 0.01)');
+    expect(significanceTrace(book, 'aware', 'age=18-34', 'C')).toBe(
+      'Higher than 55+ · p = 0.0040'
+    );
   });
 
   it('returns None when the cell has no letters', () => {
     expect(significanceTrace(book, 'aware', 'age=18-34', '')).toBe('None');
+  });
+
+  it('names the statistic, exact p and both bases for a lettered cell', () => {
+    const detailed = {
+      ...book,
+      tests: [
+        {
+          stub_row_id: 'aware',
+          left: 'age=18-34',
+          right: 'age=55+',
+          significant: true,
+          p_adjusted: 0.0042,
+          p_value: 0.0042,
+          statistic: 2.86,
+          left_n: 402,
+          right_n: 388,
+        },
+      ],
+    };
+    expect(significanceTrace(detailed, 'aware', 'age=18-34', 'C')).toBe(
+      'Higher than 55+ · statistic 2.860 · p = 0.0042 · bases 402 and 388'
+    );
+  });
+
+  it('describes a cell tested against the rest of the row', () => {
+    const rest = {
+      ...book,
+      cell_vs_rest: true,
+      tests: [
+        {
+          stub_row_id: 'aware',
+          left: 'age=18-34',
+          right: 'total',
+          comparison_type: 'cell_vs_row_complement',
+          significant: true,
+          p_adjusted: 0.0123,
+          statistic: 2.5,
+          left_n: 402,
+          right_n: 900,
+        },
+      ],
+    };
+    expect(significanceTrace(rest, 'aware', 'age=18-34', '↑')).toBe(
+      'Compared with the rest of the row · statistic 2.500 · p = 0.0123 · bases 402 and 900'
+    );
   });
 });
 

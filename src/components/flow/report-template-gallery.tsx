@@ -26,6 +26,7 @@ import { Loader } from '@/components/molecules/loading';
 export type ReportTemplateGroup = {
   name: string;
   label: string;
+  question?: string;
   kind?: string;
   filter?: Record<string, unknown>;
 };
@@ -44,7 +45,10 @@ export type ReportTemplateRow = {
 type Step = 'pick' | 'audience' | 'groups';
 
 function groupLabel(row: ReportTemplateGroup): string {
-  return row.label || row.name;
+  const answer = row.label || row.name;
+  const question = String(row.question || '').trim();
+  if (question && question.toLowerCase() !== answer.toLowerCase()) return `${question}: ${answer}`;
+  return answer;
 }
 
 function groupMatches(row: ReportTemplateGroup, query: string): boolean {

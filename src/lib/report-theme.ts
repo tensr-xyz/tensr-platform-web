@@ -9,6 +9,8 @@ export type PageLayoutMaster = {
   slots: PageLayoutSlot[];
 };
 
+export type ReportCustomFont = { family: string; dataUrl: string };
+
 export type ReportTheme = {
   name: string;
   fontFamily: string;
@@ -18,6 +20,7 @@ export type ReportTheme = {
   chartPalette: string[];
   logoUrl: string | null;
   logoName: string | null;
+  customFonts: ReportCustomFont[];
 };
 
 export type PptxTemplateInspection = {
@@ -47,6 +50,7 @@ export const DEFAULT_REPORT_THEME: ReportTheme = {
   chartPalette: [...DEFAULT_CHART_PALETTE],
   logoUrl: null,
   logoName: null,
+  customFonts: [],
 };
 
 /** Order shown in the Add page / Change layout picker (Paper 6l). */
@@ -202,7 +206,24 @@ export function normalizeReportTheme(raw: unknown): ReportTheme {
     chartPalette: coercePalette(source.chartPalette ?? source.chart_palette ?? source.palette),
     logoUrl,
     logoName,
+    customFonts: coerceCustomFonts(source.customFonts ?? source.custom_fonts),
   };
+}
+
+function coerceCustomFonts(raw: unknown): ReportCustomFont[] {
+  if (!Array.isArray(raw)) return [];
+  const fonts: ReportCustomFont[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const family = String(row.family || row.font_family || '').trim();
+    const dataUrl = String(row.dataUrl || row.data_url || '').trim();
+    if (!family || !dataUrl.startsWith('data:') || seen.has(family.toLowerCase())) continue;
+    seen.add(family.toLowerCase());
+    fonts.push({ family, dataUrl });
+  }
+  return fonts;
 }
 
 export function reportThemeForApi(theme: ReportTheme | unknown): Record<string, unknown> {
@@ -216,6 +237,10 @@ export function reportThemeForApi(theme: ReportTheme | unknown): Record<string, 
     chart_palette: [...normalised.chartPalette],
     logo_url: normalised.logoUrl,
     logo_name: normalised.logoName,
+    custom_fonts: normalised.customFonts.map(font => ({
+      family: font.family,
+      data_url: font.dataUrl,
+    })),
   };
 }
 

@@ -262,6 +262,30 @@ describe('ReportTemplateGallery', () => {
       })
     );
   });
+
+  it('names the question on each comparison group and keeps the list scrollable', async () => {
+    flowJson.mockResolvedValueOnce({
+      templates: [
+        catalog.templates[0],
+        {
+          ...catalog.templates[1],
+          audiences: [
+            { name: 'seg:gender:1', label: 'Woman', question: 'Gender' },
+            { name: 'seg:gender:2', label: 'Man', question: 'Gender' },
+            { name: 'seg:market:1', label: 'United States', question: 'Market' },
+          ],
+        },
+      ],
+    });
+    render(<ReportTemplateGallery open onOpenChange={() => undefined} datasetId="ds-1" />);
+    const cards = await screen.findAllByRole('listitem');
+    fireEvent.click(cards[1]!);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    expect(await screen.findByLabelText('Gender: Woman')).toBeTruthy();
+    expect(screen.getByLabelText('Market: United States')).toBeTruthy();
+    const groups = screen.getByLabelText('Gender: Woman').closest('.report-template-gallery-groups');
+    expect(groups).toBeTruthy();
+  });
 });
 
 describe('ReportTemplateEntry', () => {

@@ -108,6 +108,49 @@ function collapsedReachOverviewPage() {
   });
 }
 
+describe('TEN-299 glued live text', () => {
+  it('does not treat ordinary spaced copy as glued', () => {
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Finding',
+          objects: [
+            {
+              id: 'note',
+              kind: 'text',
+              text: 'Second box',
+              frame: { x: 0.1, y: 0.4, w: 0.6, h: 0.2 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+    expect(pageHasGluedLiveText(page)).toBe(false);
+    expect(pageNeedsLayoutRepair(page)).toBe(false);
+  });
+
+  it('still names live text that lost its spaces', () => {
+    const page = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p1',
+          title: 'Finding',
+          objects: [
+            {
+              id: 'live',
+              kind: 'text',
+              text: 'twoboxisamongreadersx',
+              frame: { x: 0.1, y: 0.4, w: 0.6, h: 0.2 },
+            },
+          ],
+        },
+      ],
+    }).pages[0]!;
+    expect(pageHasGluedLiveText(page)).toBe(true);
+  });
+});
+
 describe('TEN-299 placeBaseLineUnderTable', () => {
   it.each([
     {
@@ -1374,6 +1417,87 @@ describe('TEN-294/299 Muse: duplicate bases and squeezed subtitle', () => {
     }
     if (shapes.length === 2) {
       expect(frameOverlapRatio(shapes[0]!.frame, shapes[1]!.frame)).toBeLessThanOrEqual(0.05);
+    }
+  });
+
+  it('keeps three text boxes and the preference table when a crowded page is repaired', () => {
+    const doc = normalizeReportDocument({
+      pages: [
+        {
+          id: 'p6',
+          title: 'Choice + PI QA r2',
+          objects: [
+            {
+              id: 'chart',
+              kind: 'chart',
+              table_spec_id: 'spec-choice',
+              frame: { x: 0.08, y: 0.16, w: 0.84, h: 0.32 },
+            },
+            {
+              id: 'table',
+              kind: 'table',
+              table_spec_id: 'spec-pref',
+              frame: { x: 0.08, y: 0.5, w: 0.84, h: 0.28 },
+            },
+            {
+              id: 'note-1',
+              kind: 'text',
+              text: 'First note',
+              frame: { x: 0.12, y: 0.22, w: 0.55, h: 0.16 },
+            },
+            {
+              id: 'note-2',
+              kind: 'text',
+              text: 'Second note',
+              frame: { x: 0.12, y: 0.24, w: 0.55, h: 0.16 },
+            },
+            {
+              id: 'note-3',
+              kind: 'text',
+              text: 'Third note',
+              frame: { x: 0.12, y: 0.26, w: 0.55, h: 0.16 },
+            },
+          ],
+        },
+      ],
+    });
+    const repaired = repairCollapsedDocument(doc).document;
+    const objects = repaired.pages[0]!.objects;
+    expect(objects.filter(obj => obj.kind === 'text').map(obj => obj.text)).toEqual(
+      expect.arrayContaining(['First note', 'Second note', 'Third note'])
+    );
+    expect(objects.some(obj => obj.kind === 'table' && obj.tableSpecId === 'spec-pref')).toBe(true);
+    expect(objects.some(obj => obj.kind === 'chart')).toBe(true);
+    const again = repairCollapsedDocument(repaired).document;
+    expect(again.pages[0]!.objects.map(obj => obj.id).sort()).toEqual(
+      objects.map(obj => obj.id).sort()
+    );
+  });
+
+  it('keeps a crowded deck stable when the page is repaired again', () => {
+    const objects = Array.from({ length: 24 }, (_, index) => ({
+      id: `obj-${index}`,
+      kind: index % 3 === 0 ? 'table' : index % 3 === 1 ? 'chart' : 'text',
+      frame: { x: 0.04, y: 0.04 + (index % 8) * 0.1, w: 0.4, h: 0.08 },
+      text: index % 3 === 2 ? `Finding ${index}` : undefined,
+      table_spec_id: index % 3 === 0 ? 'spec-live' : undefined,
+      chart_spec_id: index % 3 === 1 ? 'chart-live' : undefined,
+      text_style: { font_size_pt: 14, bold: false },
+      z_index: index + 1,
+    }));
+    const doc = normalizeReportDocument({
+      pages: [{ id: 'page-a', title: 'One', layout_id: 'blank', objects }],
+    });
+    const once = repairCollapsedDocument(doc).document;
+    const twice = repairCollapsedDocument(once).document;
+    expect(once.pages[0]!.objects).toHaveLength(24);
+    expect(twice.pages[0]!.objects.map(obj => obj.id).sort()).toEqual(
+      once.pages[0]!.objects.map(obj => obj.id).sort()
+    );
+    expect(pageHasSevereOverlap(once.pages[0]!)).toBe(false);
+    for (const obj of once.pages[0]!.objects) {
+      expect(obj.frame.x).toBeGreaterThanOrEqual(0);
+      expect(obj.frame.x + obj.frame.w).toBeLessThanOrEqual(1.001);
     }
   });
 });

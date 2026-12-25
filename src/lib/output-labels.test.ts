@@ -136,6 +136,21 @@ describe('canvas caption language (TEN-143 C3)', () => {
     expect(tidy(localiseNote(text, { language }))).toBe(tidy(expected));
   });
 
+  it('translates the methods sentences a French how-to-read still showed in English', () => {
+    const note = [
+      'Weighting: Raked weight.',
+      'Bases by question: Taste: Base 40.',
+      'Comparisons use a 95% confidence level.',
+    ].join(' ');
+    const out = tidy(localiseNote(note, { language: 'fr' }));
+    expect(out).toContain('Pondération : Raked weight.');
+    expect(out).toContain('Bases par question : Taste: Base 40.');
+    expect(out).toContain('Les comparaisons utilisent un niveau de confiance de 95 %');
+    expect(out).not.toMatch(/Weighting:|Bases by question|Comparisons use/);
+    expect(out).toContain('Raked weight');
+    expect(out).toContain('40');
+  });
+
   it('is idempotent and leaves question / weight wording alone across languages', () => {
     for (const language of ['fr', 'de', 'es', 'it', 'pt', 'nl']) {
       const dataLine = 'Base: People who like weighted blankets, n = 40 · Weight: Design weight';
@@ -353,7 +368,7 @@ describe('Figures shown statistic names (TEN-143 C5)', () => {
       notes: 'Comparisons use a 95% confidence level.',
       stats: ['column_proportion', 'mean'],
       language: 'fr',
-      has: ['Chiffres présentés', '% colonne', 'Moyenne', '95%'],
+      has: ['Chiffres présentés', '% colonne', 'Moyenne', '95 %'],
       missing: ['Figures shown', 'Column %', 'Mean', 'column_proportion'],
     },
     {

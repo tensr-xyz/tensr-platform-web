@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TabSpecDialog } from './tab-spec-dialog';
 
 jest.mock('@/lib/flow-api', () => ({
@@ -12,6 +12,32 @@ const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
 describe('TabSpecDialog', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
+  });
+
+  it('offers a place to paste a banner code block after a matched spec', async () => {
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (path.endsWith('/tab-spec/saved')) return { saved_plan: null };
+      return {
+        filename: 'plan.xlsx',
+        n_tables: 1,
+        n_matched: 1,
+        n_needs_you: 0,
+        tables: [
+          {
+            index: 1,
+            title: 'Gender',
+            banner_label: 'B1',
+            status: 'matched',
+            status_label: 'Matched',
+          },
+        ],
+      };
+    });
+    const restore = stubFileReader();
+    render(<TabSpecDialog datasetId="ds-1" open onOpenChange={() => undefined} />);
+    chooseFile();
+    expect(await screen.findByLabelText('Banner as code')).toBeInTheDocument();
+    restore();
   });
 
   it('renders Paper 10h Build from a spec after parse', async () => {
@@ -117,6 +143,13 @@ describe('TabSpecDialog', () => {
   function chooseFile() {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['stub'], 'plan.xlsx')] } });
+  }
+
+  function checkCodeFor(label: string) {
+    const field = screen.getByLabelText(label);
+    const box = field.closest('.tab-spec-code');
+    if (!box) throw new Error(`No code field for ${label}`);
+    fireEvent.click(within(box as HTMLElement).getByRole('button', { name: 'Check code' }));
   }
 
   const unmatchedRow = {
@@ -265,7 +298,7 @@ describe('TabSpecDialog', () => {
       const field = await screen.findByLabelText(label);
       expect(screen.getByRole('button', { name: 'Build tables' })).toBeDisabled();
       fireEvent.change(field, { target: { value: typed } });
-      fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+      checkCodeFor(label);
       expect(await screen.findByText('Reads as: City is Leeds or York')).toBeInTheDocument();
       const checkCall = mockedFlowJson.mock.calls.find(([path]) =>
         String(path).endsWith('/tab-spec/code')
@@ -323,7 +356,7 @@ describe('TabSpecDialog', () => {
     const field = await screen.findByLabelText('Columns as code');
     expect(field.tagName).toBe('TEXTAREA');
     fireEvent.change(field, { target: { value: typed } });
-    fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+    checkCodeFor('Columns as code');
     expect(await screen.findByText('Reads as: Total, Male, Female, UK')).toBeInTheDocument();
     const checkCall = mockedFlowJson.mock.calls.find(([path]) =>
       String(path).endsWith('/tab-spec/code')
@@ -377,7 +410,7 @@ describe('TabSpecDialog', () => {
     fireEvent.change(await screen.findByLabelText('Base as code'), {
       target: { value: 'Channel(Phone)' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+    checkCodeFor('Base as code');
     expect(await screen.findByText(/“Phone” is not an answer/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Build tables' })).toBeDisabled();
     restore();

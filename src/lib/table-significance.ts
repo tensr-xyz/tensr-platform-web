@@ -509,8 +509,14 @@ export function significanceFootnoteLine(
   if (previousWave && namedEarly) {
     return namedEarly;
   }
-  // Prefer the engine letter_test when it already explains lowercase vs uppercase (TEN-40).
-  if (named && /lowercase letters mark/i.test(named)) {
+  // Prefer the engine letter_test when it already explains lowercase vs uppercase (TEN-40),
+  // or when it names a row test or a test against the rest of the row (TEN-165).
+  if (
+    named &&
+    (/lowercase letters mark/i.test(named) ||
+      /row proportions test/i.test(named) ||
+      /against the rest of the row/i.test(named))
+  ) {
     return named;
   }
   const correction =

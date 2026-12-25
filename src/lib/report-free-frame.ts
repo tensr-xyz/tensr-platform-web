@@ -118,6 +118,19 @@ export function nextFreeFrame(
   const scanned = scanClear(objects, { w: base.w, h: base.h });
   if (scanned) return scanned;
 
+  // A small text box that cannot sit clear must not cover a chart or table.
+  // Large tables and images keep the cascade below; shrinking them hides the object.
+  if (base.h <= 0.28 && base.w <= 0.7) {
+    for (let h = base.h - 0.02; h >= 0.06 - 1e-9; h -= 0.02) {
+      const shrunk = scanClear(objects, { w: base.w, h });
+      if (shrunk) return shrunk;
+    }
+    for (let w = base.w - 0.04; w >= 0.16 - 1e-9; w -= 0.04) {
+      const shrunk = scanClear(objects, { w, h: Math.min(base.h, 0.12) });
+      if (shrunk) return shrunk;
+    }
+  }
+
   // Page is too full for a clear fit — cascade from the latest object. Wrap
   // inside the page so clamping at the edge cannot pile every Add on one corner.
   const last = topObject(objects);

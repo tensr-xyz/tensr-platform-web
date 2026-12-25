@@ -160,6 +160,32 @@ function columnForLetter(columns: BannerColumn[], letter: string): BannerColumn 
   );
 }
 
+/** Exact p for a cell panel. Thresholds stay on formatTraceP for other lines. */
+export function formatExactP(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '';
+  if (value < 0.0001) return `p = ${value.toExponential(2)}`;
+  return `p = ${value.toFixed(4)}`;
+}
+
+function testDetail(test: TraceTest | undefined, comparedWith: string): string {
+  if (!test) return comparedWith;
+  const bits = [
+    comparedWith,
+    test.statistic != null && Number.isFinite(Number(test.statistic))
+      ? `statistic ${Number(test.statistic).toFixed(3)}`
+      : '',
+    formatExactP(test.p_adjusted ?? test.p_value),
+    test.left_n != null && test.right_n != null ? `bases ${test.left_n} and ${test.right_n}` : '',
+  ].filter(Boolean);
+  return bits.join(' · ');
+}
+
+function cellVsRest(book: Record<string, unknown>): boolean {
+  if (book.cell_vs_rest === true) return true;
+  const spec = book.spec as { cell_vs_rest?: unknown } | undefined;
+  return spec?.cell_vs_rest === true;
+}
+
 /** Letters on a cell name columns this cell is significantly higher than. */
 export function significanceTrace(
   book: Record<string, unknown>,
@@ -168,12 +194,24 @@ export function significanceTrace(
   letters: string
 ): string {
   if (String(book.significance_display || '') === 'none') return 'None';
+  const tests = testsFor(book);
+  if (cellVsRest(book)) {
+    const test = tests.find(
+      item =>
+        item.stub_row_id === rowId &&
+        item.left === bannerId &&
+        (item.right === 'total' ||
+          item.comparison_type === 'cell_vs_row_complement' ||
+          item.comparison_type === 'subgroup_vs_total')
+    );
+    if (!test) return 'None';
+    return testDetail(test, 'Compared with the rest of the row');
+  }
   const slots = letters.trim();
   if (!slots) return 'None';
   const columns = bannerColumns(book);
-  const tests = testsFor(book);
   const parts: string[] = [];
-  for (const letter of slots) {
+  for (const letter of slots.split(/\s+/)) {
     const other = columnForLetter(columns, letter);
     if (!other || other.id === bannerId) continue;
     const test = tests.find(
@@ -183,8 +221,7 @@ export function significanceTrace(
         ((item.left === bannerId && item.right === other.id) ||
           (item.right === bannerId && item.left === other.id))
     );
-    const p = formatTraceP(test?.p_adjusted ?? test?.p_value);
-    parts.push(`Higher than ${bannerHeading(other)}${p ? ` (${p})` : ''}`);
+    parts.push(testDetail(test, `Higher than ${bannerHeading(other)}`));
   }
   if (parts.length) return parts.join('; ');
   const any = tests.find(
@@ -194,13 +231,12 @@ export function significanceTrace(
   if (!any) return 'None';
   const otherId = any.left === bannerId ? any.right : any.left;
   const other = columns.find(column => column.id === otherId);
-  const bits = [
-    any.statistic != null ? `statistic ${any.statistic}` : '',
-    formatTraceP(any.p_adjusted ?? any.p_value) || '',
-    any.left_n != null && any.right_n != null ? `bases ${any.left_n} and ${any.right_n}` : '',
-    other ? `compared with ${bannerHeading(other)}` : otherId ? `compared with ${otherId}` : '',
-  ].filter(Boolean);
-  return bits.length ? bits.join(' · ') : 'None';
+  const compared = other
+    ? `compared with ${bannerHeading(other)}`
+    : otherId
+      ? `compared with ${otherId}`
+      : '';
+  return testDetail(any, compared) || 'None';
 }
 
 function rCheckRow(book: Record<string, unknown>): NumberTraceRow | null {

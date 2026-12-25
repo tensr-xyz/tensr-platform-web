@@ -294,19 +294,19 @@ describe('code typed in the review step', () => {
   });
 
   it.each([
-    ['an unreadable base', 'unsupported_base', { base: true, banner: false }],
+    ['an unreadable base', 'unsupported_base', { base: true, banner: true }],
     ['unreadable banner code', 'banner_logic', { base: false, banner: true }],
     ['columns that are not a question', 'banner_unmatched', { base: false, banner: true }],
     ['columns left empty', 'banner_empty', { base: false, banner: true }],
-    ['a missing question', 'stub_unmatched', { base: false, banner: false }],
+    ['a missing question', 'stub_unmatched', { base: false, banner: true }],
   ])('offers code only where code can fix it: %s', (_name, code, expected) => {
     expect(tabSpecCodeable(row({ refusals: [{ code }], refusal: { code } }))).toEqual(expected);
   });
 
-  it('never offers code on a matched row', () => {
+  it('still offers banner code on a matched row', () => {
     expect(
       tabSpecCodeable(row({ status: 'matched', refusals: [{ code: 'unsupported_base' }] }))
-    ).toEqual({ base: false, banner: false });
+    ).toEqual({ base: false, banner: true });
   });
 
   it.each([

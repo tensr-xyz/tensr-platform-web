@@ -126,9 +126,9 @@ function textLooksGlued(raw: string): boolean {
   const text = String(raw || '');
   if (!text.trim()) return false;
   const letters = (text.match(/[A-Za-z]/g) || []).length;
-  const spaces = (text.match(/\s/g) || []).length;
   if (letters < 8) return false;
-  return spaces / Math.max(1, letters) < 0.12;
+  // Ordinary copy keeps its spaces ("Second box"). Glued live text lost them.
+  return !/\s/.test(text);
 }
 
 /** Stored live/commentary copy lost its spaces (glue bug). */
@@ -541,7 +541,10 @@ export function dropDuplicateTables(objects: ReportObject[]): ReportObject[] {
         Math.abs(prior.frame.y - obj.frame.y) <= 0.02 &&
         Math.abs(prior.frame.w - obj.frame.w) <= 0.05 &&
         Math.abs(prior.frame.h - obj.frame.h) <= 0.05;
-      const bothCollapsed = isFooterCrushed(prior.frame) && isFooterCrushed(obj.frame);
+      const bothCollapsed =
+        isFooterCrushed(prior.frame) &&
+        isFooterCrushed(obj.frame) &&
+        frameOverlapRatio(prior.frame, obj.frame) > OVERLAP_TIDY_THRESHOLD;
       if (sameSpot || bothCollapsed) {
         if (area(obj.frame) > area(prior.frame) + 0.01) {
           const idx = kept.findIndex(item => item.id === prior.id);
@@ -579,6 +582,30 @@ function framesOverlap(a: ReportFrame, b: ReportFrame, pad = 0.005): boolean {
   return (
     a.x < b.x + b.w - pad && a.x + a.w > b.x + pad && a.y < b.y + b.h - pad && a.y + a.h > b.y + pad
   );
+}
+
+/** Distinct frames that stay on the slide. A cascade that piles objects on one spot is dropped on the next tidy. */
+function gridFrames(count: number, top: number, bottom: number, cols: number): ReportFrame[] {
+  if (count <= 0) return [];
+  const gap = 0.02;
+  const columns = Math.max(1, Math.min(cols, count));
+  const rows = Math.ceil(count / columns);
+  const span = Math.max(0.06, bottom - top);
+  // Shrink every row so the last one stays on the slide. A minimum height that
+  // does not fit piles later objects onto the same footer cell.
+  const rowH = Math.max(0.02, (span - gap * (rows - 1)) / rows);
+  const colW = (FULL_TABLE_WIDTH - gap * (columns - 1)) / columns;
+  return Array.from({ length: count }, (_, index) => {
+    const row = Math.floor(index / columns);
+    const col = index % columns;
+    const y = Math.min(bottom - rowH, top + row * (rowH + gap));
+    return {
+      x: CONTENT_X + col * (colW + gap),
+      y: Math.max(0.04, y),
+      w: colW,
+      h: rowH,
+    };
+  });
 }
 
 /**
@@ -623,8 +650,9 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
 
   // Commentary band above the table: live text left, callout on the right of the band.
   // Keeps the primary full width (QA: ~0.58 side-column squeeze made cells ~3px).
-  const liveNotes = notes.filter(obj => obj.kind === 'text').slice(0, 2);
-  const callouts = notes.filter(obj => obj.kind !== 'text').slice(0, 2);
+  // Keep every note. Dropping the third text box on reload is data loss (TEN-144 C12).
+  const liveNotes = notes.filter(obj => obj.kind === 'text');
+  const callouts = notes.filter(obj => obj.kind !== 'text');
   const hasCallout = callouts.length > 0;
   const liveWidth = hasCallout ? 0.58 : FULL_TABLE_WIDTH;
 
@@ -645,15 +673,34 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       bandH = Math.max(bandH, stackH);
     }
     const bandTop = cursorY;
-    let liveX = CONTENT_X;
-    for (const live of liveNotes) {
+    // One note keeps the commentary width. Several notes share the band so none
+    // walks off the slide (TEN-144 C12 keeps every text box).
+    const noteCols =
+      liveNotes.length <= 1 ? 1 : Math.min(liveNotes.length, hasCallout ? 2 : 4);
+    const noteGap = 0.02;
+    const noteRows = Math.max(1, Math.ceil(liveNotes.length / Math.max(1, noteCols)));
+    const noteW =
+      liveNotes.length <= 1
+        ? liveWidth
+        : (liveWidth - noteGap * (noteCols - 1)) / noteCols;
+    const noteH = Math.max(0.08, bandH);
+    if (liveNotes.length > 1) {
+      bandH = Math.max(bandH, noteRows * noteH + (noteRows - 1) * noteGap);
+    }
+    liveNotes.forEach((live, index) => {
       handled.add(live.id);
+      const col = index % noteCols;
+      const row = Math.floor(index / noteCols);
       objects.push({
         ...live,
-        frame: { x: liveX, y: bandTop, w: liveWidth, h: bandH },
+        frame: {
+          x: CONTENT_X + col * (noteW + noteGap),
+          y: bandTop + row * (noteH + noteGap),
+          w: noteW,
+          h: liveNotes.length <= 1 ? bandH : noteH,
+        },
       });
-      liveX += liveWidth + 0.02;
-    }
+    });
     let calloutY = bandTop;
     for (const callout of callouts) {
       handled.add(callout.id);
@@ -664,16 +711,19 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       });
       calloutY += h + 0.01;
     }
-    for (const note of notes) handled.add(note.id);
     cursorY = bandTop + bandH + 0.02;
   }
 
   const primary = tables[0];
+  const extras = tables.slice(1);
+  const extraCols = extras.length <= 1 ? 1 : 2;
+  const extraRows = extras.length ? Math.ceil(extras.length / extraCols) : 0;
+  const extraBand = extraRows ? extraRows * 0.1 + Math.max(0, extraRows - 1) * 0.02 + 0.02 : 0;
   const roomForBase = BASE_LINE_HEIGHT + BASE_LINE_GAP + 0.02;
   const tableTop = cursorY;
   const tableH = Math.max(
     MIN_TABLE_HEIGHT,
-    Math.min(0.62, PAGE_BOTTOM - tableTop - roomForBase - 0.02)
+    Math.min(0.62, PAGE_BOTTOM - tableTop - roomForBase - extraBand - 0.02)
   );
 
   if (primary) {
@@ -691,19 +741,27 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
       objects.push({ ...linkedBase, frame: placed.baseFrame });
       handled.add(linkedBase.id);
     }
-    for (const base of bases) handled.add(base.id);
     cursorY = placed.baseFrame.y + placed.baseFrame.h + 0.02;
 
-    for (let i = 1; i < tables.length; i += 1) {
-      const extra = tables[i]!;
+    const extraFrames = gridFrames(extras.length, cursorY, PAGE_BOTTOM - 0.02, extraCols);
+    extras.forEach((extra, index) => {
       handled.add(extra.id);
-      const h = Math.max(0.18, Math.min(0.28, PAGE_BOTTOM - cursorY - 0.04));
-      if (cursorY + h > PAGE_BOTTOM - 0.02) continue;
+      objects.push({ ...extra, frame: extraFrames[index]! });
+    });
+    if (extraFrames.length) {
+      const last = extraFrames[extraFrames.length - 1]!;
+      cursorY = last.y + last.h + 0.02;
+    }
+    for (const base of bases) {
+      if (handled.has(base.id)) continue;
+      handled.add(base.id);
+      const table = objects.find(obj => obj.id === base.binding?.sourceObjectId);
       objects.push({
-        ...extra,
-        frame: { x: CONTENT_X, y: cursorY, w: FULL_TABLE_WIDTH, h },
+        ...base,
+        frame: table
+          ? placeBaseLineUnderTable(table.frame).baseFrame
+          : { x: CONTENT_X, y: Math.min(0.9, cursorY), w: FULL_TABLE_WIDTH, h: BASE_LINE_HEIGHT },
       });
-      cursorY += h + 0.02;
     }
   } else {
     for (const base of bases) {
@@ -721,19 +779,36 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
     }
   }
 
-  // Preserve leftover images / shapes that were not part of the tidy groups — but only
-  // when they do not land on top of a placed object (collapse leftovers stay dropped).
-  for (const obj of visible) {
-    if (handled.has(obj.id)) continue;
-    if (isFooterCrushed(obj.frame)) continue;
-    if (objects.some(placed => framesOverlap(placed.frame, obj.frame))) continue;
-    objects.push(obj);
-  }
+  // Every object that was on the page stays on the page. A leftover that would
+  // cover something already placed moves into free space instead of being dropped.
+  const leftovers = visible.filter(obj => !handled.has(obj.id));
+  const leftoverFrames = gridFrames(
+    leftovers.length,
+    Math.min(cursorY, 0.7),
+    PAGE_BOTTOM - 0.02,
+    leftovers.length <= 1 ? 1 : 2
+  );
+  leftovers.forEach((obj, index) => {
+    const clear = !objects.some(placed => framesOverlap(placed.frame, obj.frame));
+    const onPage = obj.frame.x >= 0 && obj.frame.x + obj.frame.w <= 1.001;
+    objects.push({ ...obj, frame: clear && onPage ? obj.frame : leftoverFrames[index]! });
+  });
 
   let tidied: ReportPage = { ...page, objects };
   // L24: auto-fix must leave the state its own check accepts.
   if (pageHasSevereOverlap(tidied)) {
     tidied = resolveResidualOverlap(tidied);
+  }
+  if (pageHasSevereOverlap(tidied)) {
+    const ordered = [...tidied.objects].sort(
+      (a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)
+    );
+    const cols = ordered.length <= 4 ? 1 : ordered.length <= 12 ? 2 : 3;
+    const frames = gridFrames(ordered.length, 0.06, PAGE_BOTTOM - 0.02, cols);
+    tidied = {
+      ...tidied,
+      objects: ordered.map((obj, index) => ({ ...obj, frame: frames[index]! })),
+    };
   }
   // C1: after any reflow, every sample-size line sits under its table — never left
   // at a footer Y while the table ends higher up (QA: 92% vs 63%).
@@ -884,4 +959,35 @@ export function repairCollapsedDocument(document: ReportDocument): {
   });
   if (!repairedPageIds.length) return { document, repairedPageIds };
   return { document: { ...deduped, pages }, repairedPageIds };
+}
+
+/**
+ * Slides open. A page whose objects overlap stays as stored so the banner can
+ * offer Tidy layout. A narrow table stays at the frame the author set, so a
+ * table that still cannot fit keeps its overflow note. A full-width banner
+ * table that was stored short, glued live text, and a detached base still repair.
+ */
+export function repairDocumentForOpen(document: ReportDocument): ReportDocument {
+  const { document: repaired } = repairCollapsedDocument(document);
+  const pages = document.pages.map((page, index) => {
+    const next = repaired.pages[index];
+    if (!next || page.hideFromExport) return next || page;
+    if (pageHasSevereOverlap(page)) return page;
+    const tables = (page.objects || []).filter(
+      obj => !obj.hidden && (obj.kind === 'table' || obj.kind === 'chart')
+    );
+    const primary = tables.reduce<(typeof tables)[number] | null>(
+      (best, obj) => (!best || area(obj.frame) > area(best.frame) ? obj : best),
+      null
+    );
+    const narrow = Boolean(primary && primary.frame.w < 0.75);
+    const onlyShortFrame =
+      narrow &&
+      !pageHasGluedLiveText(page) &&
+      !pageHasDetachedBaseLines(page) &&
+      !pageHasDuplicateBaseLines(page) &&
+      !pageHasSqueezedTextFrame(page);
+    return onlyShortFrame ? page : next;
+  });
+  return { ...repaired, pages };
 }

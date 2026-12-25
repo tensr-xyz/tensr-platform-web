@@ -343,6 +343,7 @@ export function TabSpecDialog({
   const [useLabels, setUseLabels] = useState(true);
   const [exportBook, setExportBook] = useState(false);
   const [progress, setProgress] = useState('');
+  const [bannerCode, setBannerCode] = useState('');
 
   const buildable = tabSpecBuildableCount(report, picks);
   const needs = tabSpecOpenCount(report, picks);
@@ -377,6 +378,7 @@ export function TabSpecDialog({
     setReviewOnly(false);
     setReport(null);
     setPicks({});
+    setBannerCode('');
     setPlanFile(null);
     setUseLabels(true);
     setFileName(request.file?.name || saved?.filename || '');
@@ -448,7 +450,15 @@ export function TabSpecDialog({
         method: 'POST',
         body: JSON.stringify({
           report: stripReport(report),
-          choices: tabSpecChoices(report, picks),
+          choices: (() => {
+            const next = tabSpecChoices(report, picks);
+            const code = bannerCode.trim();
+            if (!code) return next;
+            for (const row of report?.tables || []) {
+              next[String(row.index)] = { ...(next[String(row.index)] || {}), banner_text: code };
+            }
+            return next;
+          })(),
         }),
       });
       let bookFile = '';
@@ -633,6 +643,14 @@ export function TabSpecDialog({
                   );
                 })}
               </div>
+
+              <TabSpecCodeField
+                datasetId={datasetId}
+                kind="columns"
+                label="Banner as code"
+                value={bannerCode}
+                onChange={setBannerCode}
+              />
 
               {reviewOnly
                 ? rows.map(row => (

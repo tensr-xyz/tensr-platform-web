@@ -256,9 +256,29 @@ export function lettersFor(letters: SigLetter[], rowId: string, bannerId: string
     item => item.stub_row_id === rowId && item.banner_id === bannerId && item.letter
   );
   // Column letters and paired McNemar row letters never share a cell.
-  const hasColumn = onCell.some(item => item.comparison_type !== 'paired_item');
-  const chosen = hasColumn ? onCell.filter(item => item.comparison_type !== 'paired_item') : onCell;
-  return concatenateLetters(chosen.map(item => String(item.letter || '')));
+  const rowLetters = onCell.filter(item => item.comparison_type === 'row_pair');
+  const restMarks = onCell.filter(
+    item =>
+      item.comparison_type === 'cell_vs_row_complement' ||
+      item.comparison_type === 'subgroup_vs_total'
+  );
+  const columnLetters = onCell.filter(
+    item =>
+      item.comparison_type !== 'paired_item' &&
+      item.comparison_type !== 'row_pair' &&
+      item.comparison_type !== 'cell_vs_row_complement' &&
+      item.comparison_type !== 'subgroup_vs_total'
+  );
+  const hasColumn = columnLetters.length > 0;
+  const chosen = hasColumn
+    ? columnLetters
+    : onCell.filter(item => item.comparison_type === 'paired_item');
+  const parts = [
+    concatenateLetters(chosen.map(item => String(item.letter || ''))),
+    concatenateLetters(rowLetters.map(item => String(item.letter || ''))),
+    restMarks.map(item => String(item.letter || '')).join(''),
+  ].filter(Boolean);
+  return parts.join(' ');
 }
 
 export function codedStub(
