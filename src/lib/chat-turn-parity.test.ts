@@ -482,6 +482,38 @@ describe('chatTurnChangesFromToolResults', () => {
     ]);
   });
 
+  it('does not list a failed edit as saved when the stream kept lineage ids', () => {
+    const unknown = chatTurnChangesFromToolResults([
+      {
+        ok: false,
+        name: 'run_analysis',
+        procedure: 'data_edit',
+        analysis_type: 'data_edit',
+        error: "Unknown procedure 'data_edit'.",
+        summary: { line: "Unknown procedure 'data_edit'.", ok: false, procedure: 'data_edit' },
+      } as never,
+    ]);
+    expect(unknown).toEqual([]);
+    expect(formatChatTurnChangesHeadline(unknown)).toBe('');
+
+    const refusedWeight = chatTurnChangesFromToolResults([
+      {
+        ok: false,
+        name: 'run_analysis',
+        procedure: 'set_active_weight',
+        analysis_type: 'set_active_weight',
+        error: 'design_weight is a weight and cannot be used as column',
+        summary: {
+          line: 'design_weight is a weight and cannot be used as column',
+          ok: false,
+          procedure: 'set_active_weight',
+        },
+      } as never,
+    ]);
+    expect(refusedWeight).toEqual([]);
+    expect(formatChatTurnChangesHeadline(refusedWeight)).toBe('');
+  });
+
   it('skips refused edits', () => {
     expect(
       chatTurnChangesFromToolResults([
