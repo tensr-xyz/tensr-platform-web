@@ -57,6 +57,7 @@ import { titledWithQuestions } from '@/lib/flow-report';
 import '@/components/flow/tables-banner-books.css';
 import { loadOutputPreferences, saveOutputPreferences } from '@/lib/output-preferences';
 import { AgentThread } from '@/components/flow/agent-thread';
+import { openOutputSpec } from '@/lib/open-output';
 import { SidePanel } from '@/components/flow/side-panel';
 import { sourceVersionTitle } from '@/components/flow/version-title';
 import { formatStat } from '@/lib/number-format';
@@ -5343,6 +5344,37 @@ export function TablesBuilder({
               <AgentThread
                 projectId={projectId || ''}
                 datasetId={datasetId}
+                tablesOutput={
+                  book
+                    ? openOutputSpec({
+                        open: true,
+                        title,
+                        tables: [
+                          {
+                            title,
+                            columns: [
+                              '',
+                              ...bannerColumns(book).map(column => column.label || column.id),
+                            ],
+                            rows: ((book.rows as BannerRow[]) || [])
+                              .filter(row => row.kind !== 'header')
+                              .map(row => [
+                                String(row.label || ''),
+                                ...bannerColumns(book).map(column => {
+                                  const cell = (row.cells || []).find(
+                                    item => item.banner_id === column.id
+                                  );
+                                  if (!cell) return '';
+                                  if (cell.percent != null) return String(cell.percent);
+                                  if (cell.count != null) return String(cell.count);
+                                  return '';
+                                }),
+                              ]),
+                          },
+                        ],
+                      })
+                    : null
+                }
                 columnNames={columns.map(column => column.name)}
                 columnLabels={columns.map(column => ({
                   name: column.name,
