@@ -7981,7 +7981,8 @@ function ReportScreen({
           onClick={() => {
             setError('');
             setFindingsPhase('loading');
-            setPhase('ready');
+            setTablesSettled(false);
+            setPhase('loading');
             setRefreshKey(key => key + 1);
           }}
         >
