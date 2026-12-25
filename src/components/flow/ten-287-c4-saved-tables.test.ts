@@ -33,4 +33,15 @@ describe('Report saved tables after a failed load (TEN-287 C4)', () => {
     expect(EDITOR).toContain('savedTableListPlaceholder');
     expect(EDITOR).toContain('fileIds');
   });
+
+  it('does not say Saved until the report document is stored', () => {
+    const save = EDITOR.slice(
+      EDITOR.indexOf('const sendLatest = () => {'),
+      EDITOR.indexOf('flushSave.current = sendLatest')
+    );
+    expect(save).toContain('/report/document');
+    expect(save).toContain("setSaveNote('Saved')");
+    expect(save.indexOf('/report/document')).toBeLessThan(save.indexOf("setSaveNote('Saved')"));
+    expect(save).not.toMatch(/sendOp\(op\);[\s\S]*setSaveNote\('Saved'\);[\s\S]*return;/);
+  });
 });

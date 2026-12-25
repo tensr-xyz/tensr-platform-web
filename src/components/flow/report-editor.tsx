@@ -2530,15 +2530,7 @@ export function ReportEditor({
     const sendLatest = () => {
       flushSave.current = null;
       const live = collabRef.current;
-      if (live?.connected && collabBase.current) {
-        for (const op of reportOpsBetween(collabBase.current, documentRef.current)) {
-          live.sendOp(op);
-        }
-        collabBase.current = documentRef.current;
-        dirtyRef.current = false;
-        setSaveNote('Saved');
-        return;
-      }
+      // A collab op is only on the wire. Saved waits until the stored report has the edit.
       if (saveInFlight.current) {
         // A PUT is already on the wire. Send documentRef again when it finishes —
         // never start a second PUT that could finish out of order and wipe edits.
@@ -2557,6 +2549,12 @@ export function ReportEditor({
         body: JSON.stringify({ document: payload.document }),
       })
         .then(() => {
+          if (live?.connected && collabBase.current) {
+            for (const op of reportOpsBetween(collabBase.current, snapshot)) {
+              live.sendOp(op);
+            }
+            collabBase.current = snapshot;
+          }
           if (seq === editSeq.current) {
             dirtyRef.current = false;
             // The editor already holds this document. Rematerializing from the cache
