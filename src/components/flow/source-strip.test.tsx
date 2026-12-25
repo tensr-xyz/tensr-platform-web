@@ -23,9 +23,7 @@ describe('Responses source strip', () => {
 
   it('offers Side by side and clears a wave filter', async () => {
     const onChange = jest.fn();
-    const filters: FlowFilter[] = [
-      { column: 'source_wave', op: 'eq', value: 'wave 1' },
-    ];
+    const filters: FlowFilter[] = [{ column: 'source_wave', op: 'eq', value: 'wave 1' }];
     render(
       <SourceStrip
         datasetId="stacked"

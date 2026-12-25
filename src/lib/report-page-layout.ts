@@ -675,14 +675,11 @@ export function tidyPageLayout(page: ReportPage): ReportPage {
     const bandTop = cursorY;
     // One note keeps the commentary width. Several notes share the band so none
     // walks off the slide (TEN-144 C12 keeps every text box).
-    const noteCols =
-      liveNotes.length <= 1 ? 1 : Math.min(liveNotes.length, hasCallout ? 2 : 4);
+    const noteCols = liveNotes.length <= 1 ? 1 : Math.min(liveNotes.length, hasCallout ? 2 : 4);
     const noteGap = 0.02;
     const noteRows = Math.max(1, Math.ceil(liveNotes.length / Math.max(1, noteCols)));
     const noteW =
-      liveNotes.length <= 1
-        ? liveWidth
-        : (liveWidth - noteGap * (noteCols - 1)) / noteCols;
+      liveNotes.length <= 1 ? liveWidth : (liveWidth - noteGap * (noteCols - 1)) / noteCols;
     const noteH = Math.max(0.08, bandH);
     if (liveNotes.length > 1) {
       bandH = Math.max(bandH, noteRows * noteH + (noteRows - 1) * noteGap);

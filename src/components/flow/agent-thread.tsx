@@ -236,6 +236,8 @@ export type AgentThreadOptions = {
   } | null;
   /** Qual scope and suggested prompts. Omit to decide from interviews and open ends. */
   qualChat?: boolean;
+  /** The table open on Tables, as printed columns and rows (TEN-147, TEN-174). */
+  tablesOutput?: OpenOutputSpec | null;
 };
 
 /** A list key. The same step name can run twice, so the index keeps the rows apart. */
@@ -417,6 +419,7 @@ export function useAgentThread({
   askOnly = false,
   sourceScope = null,
   qualChat: qualChatOverride,
+  tablesOutput = null,
 }: AgentThreadOptions) {
   const columnsQuery = useDatasetColumns(datasetId);
   const [interviewCount, setInterviewCount] = useState<number | null>(projectId ? null : 0);
@@ -1731,11 +1734,13 @@ export function useAgentThread({
     title: titledWithQuestion(table.title, columnLabels),
   }));
   const resultCharts = resultView.charts;
-  const openOutputCandidate = openOutputSpec({
-    open: panelOpen && outputReady && !clientDeck,
-    title,
-    tables: structuredTables,
-  });
+  const openOutputCandidate =
+    tablesOutput ||
+    openOutputSpec({
+      open: panelOpen && outputReady && !clientDeck,
+      title,
+      tables: structuredTables,
+    });
   const openOutputKey = openOutputCandidate ? openOutputLabel(openOutputCandidate.title) : '';
   const openOutput =
     openOutputCandidate && omittedOpenOutputKey !== openOutputKey ? openOutputCandidate : null;

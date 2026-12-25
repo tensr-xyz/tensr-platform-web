@@ -30,7 +30,8 @@ it('shows Approve when Filter to United States waits for approval', async () => 
     status: 'awaiting_approval',
     mode: 'agent',
     session_id: 's-filter',
-    answer_markdown: 'Waiting for approval:\nPlan\n1. filter (Country of residence, =, United States)',
+    answer_markdown:
+      'Waiting for approval:\nPlan\n1. filter (Country of residence, =, United States)',
     pending_approvals: {
       mac: 'abc',
       batch: [
@@ -58,7 +59,9 @@ it('shows Approve when Filter to United States waits for approval', async () => 
   );
   const box = await screen.findByPlaceholderText('Ask…');
   fireEvent.change(box, {
-    target: { value: 'Filter to United States. Among C-suite executives, what is each title\'s reach?' },
+    target: {
+      value: "Filter to United States. Among C-suite executives, what is each title's reach?",
+    },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(send).toHaveBeenCalled());

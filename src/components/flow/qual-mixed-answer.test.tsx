@@ -44,6 +44,8 @@ describe('QualMixedAnswer', () => {
     expect(screen.getByTestId('qual-mixed-quotes')).toHaveTextContent(
       'I want to switch for the price.'
     );
-    expect(screen.getByTestId('qual-mixed-based')).toHaveTextContent('Based on Why did you switch?');
+    expect(screen.getByTestId('qual-mixed-based')).toHaveTextContent(
+      'Based on Why did you switch?'
+    );
   });
 });

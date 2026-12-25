@@ -22,6 +22,15 @@ describe('API lead, title, and footer display', () => {
     expect(displayFooter(results)).toBe('Weighted base 312.');
   });
 
+  it('skips the first try error once a later result has a lead', () => {
+    expect(
+      displayLead('Reach is 40%.', [
+        { ok: false, error: 'The first try failed.', lead: 'The first try failed.' },
+        { ok: true, lead: 'Reach is 40%.' },
+      ])
+    ).toBe('Reach is 40%.');
+  });
+
   it('shows the API answer when the result has no lead field', () => {
     expect(displayLead('The API answer.', [{ summary: { title: 'Awareness' } }])).toBe(
       'The API answer.'

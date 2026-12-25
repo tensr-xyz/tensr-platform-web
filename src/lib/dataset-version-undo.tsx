@@ -39,6 +39,7 @@ export async function useDatasetVersion(opts: {
     method: 'PATCH',
     body: JSON.stringify({ active_dataset_id: opts.versionId }),
   });
+  announceProjectVersionRestored(opts.projectId, opts.versionId);
   return opts.versionId;
 }
 
@@ -51,6 +52,7 @@ export async function setProjectActiveDataset(
     method: 'PATCH',
     body: JSON.stringify({ active_dataset_id: datasetId }),
   });
+  announceProjectVersionRestored(projectId, datasetId);
   return datasetId;
 }
 

@@ -9,6 +9,8 @@ export type ApiResultCopyItem = {
   footer?: unknown;
   base_footer?: unknown;
   baseFooter?: unknown;
+  ok?: unknown;
+  error?: unknown;
   summary?: Record<string, unknown> | null;
   result?: Record<string, unknown> | null;
 };
@@ -41,10 +43,18 @@ export function baseOnlyLead(text: string): boolean {
   return true;
 }
 
+function resultFailed(item: ApiResultCopyItem): boolean {
+  const nested = record(item.result);
+  const own = item as Record<string, unknown>;
+  return own.ok === false || nested.ok === false || Boolean(own.error) || Boolean(nested.error);
+}
+
 /** The lead the API stamped, otherwise the answer the API sent, unchanged. */
 export function displayLead(answer: string, results?: ApiResultCopyItem[]): string {
   const prose = typeof answer === 'string' ? answer : '';
   for (const item of results || []) {
+    // A retry that worked is the reply. The first miss stays off the lead.
+    if (resultFailed(item)) continue;
     const lead = fieldOn(item, ['lead', 'line']);
     if (!lead) continue;
     // A saved finding stays on screen when the reopened line is only the base.

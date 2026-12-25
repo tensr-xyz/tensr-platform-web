@@ -1781,7 +1781,9 @@ describe('live text over real table books (TEN-149)', () => {
     ).toEqual(['spec-z', 'run-9']);
     const before = liveTextSignature(withPageNo);
     const waiting = refreshLiveText(withPageNo, {}, { sourcesComplete: false });
-    expect(waiting.pages[0]!.objects.find(obj => obj.binding?.kind === 'cell')!.text).toBe('Loading');
+    expect(waiting.pages[0]!.objects.find(obj => obj.binding?.kind === 'cell')!.text).toBe(
+      'Loading'
+    );
   });
 
   it('keeps the page footer switches through a save', () => {
@@ -3230,7 +3232,9 @@ describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {
     };
     const refreshed = refreshLiveText(linked, { 'spec-top': book });
     expect(commentaryToRewrite(refreshed)).toEqual([{ page_id: 'p1', object_id: textId }]);
-    expect(refreshed.pages[0]!.objects.find(obj => obj.id === textId)!.text).toBe('Top 2 is 56.7%.');
+    expect(refreshed.pages[0]!.objects.find(obj => obj.id === textId)!.text).toBe(
+      'Top 2 is 56.7%.'
+    );
   });
 
   it('fills the empty chart slot on a Headline + chart page from a saved table', () => {
@@ -3244,7 +3248,9 @@ describe('TEN-149 C3 canonical live binding (one tableSpecId)', () => {
     const chart = filled.pages[0]!.objects.find(obj => obj.slotId === 'content')!;
     expect(chart.kind).toBe('chart');
     expect(chart.tableSpecId).toBe('spec-saved');
-    expect(filled.pages[0]!.objects.filter(obj => obj.kind === 'chart' || obj.kind === 'table')).toHaveLength(1);
+    expect(
+      filled.pages[0]!.objects.filter(obj => obj.kind === 'chart' || obj.kind === 'table')
+    ).toHaveLength(1);
     const charted = insertChart(laid, 'p1', { tableSpecId: 'spec-saved' });
     const slotted = charted.pages[0]!.objects.find(obj => obj.slotId === 'content')!;
     expect(slotted.tableSpecId).toBe('spec-saved');

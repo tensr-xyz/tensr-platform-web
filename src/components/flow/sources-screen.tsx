@@ -94,7 +94,11 @@ import { markTeamFile } from '@/lib/data-sources';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { useAuthStore } from '@/stores/auth-store';
 import { PERSONAL_ACCOUNT_KEY } from '@/lib/active-organisation';
-import { showDatasetVersionUndoToast, useDatasetVersion } from '@/lib/dataset-version-undo';
+import {
+  announceProjectVersionRestored,
+  showDatasetVersionUndoToast,
+  useDatasetVersion,
+} from '@/lib/dataset-version-undo';
 import {
   sourceVersionTitle as sharedSourceVersionTitle,
   versionWhen as sharedVersionWhen,
@@ -574,6 +578,7 @@ export function SourcesScreen({
       body: JSON.stringify({ active_dataset_id: id }),
     })
       .then(() => {
+        announceProjectVersionRestored(projectId, id);
         onChanged();
         if (!stay) router.push(`/flow/p/${projectId}/responses`);
       })

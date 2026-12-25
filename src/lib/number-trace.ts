@@ -225,8 +225,7 @@ export function significanceTrace(
   }
   if (parts.length) return parts.join('; ');
   const any = tests.find(
-    item =>
-      item.stub_row_id === rowId && (item.left === bannerId || item.right === bannerId)
+    item => item.stub_row_id === rowId && (item.left === bannerId || item.right === bannerId)
   );
   if (!any) return 'None';
   const otherId = any.left === bannerId ? any.right : any.left;

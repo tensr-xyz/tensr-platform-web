@@ -7,6 +7,9 @@ body:has(.flow) [data-radix-popper-content-wrapper],
   --color-line: #e7e6e1;
   --color-ink: #1b1c1a;
   --color-muted: #6a6b66;
+  /* globals --muted is a near-white fill. Text that reads var(--muted) was white on white. */
+  --muted: #6a6b66;
+  --muted-foreground: #6a6b66;
   --color-accent: #1e6b58;
   --color-accent-soft: #e8f1ed;
   --color-warn: #a15c12;

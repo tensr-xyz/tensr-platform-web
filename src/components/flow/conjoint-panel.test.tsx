@@ -200,7 +200,9 @@ describe('AnalysisResult with a conjoint run', () => {
     const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
     render(<AnalysisResult tables={tables(CASES[0])} datasetId="ds-choice" />);
     fireEvent.click(screen.getByRole('combobox', { name: 'Simulator weight' }));
-    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Unweighted' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox')).getByRole('option', { name: 'Unweighted' })
+    );
     await screen.findByTestId('conjoint-share-A');
     expect(flowJson).toHaveBeenCalledWith(
       '/datasets/ds-choice/analyze/choice_simulator',

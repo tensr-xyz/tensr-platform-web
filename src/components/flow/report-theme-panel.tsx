@@ -103,7 +103,11 @@ export function ReportThemePanel({
             />
           </label>
         </div>
-        <Button type="button" className="report-theme-link" onClick={() => fontRef.current?.click()}>
+        <Button
+          type="button"
+          className="report-theme-link"
+          onClick={() => fontRef.current?.click()}
+        >
           Upload a font
         </Button>
         <Input

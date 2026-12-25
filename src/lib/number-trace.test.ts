@@ -104,9 +104,7 @@ describe('numberTraceFromCell', () => {
 
 describe('significanceTrace', () => {
   it('formats a letter as Higher than with the adjusted p', () => {
-    expect(significanceTrace(book, 'aware', 'age=18-34', 'C')).toBe(
-      'Higher than 55+ · p = 0.0040'
-    );
+    expect(significanceTrace(book, 'aware', 'age=18-34', 'C')).toBe('Higher than 55+ · p = 0.0040');
   });
 
   it('returns None when the cell has no letters', () => {

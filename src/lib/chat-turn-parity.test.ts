@@ -514,6 +514,25 @@ describe('chatTurnChangesFromToolResults', () => {
     expect(formatChatTurnChangesHeadline(refusedWeight)).toBe('');
   });
 
+  it('does not list a failed edit that still carries a saved id', () => {
+    expect(
+      chatTurnChangesFromToolResults([
+        {
+          name: 'data_edit',
+          error: 'The edit failed.',
+          derived_dataset_id: 'v-partial',
+          result: {
+            ok: false,
+            executed: false,
+            operation: 'recode',
+            error: 'The edit failed.',
+            derived_dataset_id: 'v-partial',
+          },
+        },
+      ])
+    ).toEqual([]);
+  });
+
   it('skips refused edits', () => {
     expect(
       chatTurnChangesFromToolResults([

@@ -2015,8 +2015,7 @@ function CanvasObjectView({
           listIndent: style.listIndent,
         }));
   const hasList = paragraphs.some(p => p.listStyle !== 'none');
-  const pageHref =
-    obj.runs.find(run => run.href)?.href || obj.href || '';
+  const pageHref = obj.runs.find(run => run.href)?.href || obj.href || '';
   const linked =
     obj.kind === 'text' &&
     (Boolean(obj.href) ||
@@ -2355,9 +2354,7 @@ export function ReportEditor({
     projectId,
     enabled: Boolean(datasetId && projectId),
     onDocument: remote => {
-      const ensured = ensurePages(
-        repairDocumentForOpen(normalizeReportDocument(remote))
-      );
+      const ensured = ensurePages(repairDocumentForOpen(normalizeReportDocument(remote)));
       documentRef.current = ensured;
       collabBase.current = ensured;
       setDocument(ensured);
@@ -2533,15 +2530,7 @@ export function ReportEditor({
     const sendLatest = () => {
       flushSave.current = null;
       const live = collabRef.current;
-      if (live?.connected && collabBase.current) {
-        for (const op of reportOpsBetween(collabBase.current, documentRef.current)) {
-          live.sendOp(op);
-        }
-        collabBase.current = documentRef.current;
-        dirtyRef.current = false;
-        setSaveNote('Saved');
-        return;
-      }
+      // A collab op is only on the wire. Saved waits until the stored report has the edit.
       if (saveInFlight.current) {
         // A PUT is already on the wire. Send documentRef again when it finishes —
         // never start a second PUT that could finish out of order and wipe edits.
@@ -2560,6 +2549,12 @@ export function ReportEditor({
         body: JSON.stringify({ document: payload.document }),
       })
         .then(() => {
+          if (live?.connected && collabBase.current) {
+            for (const op of reportOpsBetween(collabBase.current, snapshot)) {
+              live.sendOp(op);
+            }
+            collabBase.current = snapshot;
+          }
           if (seq === editSeq.current) {
             dirtyRef.current = false;
             // The editor already holds this document. Rematerializing from the cache
@@ -2720,9 +2715,7 @@ export function ReportEditor({
       // Opening a report refreshes live numbers on screen. It must not write the
       // document back. A filter is also look-only. Save only after the author edits.
       if (reportFilterParam || !dirtyRef.current) {
-        const next = ensurePages(
-          repairDocumentForOpen(normalizeReportDocument(refreshed))
-        );
+        const next = ensurePages(repairDocumentForOpen(normalizeReportDocument(refreshed)));
         documentRef.current = next;
         setDocument(next);
       } else commit(refreshed, { recordHistory: false });
@@ -5388,315 +5381,318 @@ export function ReportEditor({
               </div>
             ) : (
               <>
-              {document.theme.customFonts.length ? (
-                <style>
-                  {document.theme.customFonts
-                    .map(
-                      font =>
-                        `@font-face{font-family:${JSON.stringify(font.family)};src:url(${JSON.stringify(font.dataUrl)});}`
-                    )
-                    .join('')}
-                </style>
-              ) : null}
-              <div
-                className="report-editor-page"
-                aria-label={page?.title || 'Page'}
-                ref={pageRef}
-                data-aspect={document.aspect}
-                data-snap={snapOn}
-                data-drop={dropOver && draggingTray ? 'true' : undefined}
-                onDragOver={event => {
-                  const types = event.dataTransfer?.types || [];
-                  const fromTray =
-                    draggingTray ||
-                    types.includes(SAVED_TABLE_DRAG_TYPE) ||
-                    types.includes(PINNED_OUTPUT_DRAG_TYPE);
-                  if (!fromTray) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'copy';
-                  if (!dropOver) setDropOver(true);
-                }}
-                onDragLeave={event => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                {document.theme.customFonts.length ? (
+                  <style>
+                    {document.theme.customFonts
+                      .map(
+                        font =>
+                          `@font-face{font-family:${JSON.stringify(font.family)};src:url(${JSON.stringify(font.dataUrl)});}`
+                      )
+                      .join('')}
+                  </style>
+                ) : null}
+                <div
+                  className="report-editor-page"
+                  aria-label={page?.title || 'Page'}
+                  ref={pageRef}
+                  data-aspect={document.aspect}
+                  data-snap={snapOn}
+                  data-drop={dropOver && draggingTray ? 'true' : undefined}
+                  onDragOver={event => {
+                    const types = event.dataTransfer?.types || [];
+                    const fromTray =
+                      draggingTray ||
+                      types.includes(SAVED_TABLE_DRAG_TYPE) ||
+                      types.includes(PINNED_OUTPUT_DRAG_TYPE);
+                    if (!fromTray) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'copy';
+                    if (!dropOver) setDropOver(true);
+                  }}
+                  onDragLeave={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setDropOver(false);
+                    }
+                  }}
+                  onDrop={event => {
+                    const specId = draggedSpecId(event);
+                    const pin = draggedPinnedOutput(event);
                     setDropOver(false);
-                  }
-                }}
-                onDrop={event => {
-                  const specId = draggedSpecId(event);
-                  const pin = draggedPinnedOutput(event);
-                  setDropOver(false);
-                  setDraggingTray(null);
-                  if (!pageRef.current) return;
-                  const rect = pageRef.current.getBoundingClientRect();
-                  const point =
-                    rect.width && rect.height
-                      ? {
-                          x: (event.clientX - rect.left) / rect.width,
-                          y: (event.clientY - rect.top) / rect.height,
+                    setDraggingTray(null);
+                    if (!pageRef.current) return;
+                    const rect = pageRef.current.getBoundingClientRect();
+                    const point =
+                      rect.width && rect.height
+                        ? {
+                            x: (event.clientX - rect.left) / rect.width,
+                            y: (event.clientY - rect.top) / rect.height,
+                          }
+                        : undefined;
+                    if (specId) {
+                      event.preventDefault();
+                      addSavedTable(specId, point);
+                      return;
+                    }
+                    if (pin) {
+                      event.preventDefault();
+                      addPinnedOutput(pin, point);
+                    }
+                  }}
+                  style={{
+                    fontFamily: cssFontStack(document.theme.fontFamily),
+                    color: document.theme.secondaryColour,
+                    width: pageWidthPx ? `${pageWidthPx}px` : undefined,
+                    maxWidth: pageWidthPx ? 'none' : undefined,
+                  }}
+                  onPointerDown={beginMarquee}
+                  onContextMenu={event => {
+                    if (event.target === event.currentTarget) openActionMenu(event);
+                  }}
+                >
+                  {document.theme.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="report-editor-page-logo" src={document.theme.logoUrl} alt="" />
+                  ) : null}
+                  {(page?.objects || [])
+                    .filter(obj => !obj.hidden)
+                    .slice()
+                    .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
+                    .map(obj => (
+                      <CanvasObjectView
+                        key={obj.id}
+                        obj={obj}
+                        selected={activeIds.includes(obj.id)}
+                        paintArmed={Boolean(paintSourceId)}
+                        datasetId={datasetId}
+                        pageId={page?.id || ''}
+                        pins={pins}
+                        document={document}
+                        pageObjects={page?.objects || []}
+                        defaultLabels={document.defaultLabels}
+                        outputLanguage={tableOutputLanguage(document, obj)}
+                        themePalette={document.theme.chartPalette}
+                        projectHighlight={projectHighlight}
+                        frame={preview?.[obj.id]}
+                        scale={effectiveZoom}
+                        rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
+                        hideBase={
+                          obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
                         }
-                      : undefined;
-                  if (specId) {
-                    event.preventDefault();
-                    addSavedTable(specId, point);
-                    return;
-                  }
-                  if (pin) {
-                    event.preventDefault();
-                    addPinnedOutput(pin, point);
-                  }
-                }}
-                style={{
-                  fontFamily: cssFontStack(document.theme.fontFamily),
-                  color: document.theme.secondaryColour,
-                  width: pageWidthPx ? `${pageWidthPx}px` : undefined,
-                  maxWidth: pageWidthPx ? 'none' : undefined,
-                }}
-                onPointerDown={beginMarquee}
-                onContextMenu={event => {
-                  if (event.target === event.currentTarget) openActionMenu(event);
-                }}
-              >
-                {document.theme.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img className="report-editor-page-logo" src={document.theme.logoUrl} alt="" />
-                ) : null}
-                {(page?.objects || [])
-                  .filter(obj => !obj.hidden)
-                  .slice()
-                  .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id))
-                  .map(obj => (
-                    <CanvasObjectView
-                      key={obj.id}
-                      obj={obj}
-                      selected={activeIds.includes(obj.id)}
-                      paintArmed={Boolean(paintSourceId)}
-                      datasetId={datasetId}
-                      pageId={page?.id || ''}
-                      pins={pins}
-                      document={document}
-                      pageObjects={page?.objects || []}
-                      defaultLabels={document.defaultLabels}
-                      outputLanguage={tableOutputLanguage(document, obj)}
-                      themePalette={document.theme.chartPalette}
-                      projectHighlight={projectHighlight}
-                      frame={preview?.[obj.id]}
-                      scale={effectiveZoom}
-                      rowActions={obj.kind === 'table' ? rowActionsFor(obj) : undefined}
-                      hideBase={
-                        obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
-                      }
-                      onInspectCell={
-                        obj.kind === 'table' ? info => inspectReportCell(info) : undefined
-                      }
-                      editing={editing?.id === obj.id}
-                      howToReadPage={isHowToReadReportPage(page)}
-                      pageTitle={page?.title || ''}
-                      savedTables={savedTablesForTips}
-                      liveSources={liveSourcesForTips}
-                      staleSpecIds={slideStaleSpecIds}
-                      onUpdateOutdated={onUpdateOutdated}
-                      onFollowPageLink={nextId => setPageId(nextId)}
-                      onPickListLine={index => {
-                        listLineIndexRef.current = index;
-                        setListLineIndex(index);
-                      }}
-                      onDoubleClick={
-                        canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
-                      }
-                      onSelect={() => {
-                        if (Date.now() - pointerHandledAt.current < 400) return;
-                        selectObject(obj.id);
-                      }}
-                      onPointerDown={event => beginMove(event, obj)}
-                      onContextMenu={event => openActionMenu(event, obj.id)}
-                    />
-                  ))}
-                {editing && editingObject ? (
-                  <InlineTextEditor
-                    key={editing.id}
-                    obj={editingObject}
-                    frame={preview?.[editingObject.id] || editingObject.frame}
-                    scale={effectiveZoom}
-                    seed={editing.seed}
-                    onDone={finishEditing}
-                    onCancel={() => {
-                      setEditing(null);
-                      setEditingDraft(null);
-                      setRemoteEditText(null);
-                      liveCaretRef.current = null;
-                    }}
-                    onRange={(start, end) => {
-                      setTextRange({ id: editingObject.id, start, end });
-                      const text = liveCaretRef.current?.text ?? objectPlainText(editingObject);
-                      liveCaretRef.current = { text, start, end };
-                      const line = lineIndexesInRange(text, start, end)[0] ?? 0;
-                      listLineIndexRef.current = line;
-                      setListLineIndex(line);
-                    }}
-                    remoteText={remoteEditText}
-                    onDraft={text => {
-                      collab.sendText(editingObject.id, objectPlainText(editingObject), text);
-                      setEditingDraft(text);
-                      setRemoteEditText(null);
-                      liveCaretRef.current = {
-                        text,
-                        start: liveCaretRef.current?.start ?? text.length,
-                        end: liveCaretRef.current?.end ?? text.length,
-                      };
-                      // Grow the frame as lines are typed so line 3 is never clipped
-                      // under a short Headline box.
-                      // Text stays in the editor until blur; only height updates here
-                      // so Cmd+Z still undoes the finished edit as one step.
-                      if (!page || !editingObject) return;
-                      const needed = frameTallEnoughForParagraphs(
-                        editingObject.frame,
-                        text,
-                        editingObject.textStyle,
-                        {
-                          paragraphs: text.split('\n').map((line, index) => ({
-                            text: line,
-                            listStyle: editingObject.paragraphs?.[index]?.listStyle || 'none',
-                            listIndent: editingObject.paragraphs?.[index]?.listIndent || 0,
-                          })),
+                        onInspectCell={
+                          obj.kind === 'table' && !editCells
+                            ? info => inspectReportCell(info)
+                            : undefined
                         }
-                      );
-                      if (needed.h > editingObject.frame.h + 0.001) {
-                        commit(
-                          resizeObject(documentRef.current, page.id, editingObject.id, {
-                            height: needed.h,
-                          }),
-                          { recordHistory: false }
-                        );
-                      }
-                    }}
-                    onIndentDelta={delta => patchListOnLine({ listIndentDelta: delta })}
-                  />
-                ) : null}
-                {selectedObjects.length === 1 && selectedObjects[0] ? (
-                  <div
-                    className="report-editor-handles"
-                    data-testid="report-editor-handles"
-                    style={{
-                      left: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).x * 100}%`,
-                      top: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).y * 100}%`,
-                      width: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).w * 100}%`,
-                      height: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).h * 100}%`,
-                      zIndex: 10000,
-                    }}
-                  >
-                    {RESIZE_HANDLES.map(handle => (
-                      <span
-                        key={handle}
-                        className="report-editor-handle"
-                        data-handle={handle}
-                        onPointerDown={event => beginResize(event, handle)}
+                        editing={editing?.id === obj.id}
+                        howToReadPage={isHowToReadReportPage(page)}
+                        pageTitle={page?.title || ''}
+                        savedTables={savedTablesForTips}
+                        liveSources={liveSourcesForTips}
+                        staleSpecIds={slideStaleSpecIds}
+                        onUpdateOutdated={onUpdateOutdated}
+                        onFollowPageLink={nextId => setPageId(nextId)}
+                        onPickListLine={index => {
+                          listLineIndexRef.current = index;
+                          setListLineIndex(index);
+                        }}
+                        onDoubleClick={
+                          canEditTextInPlace(obj) ? () => startEditing(obj.id, null) : undefined
+                        }
+                        onSelect={() => {
+                          if (Date.now() - pointerHandledAt.current < 400) return;
+                          selectObject(obj.id);
+                        }}
+                        onPointerDown={event => beginMove(event, obj)}
+                        onContextMenu={event => openActionMenu(event, obj.id)}
                       />
                     ))}
-                  </div>
-                ) : null}
-                {floatingBar ? (
-                  <div
-                    className="report-editor-floating-bar"
-                    role="toolbar"
-                    aria-label="Selected objects"
-                    data-testid="report-editor-floating-bar"
-                    data-side={floatingBar.side}
-                    style={{
-                      left: `${floatingBar.left}px`,
-                      top: `${floatingBar.top}px`,
-                      width: `${FLOATING_BAR_SIZE.w}px`,
-                      height: `${FLOATING_BAR_SIZE.h}px`,
-                      zIndex: 10001,
-                    }}
-                    onPointerDown={event => event.stopPropagation()}
-                    onClick={event => event.stopPropagation()}
-                    onContextMenu={event => event.stopPropagation()}
-                  >
-                    {FLOATING_BAR_ACTIONS.map(id => {
-                      const action = LAYOUT_ACTIONS.find(item => item.id === id);
-                      if (!action) return null;
-                      return (
-                        <Button
-                          key={id}
-                          type="button"
-                          className="report-editor-floating-btn"
-                          data-danger={id === 'delete' ? 'true' : undefined}
-                          onClick={() => runAction(id)}
-                        >
-                          {FLOATING_BAR_LABELS[id] || action.label}
-                        </Button>
-                      );
-                    })}
-                    <span className="report-editor-floating-divider" aria-hidden="true" />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          className="report-editor-floating-btn"
-                          disabled={activeIds.length < 2}
-                        >
-                          Align ▾
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {LAYOUT_ACTIONS.filter(
-                          action => action.group === 'Arrange' && action.needs !== undefined
-                        )
-                          .filter(
-                            action =>
-                              action.id.startsWith('align_') || action.id.startsWith('distribute_')
-                          )
-                          .map(action => (
-                            <DropdownMenuItem
-                              key={action.id}
-                              disabled={!actionEnabled(action, actionContext)}
-                              onSelect={() => runAction(action.id)}
-                            >
-                              {action.label}
-                            </DropdownMenuItem>
-                          ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <span className="report-editor-floating-divider" aria-hidden="true" />
-                    <Button
-                      type="button"
-                      className="report-editor-floating-btn"
-                      data-danger="true"
-                      onClick={() => runAction('delete')}
+                  {editing && editingObject ? (
+                    <InlineTextEditor
+                      key={editing.id}
+                      obj={editingObject}
+                      frame={preview?.[editingObject.id] || editingObject.frame}
+                      scale={effectiveZoom}
+                      seed={editing.seed}
+                      onDone={finishEditing}
+                      onCancel={() => {
+                        setEditing(null);
+                        setEditingDraft(null);
+                        setRemoteEditText(null);
+                        liveCaretRef.current = null;
+                      }}
+                      onRange={(start, end) => {
+                        setTextRange({ id: editingObject.id, start, end });
+                        const text = liveCaretRef.current?.text ?? objectPlainText(editingObject);
+                        liveCaretRef.current = { text, start, end };
+                        const line = lineIndexesInRange(text, start, end)[0] ?? 0;
+                        listLineIndexRef.current = line;
+                        setListLineIndex(line);
+                      }}
+                      remoteText={remoteEditText}
+                      onDraft={text => {
+                        collab.sendText(editingObject.id, objectPlainText(editingObject), text);
+                        setEditingDraft(text);
+                        setRemoteEditText(null);
+                        liveCaretRef.current = {
+                          text,
+                          start: liveCaretRef.current?.start ?? text.length,
+                          end: liveCaretRef.current?.end ?? text.length,
+                        };
+                        // Grow the frame as lines are typed so line 3 is never clipped
+                        // under a short Headline box.
+                        // Text stays in the editor until blur; only height updates here
+                        // so Cmd+Z still undoes the finished edit as one step.
+                        if (!page || !editingObject) return;
+                        const needed = frameTallEnoughForParagraphs(
+                          editingObject.frame,
+                          text,
+                          editingObject.textStyle,
+                          {
+                            paragraphs: text.split('\n').map((line, index) => ({
+                              text: line,
+                              listStyle: editingObject.paragraphs?.[index]?.listStyle || 'none',
+                              listIndent: editingObject.paragraphs?.[index]?.listIndent || 0,
+                            })),
+                          }
+                        );
+                        if (needed.h > editingObject.frame.h + 0.001) {
+                          commit(
+                            resizeObject(documentRef.current, page.id, editingObject.id, {
+                              height: needed.h,
+                            }),
+                            { recordHistory: false }
+                          );
+                        }
+                      }}
+                      onIndentDelta={delta => patchListOnLine({ listIndentDelta: delta })}
+                    />
+                  ) : null}
+                  {selectedObjects.length === 1 && selectedObjects[0] ? (
+                    <div
+                      className="report-editor-handles"
+                      data-testid="report-editor-handles"
+                      style={{
+                        left: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).x * 100}%`,
+                        top: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).y * 100}%`,
+                        width: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).w * 100}%`,
+                        height: `${(preview?.[selectedObjects[0].id] || selectedObjects[0].frame).h * 100}%`,
+                        zIndex: 10000,
+                      }}
                     >
-                      Delete
-                    </Button>
-                  </div>
-                ) : null}
-                {dropOver && draggingTray ? (
-                  <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
-                    Drop to add {draggingTray.label}
-                  </span>
-                ) : null}
-                {guides.map(guide => (
-                  <span
-                    key={`${guide.axis}-${guide.position}`}
-                    className="report-editor-guide"
-                    data-axis={guide.axis}
-                    style={
-                      guide.axis === 'x'
-                        ? { left: `${guide.position * 100}%` }
-                        : { top: `${guide.position * 100}%` }
-                    }
-                  />
-                ))}
-                {marquee ? (
-                  <span
-                    className="report-editor-marquee"
-                    style={{
-                      left: `${marquee.x * 100}%`,
-                      top: `${marquee.y * 100}%`,
-                      width: `${marquee.w * 100}%`,
-                      height: `${marquee.h * 100}%`,
-                    }}
-                  />
-                ) : null}
-              </div>
+                      {RESIZE_HANDLES.map(handle => (
+                        <span
+                          key={handle}
+                          className="report-editor-handle"
+                          data-handle={handle}
+                          onPointerDown={event => beginResize(event, handle)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                  {floatingBar ? (
+                    <div
+                      className="report-editor-floating-bar"
+                      role="toolbar"
+                      aria-label="Selected objects"
+                      data-testid="report-editor-floating-bar"
+                      data-side={floatingBar.side}
+                      style={{
+                        left: `${floatingBar.left}px`,
+                        top: `${floatingBar.top}px`,
+                        width: `${FLOATING_BAR_SIZE.w}px`,
+                        height: `${FLOATING_BAR_SIZE.h}px`,
+                        zIndex: 10001,
+                      }}
+                      onPointerDown={event => event.stopPropagation()}
+                      onClick={event => event.stopPropagation()}
+                      onContextMenu={event => event.stopPropagation()}
+                    >
+                      {FLOATING_BAR_ACTIONS.map(id => {
+                        const action = LAYOUT_ACTIONS.find(item => item.id === id);
+                        if (!action) return null;
+                        return (
+                          <Button
+                            key={id}
+                            type="button"
+                            className="report-editor-floating-btn"
+                            data-danger={id === 'delete' ? 'true' : undefined}
+                            onClick={() => runAction(id)}
+                          >
+                            {FLOATING_BAR_LABELS[id] || action.label}
+                          </Button>
+                        );
+                      })}
+                      <span className="report-editor-floating-divider" aria-hidden="true" />
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            className="report-editor-floating-btn"
+                            disabled={activeIds.length < 2}
+                          >
+                            Align ▾
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {LAYOUT_ACTIONS.filter(
+                            action => action.group === 'Arrange' && action.needs !== undefined
+                          )
+                            .filter(
+                              action =>
+                                action.id.startsWith('align_') ||
+                                action.id.startsWith('distribute_')
+                            )
+                            .map(action => (
+                              <DropdownMenuItem
+                                key={action.id}
+                                disabled={!actionEnabled(action, actionContext)}
+                                onSelect={() => runAction(action.id)}
+                              >
+                                {action.label}
+                              </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <span className="report-editor-floating-divider" aria-hidden="true" />
+                      <Button
+                        type="button"
+                        className="report-editor-floating-btn"
+                        data-danger="true"
+                        onClick={() => runAction('delete')}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  ) : null}
+                  {dropOver && draggingTray ? (
+                    <span className="report-editor-drop-note" data-testid="report-editor-drop-note">
+                      Drop to add {draggingTray.label}
+                    </span>
+                  ) : null}
+                  {guides.map(guide => (
+                    <span
+                      key={`${guide.axis}-${guide.position}`}
+                      className="report-editor-guide"
+                      data-axis={guide.axis}
+                      style={
+                        guide.axis === 'x'
+                          ? { left: `${guide.position * 100}%` }
+                          : { top: `${guide.position * 100}%` }
+                      }
+                    />
+                  ))}
+                  {marquee ? (
+                    <span
+                      className="report-editor-marquee"
+                      style={{
+                        left: `${marquee.x * 100}%`,
+                        top: `${marquee.y * 100}%`,
+                        width: `${marquee.w * 100}%`,
+                        height: `${marquee.h * 100}%`,
+                      }}
+                    />
+                  ) : null}
+                </div>
               </>
             )}
           </div>

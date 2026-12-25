@@ -585,6 +585,8 @@ describe('editedVersionFromToolResults', () => {
     ['compute', 'v-computed'],
     ['create_variables', 'v-created'],
     ['filter_from_answers', 'v-filter'],
+    ['filter_apply', 'v-filtered'],
+    ['set_dont_know_missing', 'v-missing'],
   ])('returns the saved version for a %s', (operation, id) => {
     expect(editedVersionFromToolResults([edit(operation, id)])).toBe(id);
   });
@@ -615,7 +617,7 @@ describe('editedVersionFromToolResults', () => {
     ['a plan that was not run', { executed: false }],
     ['a refused edit', { ok: false }],
     ['an edit that asked not to change the sheet', { apply_to_ui: false }],
-    ['an operation that saves no version of the data', { operation: 'hide_questions' }],
+    ['an operation that saves no version of the data', { operation: 'prep_playbook' }],
   ])('ignores %s', (_label, extra) => {
     expect(editedVersionFromToolResults([edit('recode', 'v-x', extra)])).toBeNull();
   });

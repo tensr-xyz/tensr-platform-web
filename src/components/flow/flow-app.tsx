@@ -156,6 +156,7 @@ import {
 import {
   DATASET_VERSION_RESTORED_NOTE,
   PROJECT_VERSION_RESTORED_EVENT,
+  announceProjectVersionRestored,
   showDatasetVersionUndoToast,
   type ProjectVersionRestoredDetail,
 } from '@/lib/dataset-version-undo';
@@ -3528,6 +3529,7 @@ function ChatScreen({
             method: 'PATCH',
             body: JSON.stringify({ active_dataset_id: editedId }),
           }).then(() => {
+            announceProjectVersionRestored(project.id, editedId);
             showDatasetVersionUndoToast({
               projectId: project.id,
               previousDatasetId: previousId,
@@ -4552,6 +4554,7 @@ function ResponsesScreen({
     y: number;
   } | null>(null);
   const [sheetNote, setSheetNote] = useState('');
+  const [filterByQuestion, setFilterByQuestion] = useState('');
   const [sessions, setSessions] = useState<FlowSession[] | null>(null);
   const [specs, setSpecs] = useState<
     { id: string; label: string; note?: string; number?: number }[] | null
@@ -4772,6 +4775,7 @@ function ResponsesScreen({
       method: 'PATCH',
       body: JSON.stringify({ active_dataset_id: nextId }),
     }).then(() => {
+      announceProjectVersionRestored(project.id, nextId);
       showDatasetVersionUndoToast({
         projectId: project.id,
         previousDatasetId: previousId,
@@ -5972,6 +5976,21 @@ function ResponsesScreen({
                   >
                     Sort descending
                   </Button>
+                  <label className="column-menu-label">
+                    Filter by question
+                    <ChoiceSelect
+                      aria-label="Question to filter by"
+                      value={filterByQuestion}
+                      onValueChange={setFilterByQuestion}
+                      placeholder="Choose a question"
+                      options={columns
+                        .filter(column => column.name && column.name !== colMenu.field)
+                        .map(column => ({
+                          value: column.name,
+                          label: column.label || column.name,
+                        }))}
+                    />
+                  </label>
                   {RESPONSES_PREP_OPS.map(op => (
                     <Button
                       key={op.id}
@@ -5983,13 +6002,12 @@ function ResponsesScreen({
                         let answers: string[] | undefined;
                         let by: string | undefined;
                         if (op.promptByQuestion) {
-                          by =
-                            window.prompt(
-                              'Question to filter by (use the question label or column name)'
-                            ) || '';
-                          if (!String(by).trim()) {
-                            setColMenu(null);
-                            setSheetNote('Say which question to filter by.');
+                          const choices = columns
+                            .map(column => column.name)
+                            .filter(name => name && name !== field);
+                          by = filterByQuestion || '';
+                          if (!String(by).trim() || !choices.includes(by)) {
+                            setSheetNote('Choose the question to filter by.');
                             return;
                           }
                         }
@@ -6030,9 +6048,7 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        let groups:
-                          | { label: string; values: string[] }[]
-                          | undefined;
+                        let groups: { label: string; values: string[] }[] | undefined;
                         if (op.promptGeography) {
                           const typed =
                             window.prompt(
