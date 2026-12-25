@@ -960,3 +960,34 @@ export function repairCollapsedDocument(document: ReportDocument): {
   if (!repairedPageIds.length) return { document, repairedPageIds };
   return { document: { ...deduped, pages }, repairedPageIds };
 }
+
+/**
+ * Slides open. A page whose objects overlap stays as stored so the banner can
+ * offer Tidy layout. A narrow table stays at the frame the author set, so a
+ * table that still cannot fit keeps its overflow note. A full-width banner
+ * table that was stored short, glued live text, and a detached base still repair.
+ */
+export function repairDocumentForOpen(document: ReportDocument): ReportDocument {
+  const { document: repaired } = repairCollapsedDocument(document);
+  const pages = document.pages.map((page, index) => {
+    const next = repaired.pages[index];
+    if (!next || page.hideFromExport) return next || page;
+    if (pageHasSevereOverlap(page)) return page;
+    const tables = (page.objects || []).filter(
+      obj => !obj.hidden && (obj.kind === 'table' || obj.kind === 'chart')
+    );
+    const primary = tables.reduce<(typeof tables)[number] | null>(
+      (best, obj) => (!best || area(obj.frame) > area(best.frame) ? obj : best),
+      null
+    );
+    const narrow = Boolean(primary && primary.frame.w < 0.75);
+    const onlyShortFrame =
+      narrow &&
+      !pageHasGluedLiveText(page) &&
+      !pageHasDetachedBaseLines(page) &&
+      !pageHasDuplicateBaseLines(page) &&
+      !pageHasSqueezedTextFrame(page);
+    return onlyShortFrame ? page : next;
+  });
+  return { ...repaired, pages };
+}

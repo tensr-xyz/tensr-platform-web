@@ -2940,7 +2940,7 @@ export function TablesBuilder({
           opened = await fetchTableBook(queryClient, openDataset, earlyId, {
             onPending: run => {
               if (!live || !generationIsCurrent(token, openGeneration.current)) return;
-              setOpenProgress(storedRunProgress(run) || 'Loading table');
+              setOpenProgress(storedRunProgress(run) || '');
             },
           });
         } catch (err) {
@@ -2966,7 +2966,7 @@ export function TablesBuilder({
             setError(message || 'Could not open that table');
           } else {
             openSpecIdRef.current = earlyId;
-            setOpenProgress('Loading table');
+            setOpenProgress('');
             await rebuildSavedTable(earlyId);
           }
         }
@@ -3039,7 +3039,7 @@ export function TablesBuilder({
           opened = await fetchTableBook(queryClient, openDataset, firstId, {
             onPending: run => {
               if (!live || !generationIsCurrent(token, openGeneration.current)) return;
-              setOpenProgress(storedRunProgress(run) || 'Loading table');
+              setOpenProgress(storedRunProgress(run) || '');
             },
           });
         } catch (err) {
@@ -3068,7 +3068,7 @@ export function TablesBuilder({
             // A cold 202, a thin book, or a failed worker must not drop the
             // builder back to an empty "Save a table" (QA 17 Dec).
             openSpecIdRef.current = firstId;
-            setOpenProgress('Loading table');
+            setOpenProgress('');
             await rebuildSavedTable(firstId);
           }
         }
@@ -3563,7 +3563,7 @@ export function TablesBuilder({
     if (!datasetId || !stub) return;
     if (!save) {
       setOpening(true);
-      setOpenProgress('Loading table');
+      setOpenProgress('');
     }
     const nets: { label: string; values: string[] }[] = [];
     if (top2) {
@@ -4050,7 +4050,7 @@ export function TablesBuilder({
     void fetchTableBook(queryClient, datasetId, id, {
       onPending: run => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
-        setOpenProgress(storedRunProgress(run) || 'Loading table');
+        setOpenProgress(storedRunProgress(run) || '');
       },
     })
       .then(body => {
@@ -5072,7 +5072,11 @@ export function TablesBuilder({
                     </div>
                     {!railReady || opening ? (
                       <div aria-busy="true" data-testid="tables-opening">
-                        <Loader centered size="sm" message={openProgress || 'Loading table'} />
+                        <Loader
+                          centered
+                          size="sm"
+                          message={openProgress || 'Loading table'}
+                        />
                       </div>
                     ) : book ? (
                       <>

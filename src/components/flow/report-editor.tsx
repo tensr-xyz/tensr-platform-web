@@ -289,7 +289,7 @@ import '@/components/flow/report-editor-table-fit.css';
 import '@/components/flow/report-overlap-banner.css';
 import {
   pageHasSevereOverlap,
-  repairCollapsedDocument,
+  repairDocumentForOpen,
   tidyDocumentPage,
 } from '@/lib/report-page-layout';
 import { pyramidSeriesFromBannerBook } from '@/lib/report-pyramid';
@@ -387,7 +387,7 @@ function ensurePages(document: ReportDocument): ReportDocument {
 function materializeForFirstPaint(document: ReportDocument): ReportDocument {
   // TEN-299: a stored page can still be a thin table, a detached base, or glued
   // live text. Repair on open so Slides does not wait for a later GET.
-  const repaired = repairCollapsedDocument(document).document;
+  const repaired = repairDocumentForOpen(document);
   const firstId = repaired.pages[0]?.id;
   if (!firstId) return repaired;
   return fitPageTextFrames(repaired, firstId);
@@ -2356,7 +2356,7 @@ export function ReportEditor({
     enabled: Boolean(datasetId && projectId),
     onDocument: remote => {
       const ensured = ensurePages(
-        repairCollapsedDocument(normalizeReportDocument(remote)).document
+        repairDocumentForOpen(normalizeReportDocument(remote))
       );
       documentRef.current = ensured;
       collabBase.current = ensured;
@@ -2721,7 +2721,7 @@ export function ReportEditor({
       // document back. A filter is also look-only. Save only after the author edits.
       if (reportFilterParam || !dirtyRef.current) {
         const next = ensurePages(
-          repairCollapsedDocument(normalizeReportDocument(refreshed)).document
+          repairDocumentForOpen(normalizeReportDocument(refreshed))
         );
         documentRef.current = next;
         setDocument(next);
