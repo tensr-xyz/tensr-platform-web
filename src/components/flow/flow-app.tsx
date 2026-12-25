@@ -5978,20 +5978,18 @@ function ResponsesScreen({
                   </Button>
                   <label className="column-menu-label">
                     Filter by question
-                    <select
+                    <ChoiceSelect
                       aria-label="Question to filter by"
                       value={filterByQuestion}
-                      onChange={event => setFilterByQuestion(event.target.value)}
-                    >
-                      <option value="">Choose a question</option>
-                      {columns
+                      onValueChange={setFilterByQuestion}
+                      placeholder="Choose a question"
+                      options={columns
                         .filter(column => column.name && column.name !== colMenu.field)
-                        .map(column => (
-                          <option key={column.name} value={column.name}>
-                            {column.label || column.name}
-                          </option>
-                        ))}
-                    </select>
+                        .map(column => ({
+                          value: column.name,
+                          label: column.label || column.name,
+                        }))}
+                    />
                   </label>
                   {RESPONSES_PREP_OPS.map(op => (
                     <Button
