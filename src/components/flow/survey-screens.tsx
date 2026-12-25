@@ -3557,11 +3557,17 @@ export function TablesBuilder({
   async function runTable(save: boolean) {
     const token = ++tableRequest.current;
     if (!datasetId || !stub) return;
+    if (!save) {
+      setOpening(true);
+      setOpenProgress('Building table');
+    }
     const nets: { label: string; values: string[] }[] = [];
     if (top2) {
       const values = await netCodes('top');
       if (token !== tableRequest.current) return;
       if (values.length < 2) {
+        setOpening(false);
+        setOpenProgress('');
         setError('That column has no numbered scale for a top 2 box.');
         return;
       }
@@ -3571,6 +3577,8 @@ export function TablesBuilder({
       const values = await netCodes('bottom');
       if (token !== tableRequest.current) return;
       if (values.length < 2) {
+        setOpening(false);
+        setOpenProgress('');
         setError('That column has no numbered scale for a bottom 2 box.');
         return;
       }
@@ -3613,8 +3621,11 @@ export function TablesBuilder({
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
-          if (!previewMatchesOpenShape(body, stubRef.current, tableBannerKeys(bannersRef.current)))
+          if (!previewMatchesOpenShape(body, stubRef.current, tableBannerKeys(bannersRef.current))) {
+            setOpening(false);
+            setOpenProgress('');
             return;
+          }
           const stamped = stampOpenSpecOnBook(body, openId);
           bookRef.current = stamped;
           setBook(stamped);
@@ -3629,6 +3640,10 @@ export function TablesBuilder({
               )
             );
           }
+          if (!save) {
+            setOpening(false);
+            setOpenProgress('');
+          }
           return;
         }
         setDirty(false);
@@ -3639,6 +3654,8 @@ export function TablesBuilder({
         if (token !== tableRequest.current) return;
         // Preview and save share this path: surface size / network failures instead of
         // leaving "Building the preview." forever (TEN-273 C7).
+        setOpening(false);
+        setOpenProgress('');
         setError(err instanceof Error ? err.message : 'Could not build the table');
       });
   }

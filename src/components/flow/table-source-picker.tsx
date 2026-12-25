@@ -89,7 +89,12 @@ export function TableSourcePicker({
         className={`tables-chip${side ? ' accent' : ''}`}
         aria-pressed={side}
         disabled={column === stub}
-        onClick={() => onBanners(toggleSideBySide(banners, column, stub))}
+        onClick={() => {
+          const next = toggleSideBySide(banners, column, stub);
+          onBanners(next);
+          // Side by side is every source. A wave filter left on would show only that wave.
+          if (isSideBySide(next, column)) onFilter(withTableSources(filter, column, []));
+        }}
       >
         Side by side
       </Button>

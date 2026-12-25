@@ -78,6 +78,15 @@ export function SourceStrip({
           <span>{chip.count.toLocaleString('en-US')}</span>
         </Button>
       ))}
+      <Button
+        type="button"
+        className="source-chip"
+        data-active={!anyActive || undefined}
+        aria-pressed={!anyActive}
+        onClick={() => onChange(clearSourceFilter(filters, column))}
+      >
+        Side by side
+      </Button>
       <span className="source-strip-sum">{sourceCaption(chips)}</span>
     </div>
   );
