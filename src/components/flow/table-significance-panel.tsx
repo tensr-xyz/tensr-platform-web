@@ -28,8 +28,12 @@ export function TableSignificancePanel({
 }) {
   const set = (patch: Partial<TableSignificanceSettings>) => onChange({ ...settings, ...patch });
   const dunnett = settings.meansPostHoc === 'dunnett';
-  const pairLeft = settings.comparePairs[0]?.[0] || '';
-  const pairRight = settings.comparePairs[0]?.[1] || '';
+  const pairs = settings.comparePairs.length ? settings.comparePairs : [['', ''] as [string, string]];
+  const setPair = (index: number, side: 0 | 1, value: string) => {
+    const next = pairs.map(pair => [...pair] as [string, string]);
+    next[index][side] = value;
+    set({ comparePairs: next.filter(pair => pair[0] && pair[1]) });
+  };
 
   useEffect(() => {
     if (!onClose) return;
@@ -181,28 +185,37 @@ export function TableSignificancePanel({
 
       {columnOptions.length >= 2 ? (
         <div className="tables-sig-field">
-          <span className="tables-sig-label">Planned pair</span>
-          <ChoiceSelect
-            className="tables-sig-select"
-            aria-label="Planned pair left"
-            value={pairLeft}
-            placeholder="First column"
-            onValueChange={value =>
-              set({ comparePairs: value && pairRight ? [[value, pairRight]] : [] })
-            }
-            options={columnOptions}
-          />
-          <ChoiceSelect
-            className="tables-sig-select"
-            aria-label="Planned pair right"
-            value={pairRight}
-            placeholder="Second column"
-            onValueChange={value =>
-              set({ comparePairs: pairLeft && value ? [[pairLeft, value]] : [] })
-            }
-            options={columnOptions}
-          />
-          <span className="tables-sig-hint">Only this pair is tested and corrected. Clear both to test every pair.</span>
+          <span className="tables-sig-label">Planned pairs</span>
+          {pairs.map((pair, index) => (
+            <div key={`pair-${index}`} className="tables-sig-pair">
+              <ChoiceSelect
+                className="tables-sig-select"
+                aria-label={`Planned pair ${index + 1} left`}
+                value={pair[0] || ''}
+                placeholder="First column"
+                onValueChange={value => setPair(index, 0, value)}
+                options={columnOptions}
+              />
+              <ChoiceSelect
+                className="tables-sig-select"
+                aria-label={`Planned pair ${index + 1} right`}
+                value={pair[1] || ''}
+                placeholder="Second column"
+                onValueChange={value => setPair(index, 1, value)}
+                options={columnOptions}
+              />
+            </div>
+          ))}
+          <Button
+            type="button"
+            className="tables-sig-pill"
+            onClick={() => set({ comparePairs: [...settings.comparePairs, ['', '']] })}
+          >
+            Add pair
+          </Button>
+          <span className="tables-sig-hint">
+            Only these pairs are tested and corrected. Clear them to test every pair.
+          </span>
         </div>
       ) : null}
 
