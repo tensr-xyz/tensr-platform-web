@@ -349,7 +349,10 @@ export function analysisProgressMessage(results: ToolResult[] | undefined): stri
 }
 
 export function analysisFailureMessage(results: ToolResult[] | undefined): string {
-  for (const item of analysisItems(results)) {
+  const items = analysisItems(results);
+  // A later table replaces an earlier miss. Do not keep that miss above the result.
+  if (items.some(succeeded)) return '';
+  for (const item of items) {
     const nested = item.result || {};
     const summary = summaryOf(item);
     const failed =

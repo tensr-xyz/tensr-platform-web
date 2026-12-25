@@ -1,5 +1,6 @@
 import { displayFooter, displayLead, displayTitle } from '@/lib/api-result-copy';
 import {
+  analysisFailureMessage,
   guardUserText,
   outputTakeaway,
   outputTitle,
@@ -24,6 +25,23 @@ describe('chat output displays the API fields', () => {
     expect(displayLead('model prose', results)).toBe('Heard is 40%.');
     expect(displayTitle(results)).toBe('Awareness');
     expect(displayFooter(results)).toBe('Weighted base 312.');
+  });
+
+  it('hides an earlier analysis miss once a later table succeeds', () => {
+    expect(
+      analysisFailureMessage([
+        {
+          procedure: 'banner_table',
+          ok: false,
+          error: 'I could not build that audience from the questions in this file.',
+        },
+        {
+          procedure: 'banner_table',
+          ok: true,
+          result: { ok: true, rows: [{ label: 'Financial Times' }] },
+        },
+      ])
+    ).toBe('');
   });
 
   it('does not rewrite the answer text', () => {
