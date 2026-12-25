@@ -567,7 +567,9 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
     const chartButtons = screen.getAllByRole('button', { name: 'Chart' });
     fireEvent.click(chartButtons[chartButtons.length - 1]);
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Table' }).length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Table' }).length).toBeGreaterThan(0)
+    );
 
     fireEvent.click(screen.getByText('T6').closest('button') || screen.getByText('T6'));
     await waitFor(() => expect(screen.getByText(/T6 · Monthly spend/)).toBeTruthy());

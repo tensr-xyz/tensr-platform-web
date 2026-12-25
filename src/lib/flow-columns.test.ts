@@ -1052,7 +1052,9 @@ describe('outline weights and multi stems', () => {
   });
 
   it('does not show a joined question-mark title in the Tables picker (TEN-253 C10)', () => {
-    const { tableStubPickerOptions } = jest.requireActual('./flow-columns') as typeof import('./flow-columns');
+    const { tableStubPickerOptions } = jest.requireActual(
+      './flow-columns'
+    ) as typeof import('./flow-columns');
     const stubs = tableStubPickerOptions(
       [
         { name: 'aware_brewco', label: 'Have you heard of Brew & Co?' },
@@ -1076,7 +1078,9 @@ describe('outline weights and multi stems', () => {
       ],
       []
     );
-    const aware = stubs.find(item => item.value === 'aware' || item.label.toLowerCase().includes('heard'));
+    const aware = stubs.find(
+      item => item.value === 'aware' || item.label.toLowerCase().includes('heard')
+    );
     expect(aware?.label).toBeTruthy();
     expect(aware?.label).not.toMatch(/Brew & Co\?/);
     expect(aware?.label).not.toMatch(/Daily Grind\?/);

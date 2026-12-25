@@ -6030,9 +6030,7 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        let groups:
-                          | { label: string; values: string[] }[]
-                          | undefined;
+                        let groups: { label: string; values: string[] }[] | undefined;
                         if (op.promptGeography) {
                           const typed =
                             window.prompt(

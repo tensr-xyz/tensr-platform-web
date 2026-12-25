@@ -152,9 +152,8 @@ export async function exportBannerBookAndDownload(
   }
 
   if (!downloadUrl) {
-    throw new Error(
-      String(created.message || created.detail || 'The banner book did not build. Try again.')
-    );
+    // The start reply says "Preparing the banner book". That is progress, not a failure.
+    throw new Error('The banner book finished without a download. Try again.');
   }
   const ready: BannerBookExportReady = {
     exportId,

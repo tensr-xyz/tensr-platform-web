@@ -165,7 +165,8 @@ export function significanceRequestFields(
   fields.combined_p_values = settings.combinedPValues;
   fields.variance_formula = settings.varianceFormula;
   fields.letter_levels = settings.twoLetterLevels ? 2 : 1;
-  if (settings.finitePopulation.trim()) fields.finite_population = Number(settings.finitePopulation);
+  if (settings.finitePopulation.trim())
+    fields.finite_population = Number(settings.finitePopulation);
   if (settings.minTestBase.trim()) fields.min_test_base = Number(settings.minTestBase);
   if (settings.equalVarianceBase.trim()) {
     fields.equal_variance_base = Number(settings.equalVarianceBase);

@@ -158,7 +158,7 @@ describe('reportFileRequest', () => {
         `/datasets/${encodeURIComponent(datasetId)}/export/report?format=${format}`
       );
       expect(request.init.method).toBe('POST');
-      expect(JSON.parse(request.init.body)).toEqual({ page_ids: pageIds, name });
+      expect(JSON.parse(request.init.body)).toEqual({ page_ids: pageIds, name, format });
     }
   );
 

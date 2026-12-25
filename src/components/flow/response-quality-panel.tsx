@@ -270,7 +270,11 @@ export function ResponseQualityPanel({
       {error ? (
         <div className="flow-banner warn" role="alert">
           <p>{error}</p>
-          <Button type="button" className="flow-btn" onClick={() => setReload(current => current + 1)}>
+          <Button
+            type="button"
+            className="flow-btn"
+            onClick={() => setReload(current => current + 1)}
+          >
             Retry
           </Button>
         </div>

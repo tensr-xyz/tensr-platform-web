@@ -28,7 +28,9 @@ export function TableSignificancePanel({
 }) {
   const set = (patch: Partial<TableSignificanceSettings>) => onChange({ ...settings, ...patch });
   const dunnett = settings.meansPostHoc === 'dunnett';
-  const pairs = settings.comparePairs.length ? settings.comparePairs : [['', ''] as [string, string]];
+  const pairs = settings.comparePairs.length
+    ? settings.comparePairs
+    : [['', ''] as [string, string]];
   const setPair = (index: number, side: 0 | 1, value: string) => {
     const next = pairs.map(pair => [...pair] as [string, string]);
     next[index][side] = value;

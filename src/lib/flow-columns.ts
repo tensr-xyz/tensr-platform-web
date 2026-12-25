@@ -749,7 +749,12 @@ function outlineMultiSetLabel(set: OutlineSetWithStructure, fallback: string): s
   const stem = sentenceCaseStem(raw);
   if (!incompleteMultiStem(stem)) return plainJoinedQuestionTitle(stem || fallback);
   const brands = (set.items || [])
-    .map(item => String(item.label || '').trim().replace(/\?+$/g, '').trim())
+    .map(item =>
+      String(item.label || '')
+        .trim()
+        .replace(/\?+$/g, '')
+        .trim()
+    )
     .filter(label => label && label.toLowerCase() !== stem.toLowerCase() && label.length <= 48);
   if (brands.length < 2) return stem || fallback;
   const shown = brands.slice(0, 8);

@@ -124,6 +124,7 @@ export function reportFileRequest(args: {
   const body: Record<string, unknown> = {
     page_ids: args.pageIds,
     name: args.name,
+    format,
   };
   if (args.edition) body.edition = args.edition;
   if (args.paper) body.paper = args.paper;

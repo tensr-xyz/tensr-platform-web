@@ -283,7 +283,9 @@ describe('ReportTemplateGallery', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
     expect(await screen.findByLabelText('Gender: Woman')).toBeTruthy();
     expect(screen.getByLabelText('Market: United States')).toBeTruthy();
-    const groups = screen.getByLabelText('Gender: Woman').closest('.report-template-gallery-groups');
+    const groups = screen
+      .getByLabelText('Gender: Woman')
+      .closest('.report-template-gallery-groups');
     expect(groups).toBeTruthy();
   });
 });

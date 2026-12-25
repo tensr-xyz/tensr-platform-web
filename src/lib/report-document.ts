@@ -1844,9 +1844,11 @@ function normalizeObject(raw: unknown, layoutId: string): ReportObject | null {
   if (runs.length && !text.trim()) text = textFromRuns(runs);
   const objectHref = String(source.href || source.link || '').trim() || null;
   if (objectHref && text && !runs.some(run => run.href)) {
-    runs = runsForText(text, runs, normalizeTextStyle(source.text_style || source.textStyle || source.style)).map(
-      run => ({ ...run, href: objectHref })
-    );
+    runs = runsForText(
+      text,
+      runs,
+      normalizeTextStyle(source.text_style || source.textStyle || source.style)
+    ).map(run => ({ ...run, href: objectHref }));
   }
   const textStyle = normalizeTextStyle(source.text_style || source.textStyle || source.style);
   const explicitParagraphs = Array.isArray(source.paragraphs)
@@ -3874,7 +3876,10 @@ function refreshBinding(
       // A link saved without the numbers it was written from cannot silently adopt
       // the filtered table. Flag when a figure in the commentary is not in this book.
       if (commentaryFiguresMoved(options.writtenText || '', source)) {
-        return { text: '', binding: finish({ fingerprint, stale: true, reason: 'numbers_changed' }) };
+        return {
+          text: '',
+          binding: finish({ fingerprint, stale: true, reason: 'numbers_changed' }),
+        };
       }
       return { text: '', binding: finish({ fingerprint, stale: false, reason: null }) };
     }

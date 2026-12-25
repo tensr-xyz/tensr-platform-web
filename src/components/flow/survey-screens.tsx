@@ -136,7 +136,10 @@ import {
   provenanceInspectorFromCell,
   type ProvenanceInspector,
 } from '@/lib/number-trace';
-import { ProvenanceInspectorPanel, type SetupAudit } from '@/components/flow/provenance-inspector-panel';
+import {
+  ProvenanceInspectorPanel,
+  type SetupAudit,
+} from '@/components/flow/provenance-inspector-panel';
 import { CellCommentDock } from '@/components/flow/cell-comment-dock';
 import './cell-comment-dock.css';
 import {
@@ -3625,7 +3628,9 @@ export function TablesBuilder({
       .then(body => {
         if (token !== tableRequest.current) return;
         if (!save) {
-          if (!previewMatchesOpenShape(body, stubRef.current, tableBannerKeys(bannersRef.current))) {
+          if (
+            !previewMatchesOpenShape(body, stubRef.current, tableBannerKeys(bannersRef.current))
+          ) {
             setOpening(false);
             setOpenProgress('');
             return;
@@ -5072,11 +5077,7 @@ export function TablesBuilder({
                     </div>
                     {!railReady || opening ? (
                       <div aria-busy="true" data-testid="tables-opening">
-                        <Loader
-                          centered
-                          size="sm"
-                          message={openProgress || 'Loading table'}
-                        />
+                        <Loader centered size="sm" message={openProgress || 'Loading table'} />
                       </div>
                     ) : book ? (
                       <>

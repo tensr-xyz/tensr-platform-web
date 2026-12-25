@@ -36,7 +36,9 @@ describe('table source filter', () => {
     expect(tableFilterSources(wave, 'source_wave')).toEqual(['wave 1']);
     const banners = toggleSideBySide([], 'source_wave', 'sat');
     expect(isSideBySide(banners, 'source_wave')).toBe(true);
-    expect(tableFilterSources(withTableSources(wave, 'source_wave', []), 'source_wave')).toEqual([]);
+    expect(tableFilterSources(withTableSources(wave, 'source_wave', []), 'source_wave')).toEqual(
+      []
+    );
   });
 
   it('keeps other conditions and drops the filter once nothing is left', () => {
