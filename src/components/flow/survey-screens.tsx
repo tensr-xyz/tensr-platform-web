@@ -3307,8 +3307,10 @@ export function TablesBuilder({
     }
     setBasePopulation(tableBasePopulationFromBook(body));
     const stubColumn = spec?.stubs?.[0]?.column;
-    // Chart view keeps the stub that was open when Chart was pressed (TEN-170 C2).
-    if (stubColumn && viewRef.current !== 'chart') setStub(String(stubColumn));
+    // A saved table brings its own stub. Chart freeze is only for the table that
+    // was open when Chart was pressed (TEN-170 C2), not for the next rail click.
+    if (stubColumn) setStub(String(stubColumn));
+    setChartFreeze(null);
     const storedNets = spec?.stubs?.[0]?.nets || [];
     setCustomNets(userNets(storedNets));
     setTop2(storedNets.some(net => /^top 2 box$/i.test(String(net.label || ''))));

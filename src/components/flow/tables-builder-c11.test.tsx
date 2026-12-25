@@ -539,6 +539,42 @@ describe('TablesBuilder C11 rail open and banner rebuild', () => {
     }
   );
 
+  it('with a chart open, clicking another saved table shows that table and leaves Save off', async () => {
+    const t8 = book('spec-t8', 'sat_reason', ['age'], 'Satisfaction reason', 8);
+    const t6 = book('spec-t6', 'spend', ['region'], 'Monthly spend', 6);
+    loadProjectTables.mockResolvedValue([
+      {
+        id: 'spec-t8',
+        label: 'Satisfaction reason',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 8,
+      },
+      {
+        id: 'spec-t6',
+        label: 'Monthly spend',
+        datasetId: 'ds-coffee',
+        filename: 'coffee.sav',
+        number: 6,
+      },
+    ]);
+    fetchTableBook.mockImplementation((_qc: unknown, _ds: string, id: string) =>
+      Promise.resolve(id === 'spec-t6' ? t6 : t8)
+    );
+    flowJson.mockResolvedValue({});
+
+    renderBuilder();
+    await waitFor(() => expect(screen.getByText(/T8 ·/)).toBeTruthy());
+    const chartButtons = screen.getAllByRole('button', { name: 'Chart' });
+    fireEvent.click(chartButtons[chartButtons.length - 1]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Table' }).length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByText('T6').closest('button') || screen.getByText('T6'));
+    await waitFor(() => expect(screen.getByText(/T6 · Monthly spend/)).toBeTruthy());
+    expect(screen.queryByText(/T8 · Satisfaction reason/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save table' })).toBeNull();
+  });
+
   it('clicking A then B then A shows A again (no stale previous table)', async () => {
     const t1 = book('spec-t1', 'spend', ['region'], 'Monthly spend', 1);
     const t6 = book('spec-t6', 'spend', ['age'], 'Monthly spend', 6);
