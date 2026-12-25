@@ -5481,7 +5481,9 @@ export function ReportEditor({
                           obj.kind === 'table' && pageHasBaseLineFor(page?.objects || [], obj.id)
                         }
                         onInspectCell={
-                          obj.kind === 'table' ? info => inspectReportCell(info) : undefined
+                          obj.kind === 'table' && !editCells
+                            ? info => inspectReportCell(info)
+                            : undefined
                         }
                         editing={editing?.id === obj.id}
                         howToReadPage={isHowToReadReportPage(page)}
