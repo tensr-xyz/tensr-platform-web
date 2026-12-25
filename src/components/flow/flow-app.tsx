@@ -156,6 +156,7 @@ import {
 import {
   DATASET_VERSION_RESTORED_NOTE,
   PROJECT_VERSION_RESTORED_EVENT,
+  announceProjectVersionRestored,
   showDatasetVersionUndoToast,
   type ProjectVersionRestoredDetail,
 } from '@/lib/dataset-version-undo';
@@ -3528,6 +3529,7 @@ function ChatScreen({
             method: 'PATCH',
             body: JSON.stringify({ active_dataset_id: editedId }),
           }).then(() => {
+            announceProjectVersionRestored(project.id, editedId);
             showDatasetVersionUndoToast({
               projectId: project.id,
               previousDatasetId: previousId,
@@ -4773,6 +4775,7 @@ function ResponsesScreen({
       method: 'PATCH',
       body: JSON.stringify({ active_dataset_id: nextId }),
     }).then(() => {
+      announceProjectVersionRestored(project.id, nextId);
       showDatasetVersionUndoToast({
         projectId: project.id,
         previousDatasetId: previousId,
