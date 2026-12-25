@@ -7123,7 +7123,7 @@ function ReportScreen({
     if (reportLoadKey === null) return;
     // One fetch via useProjectOverview (shared with Outputs). Do not re-hit /overview here.
     if (overviewQuery.isError) {
-      setTablesSettled(true);
+      setTablesSettled(false);
       setError('Could not load saved tables');
       setPhase('error');
       setFindingsPhase('error');
@@ -7318,7 +7318,7 @@ function ReportScreen({
       writeFindings(nextTables, null, null);
     })().catch(err => {
       if (!live) return;
-      setTablesSettled(true);
+      setTablesSettled(false);
       setError(err instanceof Error ? err.message : 'Could not load saved tables');
       setPhase('error');
     });
