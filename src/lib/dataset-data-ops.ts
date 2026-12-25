@@ -521,23 +521,99 @@ export type ResponseQualityReport = {
   flag_labels: Record<string, string>;
 };
 
-export async function fetchResponseQualityReport(datasetId: string, token?: string | null) {
-  const res = await fetch(tensrApiUrl(`/datasets/${datasetId}/response-quality`), {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json() as Promise<ResponseQualityReport>;
+const QUALITY_FAIL = 'Response quality could not finish. Try again.';
+
+/** Gateway and job failures must stay a sentence. Raw JSON is never shown. */
+export function plainResponseQualityError(raw: string): string {
+  const text = String(raw || '').trim();
+  if (!text) return QUALITY_FAIL;
+  if (text.startsWith('{') || text.startsWith('[')) return QUALITY_FAIL;
+  if (/internal server error/i.test(text)) return QUALITY_FAIL;
+  if (/^API Error:/i.test(text)) return QUALITY_FAIL;
+  return text;
+}
+
+function isQualityReport(value: unknown): value is ResponseQualityReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as ResponseQualityReport;
+  return typeof report.respondents === 'number' && Array.isArray(report.rows);
+}
+
+async function readQualityJob(
+  datasetId: string,
+  started: unknown,
+  onProgress?: (message: string) => void
+): Promise<ResponseQualityReport> {
+  if (isQualityReport(started)) return started;
+  const { jobProgress, pollDatasetJob } = await import('@/lib/dataset-job');
+  try {
+    const job = await pollDatasetJob(
+      datasetId,
+      started && typeof started === 'object' ? (started as { job_id?: string }) : {},
+      {
+        onProgress: jobState => {
+          const message = jobProgress(jobState);
+          if (message) onProgress?.(message);
+        },
+      }
+    );
+    if (isQualityReport(job.result)) return job.result;
+    throw new Error(QUALITY_FAIL);
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : '';
+    throw new Error(plainResponseQualityError(raw));
+  }
+}
+
+async function startQualityRequest(
+  datasetId: string,
+  path: string,
+  init: RequestInit,
+  onProgress?: (message: string) => void
+): Promise<ResponseQualityReport> {
+  const res = await fetch(tensrApiUrl(path), init);
+  const text = await res.text();
+  if (!res.ok) throw new Error(plainResponseQualityError(text));
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(QUALITY_FAIL);
+  }
+  return readQualityJob(datasetId, body, onProgress);
+}
+
+export async function fetchResponseQualityReport(
+  datasetId: string,
+  token?: string | null,
+  onProgress?: (message: string) => void
+) {
+  return startQualityRequest(
+    datasetId,
+    `/datasets/${datasetId}/response-quality`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    onProgress
+  );
 }
 
 export function saveResponseQualityTrap(
   datasetId: string,
   payload: { column: string; answer: string },
-  token?: string | null
+  token?: string | null,
+  onProgress?: (message: string) => void
 ) {
-  return authedJson<ResponseQualityReport>(
+  return startQualityRequest(
+    datasetId,
     `/datasets/${datasetId}/response-quality/trap`,
-    payload,
-    token
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    },
+    onProgress
   );
 }
 

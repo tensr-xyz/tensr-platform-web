@@ -8,6 +8,7 @@ import {
   applyResponseQualityRemovals,
   exportResponseQualityRemovalExcel,
   fetchResponseQualityReport,
+  plainResponseQualityError,
   saveResponseQualityTrap,
   type ResponseQualityReport,
 } from '@/lib/dataset-data-ops';
@@ -94,6 +95,8 @@ export function ResponseQualityPanel({
   const [filter, setFilter] = useState<QualityFilter>('review');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState('Checking respondents…');
+  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [trapColumn, setTrapColumn] = useState('');
   const [trapAnswer, setTrapAnswer] = useState('');
@@ -119,14 +122,19 @@ export function ResponseQualityPanel({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void fetchResponseQualityReport(datasetId, bearer)
+    setReport(null);
+    setProgress('Checking respondents…');
+    void fetchResponseQualityReport(datasetId, bearer, message => {
+      if (!cancelled && message) setProgress(message);
+    })
       .then(payload => {
         if (cancelled) return;
         loadReport(payload);
       })
       .catch(err => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Response quality did not load.');
+          const raw = err instanceof Error ? err.message : '';
+          setError(plainResponseQualityError(raw) || 'Response quality did not load.');
         }
       })
       .finally(() => {
@@ -135,7 +143,7 @@ export function ResponseQualityPanel({
     return () => {
       cancelled = true;
     };
-  }, [datasetId]);
+  }, [datasetId, reload]);
 
   const counts = useMemo(() => countByDecision(rows), [rows]);
   const shown = useMemo(() => filterQualityRows(rows, filter), [rows, filter]);
@@ -185,13 +193,28 @@ export function ResponseQualityPanel({
       return;
     }
     setBusy(true);
+    setLoading(true);
     setError(null);
-    void saveResponseQualityTrap(datasetId, { column: trapColumn, answer: trapAnswer }, bearer)
+    setProgress('Checking respondents…');
+    void saveResponseQualityTrap(
+      datasetId,
+      { column: trapColumn, answer: trapAnswer },
+      bearer,
+      message => {
+        if (message) setProgress(message);
+      }
+    )
       .then(payload => loadReport(payload))
       .catch(err =>
-        setError(err instanceof Error ? err.message : 'The attention check did not run.')
+        setError(
+          plainResponseQualityError(err instanceof Error ? err.message : '') ||
+            'The attention check did not run.'
+        )
       )
-      .finally(() => setBusy(false));
+      .finally(() => {
+        setBusy(false);
+        setLoading(false);
+      });
   };
 
   const trapQuestion = (report?.trap_questions || []).find(item => item.name === trapColumn);
@@ -243,11 +266,14 @@ export function ResponseQualityPanel({
         </div>
       </header>
 
-      {loading ? <p className="flow-muted rq-status">Checking respondents…</p> : null}
+      {loading ? <p className="flow-muted rq-status">{progress}</p> : null}
       {error ? (
-        <p className="flow-banner warn" role="alert">
-          {error}
-        </p>
+        <div className="flow-banner warn" role="alert">
+          <p>{error}</p>
+          <Button type="button" className="flow-btn" onClick={() => setReload(current => current + 1)}>
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       {!loading && report ? (
