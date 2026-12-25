@@ -127,4 +127,31 @@ describe('nextFreeFrame (TEN-144 C11)', () => {
     // Offset from the last object — partial overlap is fine; exact stack is not.
     expect(frame.x !== first.x || frame.y !== first.y).toBe(true);
   });
+
+  it('places three text boxes on a chart and table page without covering them', () => {
+    const page = pageWith([
+      { x: 0.08, y: 0.18, w: 0.84, h: 0.36 },
+      { x: 0.08, y: 0.58, w: 0.84, h: 0.28 },
+    ]);
+    const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (let index = 0; index < 3; index += 1) {
+      const frame = nextFreeFrame(page, { w: 0.55, h: 0.16 }, { x: 0.12, y: 0.22 });
+      for (const other of [...page.objects.map(obj => obj.frame), ...placed]) {
+        const pad = 0.01;
+        const overlap =
+          frame.x < other.x + other.w - pad &&
+          frame.x + frame.w > other.x + pad &&
+          frame.y < other.y + other.h - pad &&
+          frame.y + frame.h > other.y + pad;
+        expect(overlap).toBe(false);
+      }
+      placed.push(frame);
+      page.objects.push({
+        ...page.objects[0]!,
+        id: `text-${index}`,
+        kind: 'text',
+        frame,
+      });
+    }
+  });
 });
