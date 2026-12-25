@@ -5905,6 +5905,16 @@ function ResponsesScreen({
                     height: typeof window === 'undefined' ? 800 : window.innerHeight,
                   })}
                   role="menu"
+                  tabIndex={-1}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setColMenu(null);
+                    }
+                  }}
+                  ref={node => {
+                    node?.focus();
+                  }}
                 >
                   {columnMenuActions.suggested.length ? (
                     <>

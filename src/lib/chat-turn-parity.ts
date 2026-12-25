@@ -300,6 +300,8 @@ const EDIT_PROCEDURES = new Set([
   'relabel_other',
   'complete_cases_filter',
   'split_sample',
+  'random_subset',
+  'make_unique_ids',
   'hide_empty_end_categories',
   'remove_cut_off_labels',
   'filter_from_answers',
