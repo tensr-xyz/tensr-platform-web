@@ -530,22 +530,38 @@ export function TableBars({
   const panelCharts = useMemo(
     () =>
       splitting
-        ? panels.map(panel => ({
-            label: panel.label,
-            chart: finishBannerChart(
-              chartFromBannerSeries(panel.series, kind, {
-                title: panel.label,
-                significanceNote,
-                highlightAnswer: activeHighlight,
-                axisLabel,
-                keepOutline: kind === 'map',
-              }),
-              { ...chartStyle, legend: false },
-              panel.series
-            ),
-          }))
+        ? panels.map(panel => {
+            const panelChart = chartFromBannerSeries(panel.series, kind, {
+              title: panel.label,
+              significanceNote,
+              highlightAnswer: activeHighlight,
+              axisLabel,
+              keepOutline: kind === 'map',
+            });
+            // A split panel keeps one banner cell. A radar needs three axes, so a
+            // one-row means panel cannot draw. Keep the table's group axes on that
+            // panel, the same way a map panel keeps the whole outline.
+            const chart =
+              panelChart ||
+              (kind === 'radar'
+                ? chartFromBannerSeries(shown, kind, {
+                    title: panel.label,
+                    significanceNote,
+                    highlightAnswer: activeHighlight,
+                    axisLabel,
+                  })
+                : null);
+            return {
+              label: panel.label,
+              chart: finishBannerChart(
+                chart,
+                { ...chartStyle, legend: false },
+                chart === panelChart ? panel.series : shown
+              ),
+            };
+          })
         : [],
-    [splitting, panels, kind, significanceNote, activeHighlight, chartStyle, axisLabel]
+    [splitting, panels, shown, kind, significanceNote, activeHighlight, chartStyle, axisLabel]
   );
   const seriesColors =
     kind === 'ranked' || palette === 'default'
