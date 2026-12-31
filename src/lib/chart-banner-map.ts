@@ -521,6 +521,65 @@ export function mapFromBannerSeries(
   };
 }
 
+/** Join two or more places into one shaded region. The table itself is unchanged. */
+export function groupMapChartRegions(
+  chart: AnalysisReportChart,
+  labels: string[]
+): AnalysisReportChart {
+  if (chart.kind !== 'map') return chart;
+  const wanted = [...new Set(labels.map(label => label.trim()).filter(Boolean))];
+  if (wanted.length < 2) return chart;
+  const chosen = chart.regions.filter(region => wanted.includes(region.label));
+  if (chosen.length < 2) return chart;
+  const rest = chart.regions.filter(region => !wanted.includes(region.label));
+  const weightOf = (region: (typeof chosen)[number]) =>
+    typeof region.n === 'number' && Number.isFinite(region.n) && region.n > 0 ? region.n : 1;
+  const weight = chosen.reduce((sum, region) => sum + weightOf(region), 0);
+  const value = chosen.reduce((sum, region) => sum + region.value * weightOf(region), 0) / weight;
+  const counted = chosen.every(region => typeof region.n === 'number' && Number.isFinite(region.n));
+  const ids = [
+    ...new Set(
+      chosen.flatMap(region =>
+        region.region_ids?.length ? region.region_ids : region.region_id ? [region.region_id] : []
+      )
+    ),
+  ];
+  const grouped = {
+    label: chosen.map(region => region.label).join(' + '),
+    value,
+    fill: '#F3F4F2',
+    ...(counted ? { n: chosen.reduce((sum, region) => sum + (region.n || 0), 0) } : {}),
+    ...(ids[0] ? { region_id: ids[0] } : {}),
+    ...(ids.length ? { region_ids: ids } : {}),
+    ...(chosen[0]?.metric ? { metric: chosen[0].metric } : {}),
+  };
+  const regions = [...rest, grouped];
+  const range = mapValueRange(regions.map(region => region.value));
+  const shaded = regions.map(region => ({
+    ...region,
+    fill: mapShade(region.value, range.min, range.max),
+  }));
+  const outline = chart.outline.map(path => {
+    const hit = shaded.find(region => {
+      const regionIds = region.region_ids?.length
+        ? region.region_ids
+        : region.region_id
+          ? [region.region_id]
+          : [];
+      return regionIds.includes(path.id);
+    });
+    return {
+      ...path,
+      label: hit?.label || path.label,
+      fill: hit?.fill || '#F3F4F2',
+      value: hit?.value,
+      n: hit?.n,
+      matched: Boolean(hit),
+    };
+  });
+  return { ...chart, regions: shaded, outline, min: range.min, max: range.max };
+}
+
 export function mapChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerMapKind,

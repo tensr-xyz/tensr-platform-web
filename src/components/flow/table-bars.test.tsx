@@ -737,6 +737,29 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     }
     unmount();
   });
+
+  it('groups two map regions into one shaded place', async () => {
+    const series = single([
+      ['London', 28],
+      ['South East', 22],
+      ['North West', 16],
+      ['Scotland', 11],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Map');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'London' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'South East' }));
+    pick('Group regions');
+    expect(container.querySelector('[data-map-region="London"]')).toBeNull();
+    expect(container.querySelector('[data-map-region="South East"]')).toBeNull();
+    const london = container.querySelector('[data-map-region-id="london"]');
+    const south = container.querySelector('[data-map-region-id="south_east"]');
+    expect(london?.getAttribute('data-map-region')).toBe('London + South East');
+    expect(south?.getAttribute('data-map-region')).toBe('London + South East');
+    expect(london?.getAttribute('data-map-value')).toBe(south?.getAttribute('data-map-value'));
+    expect(container.querySelector('[data-map-region="North West"]')).toBeTruthy();
+    unmount();
+  });
 });
 
 describe('TableBars small multiples', () => {
@@ -2649,6 +2672,39 @@ describe('TEN-146 live chart layout', () => {
       expect(texts.some(text => text === 'Spend (£)')).toBe(true);
     }
     unmount();
+  });
+
+  it('keeps a pinned note on its bar after a hide and a remount', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const series = single([
+      ['Alpha', 40],
+      ['Beta', 30],
+      ['Gamma', 20],
+    ]);
+    const key = 'run-pin-note';
+    const first = render(<TableBars series={series} settingsKey={key} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Bar to pin a note to' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note to pin' }), {
+      target: { value: 'Watch this bar' },
+    });
+    pick('Pin note');
+    expect(first.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+      'Watch this bar'
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Hide a chart row' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    expect(first.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+      'Watch this bar'
+    );
+    first.unmount();
+    const second = render(<TableBars series={series} settingsKey={key} />);
+    await waitFor(() => {
+      expect(second.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+        'Watch this bar'
+      );
+    });
+    second.unmount();
   });
 
   it('hides one chart row and leaves the table series unchanged', () => {

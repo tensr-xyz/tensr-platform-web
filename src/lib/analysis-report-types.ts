@@ -81,6 +81,8 @@ type ChartAxisHints = {
   data_label_decimals?: 0 | 1 | 2;
   /** Free-text note drawn with the chart (survives reload with chart settings). */
   annotation?: string;
+  /** Notes pinned to one category. The note stays on that bar when other rows hide. */
+  pinned_notes?: { label: string; text: string }[];
   /** How to print mark values: percent shares vs plain means / scores (TEN-146 C15). */
   value_format?: 'percent' | 'plain';
   /** Linear trend test footnote attached with a trend line (TEN-146 C14). */

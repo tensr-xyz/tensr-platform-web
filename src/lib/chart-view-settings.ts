@@ -14,6 +14,7 @@ export type ChartViewSettings = {
   labelPosition?: ChartDataLabelPosition;
   labelDecimals?: ChartDataLabelDecimals;
   annotation?: string;
+  pinnedNotes?: { label: string; text: string }[];
   legend?: boolean;
   sort?: 'table' | 'desc' | 'asc';
   title?: string;

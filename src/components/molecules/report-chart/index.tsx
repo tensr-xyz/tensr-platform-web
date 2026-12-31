@@ -530,6 +530,11 @@ function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   );
 }
 
+function pinnedNoteFor(chart: AnalysisReportChart, label: string | undefined): string {
+  if (!label || !('pinned_notes' in chart) || !chart.pinned_notes?.length) return '';
+  return chart.pinned_notes.find(note => note.label === label)?.text.trim() || '';
+}
+
 function ChartBody({
   chart,
   layout: baseLayout,
@@ -1741,6 +1746,25 @@ function ChartBody({
                     {clipped(cat, labelChars)}
                   </text>
                 ) : null}
+                {si === 0 && pinnedNoteFor(chart, cat) ? (
+                  <g data-chart-pin={cat}>
+                    <line
+                      x1={Math.max(xVal, xZero)}
+                      y1={yMid}
+                      x2={Math.max(xVal, xZero) + 14}
+                      y2={yMid - 10}
+                      stroke="#18181b"
+                    />
+                    <text
+                      x={Math.max(xVal, xZero) + 16}
+                      y={yMid - 10}
+                      fill="#18181b"
+                      style={{ fontSize: layout.fontSize }}
+                    >
+                      {pinnedNoteFor(chart, cat)}
+                    </text>
+                  </g>
+                ) : null}
               </g>
             );
           })
@@ -2309,6 +2333,26 @@ function ChartBody({
                             y1={sy(ends.high)}
                             y2={sy(ends.high)}
                           />
+                        </g>
+                      ) : null}
+                      {si === 0 && pinnedNoteFor(chart, categories[gi]) ? (
+                        <g data-chart-pin={categories[gi]}>
+                          <line
+                            x1={xMid}
+                            y1={Math.min(yVal, yZero)}
+                            x2={xMid}
+                            y2={Math.min(yVal, yZero) - 12}
+                            stroke="#18181b"
+                          />
+                          <text
+                            x={xMid}
+                            y={Math.min(yVal, yZero) - 14}
+                            textAnchor="middle"
+                            fill="#18181b"
+                            style={{ fontSize: layout.fontSize }}
+                          >
+                            {pinnedNoteFor(chart, categories[gi])}
+                          </text>
                         </g>
                       ) : null}
                       {showLabels ? (

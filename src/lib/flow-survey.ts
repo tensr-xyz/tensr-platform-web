@@ -860,6 +860,8 @@ export type BannerChartStyle = {
   labelDecimals?: 0 | 1 | 2;
   /** Free-text note shown with the chart. '' clears it. */
   annotation?: string;
+  /** Notes pinned to one category label. */
+  pinnedNotes?: { label: string; text: string }[];
   legend?: boolean;
   /** Replaces the chart title. Undefined keeps the table's own title; '' removes it. */
   title?: string;
@@ -1583,6 +1585,13 @@ export function styleBannerChart(
     next = { ...next, data_label_decimals: style.labelDecimals } as typeof next;
   if (style.annotation !== undefined)
     next = { ...next, annotation: style.annotation.trim() } as typeof next;
+  if (style.pinnedNotes !== undefined)
+    next = {
+      ...next,
+      pinned_notes: style.pinnedNotes
+        .map(note => ({ label: note.label.trim(), text: note.text.trim() }))
+        .filter(note => note.label && note.text),
+    } as typeof next;
   if (style.legend !== undefined) next = { ...next, show_legend: style.legend } as typeof next;
   if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
   if (
