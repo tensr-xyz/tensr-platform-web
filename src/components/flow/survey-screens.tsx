@@ -14,7 +14,7 @@ import { tableLevelForRequest } from '@/components/flow/table-level-logic';
 import { fetchLoopMetadata } from '@/lib/custom-tables/api';
 import type { LoopDefinition } from '@/lib/custom-tables/loops';
 import { findSourceColumn } from '@/components/flow/source-strip-logic';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Quote } from 'lucide-react';
 import {
   Empty,
@@ -175,6 +175,8 @@ import {
   rememberSelectedCategory,
   subscribeSelectedCategories,
 } from '@/lib/filter-from-selected-categories';
+import { applyTablePresentation } from '@/lib/table-presentation';
+import { subscribeWaveSwap, waveSwapInProgress } from '@/lib/wave-swap-live';
 import { tableBaseCopy } from '@/components/flow/table-base';
 import { TableBaseMenu } from '@/components/flow/table-base-menu';
 import {
@@ -920,6 +922,7 @@ export function BannerGrid({
                               data-active={picked === cellKey || pickedMany.includes(cellKey)}
                               data-commented={hasComment ? 'true' : undefined}
                               onClick={event => {
+                                if (selected) onSelectCell(selected);
                                 if (event.shiftKey || event.metaKey || event.ctrlKey) {
                                   event.preventDefault();
                                   setPickedMany(current =>
@@ -930,7 +933,9 @@ export function BannerGrid({
                                   setPicked(cellKey);
                                   return;
                                 }
-                                setPickedMany([cellKey]);
+                                setPickedMany(current =>
+                                  current.includes(cellKey) ? current : [...current, cellKey]
+                                );
                                 if (!onInspectCell || !inspector) return;
                                 setPicked(cellKey);
                                 onInspectCell({
@@ -2664,7 +2669,6 @@ export function TablesBuilder({
   initialStub?: string;
   initialBanner?: string;
 }) {
-  const router = useRouter();
   const queryClient = useOptionalQueryClient();
   /** A table was saved, rebuilt or deleted: drop only that file's cached table reads. */
   function tablesWritten(saved?: Record<string, unknown> | null, fileId = datasetId) {
@@ -2681,6 +2685,8 @@ export function TablesBuilder({
   const [calcOpen, setCalcOpen] = useState(false);
   const [tabSpecOpen, setTabSpecOpen] = useState(false);
   const [tableCheckOpen, setTableCheckOpen] = useState(false);
+  const [rollingAverage, setRollingAverage] = useState(false);
+  const waveSwapping = useSyncExternalStore(subscribeWaveSwap, waveSwapInProgress, () => false);
   const [customNets, setCustomNets] = useState<{ label: string; values: string[] }[]>([]);
   const [netOpen, setNetOpen] = useState(false);
   const [netOptions, setNetOptions] = useState<string[]>([]);
@@ -3283,7 +3289,6 @@ export function TablesBuilder({
     if (column && label) {
       rememberSelectedCategory({ column, label });
     }
-    if (projectId) router.push(`/flow/p/${projectId}/responses`);
   }
 
   function remember(body: Record<string, unknown>) {
@@ -3760,6 +3765,9 @@ export function TablesBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapeKey]);
   useEffect(() => {
+    // Hold the flag until the open finishes. Clearing it on every render lets a
+    // leftover stub mark the table dirty while the next book is still loading.
+    if (opening) return;
     loadingSaved.current = false;
   });
   useEffect(() => {
@@ -4454,6 +4462,14 @@ export function TablesBuilder({
             ) : null}
             {!firstRun ? (
               <div className="tables-tools">
+                <label className="tables-line">
+                  <Checkbox
+                    checked={rollingAverage}
+                    onCheckedChange={checked => setRollingAverage(checked === true)}
+                    aria-label="2-wave rolling average"
+                  />
+                  <span>2-wave rolling average</span>
+                </label>
                 {selectedFilter && datasetId ? (
                   <div className="tables-line">
                     <span>Selected</span>
@@ -5005,7 +5021,7 @@ export function TablesBuilder({
                         </p>
                       </div>
                       <div className="tables-title-actions">
-                        {stub && (dirty || !matchesSaved()) ? (
+                        {stub && book && (dirty || !matchesSaved()) ? (
                           <Button className="flow-btn primary" type="button" onClick={saveTable}>
                             Save table
                           </Button>
@@ -5094,10 +5110,10 @@ export function TablesBuilder({
                       </div>
                     ) : book ? (
                       <>
-                        {openSaved?.stale ? (
+                        {openSaved?.stale || waveSwapping ? (
                           <div className="tables-stale">
                             <p>
-                              {openSaved.detail ||
+                              {openSaved?.detail ||
                                 'Rebuild means re-run this saved table on the file in use. The stub, banners and options stay the same; the numbers update.'}
                             </p>
                             <Button
@@ -5201,7 +5217,20 @@ export function TablesBuilder({
                           </p>
                         ) : (
                           <BannerGrid
-                            book={book}
+                            book={
+                              rollingAverage
+                                ? applyTablePresentation(book, {
+                                    rules: [
+                                      {
+                                        type: 'rolling_average',
+                                        k: 2,
+                                        statistic: 'percent',
+                                        axis: 'columns',
+                                      },
+                                    ],
+                                  })
+                                : book
+                            }
                             onSelectCell={openCell}
                             onInspectCell={payload => {
                               setSigPanelOpen(false);
@@ -5221,7 +5250,7 @@ export function TablesBuilder({
                               setCommentedCellKeys(prev => new Set(prev).add(key));
                             }}
                             commentedCellKeys={commentedCellKeys}
-                            muted={Boolean(openSaved?.stale)}
+                            muted={Boolean(openSaved?.stale || waveSwapping)}
                             baseAtEnd
                             showNets={
                               top2 ||

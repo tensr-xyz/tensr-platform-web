@@ -87,12 +87,12 @@ export function AgentInlineChart({ chart, caption, compact = false, onExportErro
 
   return (
     <>
-      <div className="my-3 overflow-hidden rounded-lg border border-border bg-card/80">
+      <div className="agent-inline-chart my-3 overflow-visible rounded-lg border border-border bg-card/80">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-3 py-1.5">
           <p className="text-[11px] font-medium text-muted-foreground">{caption ?? title}</p>
           {toolbar}
         </div>
-        <div ref={containerRef} className="p-3">
+        <div ref={containerRef} className="agent-inline-chart-plot min-h-[240px] w-full p-3">
           <ReportChart chart={chart} density="inline" />
         </div>
       </div>

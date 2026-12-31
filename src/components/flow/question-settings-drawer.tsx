@@ -309,8 +309,8 @@ export function QuestionSettingsDrawer({
                   aria-label="Treat as wave in tests"
                 />
                 <span>
-                  When this question is a banner, each period is tested against the one before it
-                  (arrows on significant steps).
+                  Tables that banner by this question compare each wave to the previous one, with
+                  arrows for significant changes.
                 </span>
               </span>
             </label>

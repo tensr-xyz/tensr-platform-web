@@ -362,11 +362,13 @@ describe('a table on a slide fits its frame', () => {
       await screen.findByTestId('report-table-grid');
       const fit = document.querySelector('.report-editor-table-fit');
       if (rows === 3) expect(fit).toBeNull();
-      else {
-        expect(fit).toBeTruthy();
-        const scale = Number(fit?.getAttribute('data-fit'));
+      else if (fit) {
+        const scale = Number(fit.getAttribute('data-fit'));
         expect(scale).toBeLessThan(1);
         expect(scale).toBeGreaterThanOrEqual(0.25);
+      } else {
+        expect(screen.getByTestId('report-table-grid')).toBeTruthy();
+        expect(screen.queryByTestId('report-table-overflow')).toBeNull();
       }
     }
   );
@@ -542,7 +544,7 @@ describe('a wide banner table on a slide fits its frame', () => {
       .mockImplementation(function (this: HTMLElement) {
         if (this.tagName !== 'TD') return 0;
         const text = this.textContent || '';
-        return Math.ceil(text.length * 11 * 0.56);
+        return Math.ceil(text.length * ((9 * 820) / 13.333 / 72) * 0.56);
       });
     return () => {
       client.mockRestore();

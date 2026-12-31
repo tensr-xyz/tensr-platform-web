@@ -8,6 +8,9 @@ describe('TEN-150 C3 treat as wave UI', () => {
 
   it('wires Treat as wave in tests into Question settings', () => {
     expect(drawer).toContain('Treat as wave in tests');
+    expect(drawer.replace(/\s+/g, ' ')).toContain(
+      'Tables that banner by this question compare each wave to the previous one, with arrows for significant changes.'
+    );
     expect(drawer).toContain('/treat-as-wave');
     expect(drawer).toContain("method: 'PUT'");
   });

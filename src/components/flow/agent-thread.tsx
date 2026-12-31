@@ -1168,6 +1168,7 @@ export function useAgentThread({
       approvedBatch:
         batch && typeof batch.mac === 'string' ? { batch: batch.batch, mac: batch.mac } : null,
       signal: AbortSignal.timeout(AGENT_TURN_MAX_MS),
+      recover: () => loadSavedTurn(sent, mode, 0),
       onProgress: progress => {
         if (turnToken !== turnTokenRef.current) return;
         if ((progress.step === 'retry' || progress.step === 'keepalive') && progress.message) {

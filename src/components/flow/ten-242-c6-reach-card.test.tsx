@@ -116,6 +116,24 @@ describe('TEN-242 C6 reach card', () => {
     expect(screen.queryByRole('cell', { name: '37.10%' })).toBeNull();
   });
 
+  it('keeps a stored two-decimal share at one decimal after the project loads', () => {
+    render(
+      <AnalysisResult
+        outputStyle="apa7"
+        projectDecimalPlaces={2}
+        tables={[
+          {
+            title: 'Reach among harbour readers',
+            columns: ['Title', 'Reach %'],
+            rows: [['Harbour Press', '53.60%']],
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole('cell', { name: '53.6%' })).toBeTruthy();
+    expect(screen.queryByRole('cell', { name: '53.60%' })).toBeNull();
+  });
+
   it('prints a stored two-decimal share at one decimal', () => {
     render(
       <AnalysisResult

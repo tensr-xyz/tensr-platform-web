@@ -99,6 +99,9 @@ export function variablePanelKind(
   const labels = meta?.value_labels || {};
   const labelled = Object.keys(labels).length >= 2;
   const bits: string[] = [];
+  const kind = columnKind(meta);
+  if (kind === 'id') return 'ID';
+  if (kind === 'weight') return 'Weight';
 
   if (meta?.multiple) {
     bits.push('Multiple');

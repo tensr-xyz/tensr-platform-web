@@ -1,4 +1,5 @@
 import { isTableSourceChanged } from '@/components/flow/stale-table';
+import { waveSwapInProgress } from '@/lib/wave-swap-live';
 
 /** TEN-150 C7: slide table/chart is Outdated when the linked saved table is stale. */
 export function slideOutputIsOutdated(args: {
@@ -9,6 +10,7 @@ export function slideOutputIsOutdated(args: {
 }): boolean {
   const specId = String(args.specId || '').trim();
   if (!specId) return false;
+  if (waveSwapInProgress()) return true;
   const staleIds = args.staleSpecIds;
   if (staleIds) {
     const hit =

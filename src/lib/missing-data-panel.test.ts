@@ -23,4 +23,16 @@ describe('missing-data-panel (TEN-161 C7)', () => {
     ).toBe(false);
     expect(missingDataCanSaveFilter(null)).toBe(false);
   });
+
+  it('enables save from the incomplete count when complete is missing', () => {
+    expect(
+      missingDataCanSaveFilter({
+        n_rows: 800,
+        n_complete: Number.NaN,
+        n_incomplete: 40,
+        mcar_line: 'x',
+        complete_line: 'y',
+      })
+    ).toBe(true);
+  });
 });

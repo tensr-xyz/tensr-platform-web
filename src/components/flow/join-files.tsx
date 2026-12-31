@@ -17,6 +17,7 @@ import {
   type MergeReport,
 } from '@/lib/dataset-data-ops';
 import { duplicateKeysMultiplyRows } from '@/lib/merge-unmatched-report';
+import { arrivedJoinCount } from '@/lib/join-preview-count';
 import { pickObviousIdColumn } from '@/lib/obvious-id-column';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { showDatasetVersionUndoToast } from '@/lib/dataset-version-undo';
@@ -34,7 +35,7 @@ const JOIN_PREVIEW_EXAMPLE_CAP = 6;
 
 export type JoinPreviewRow = {
   label: string;
-  count: number;
+  count: number | null;
   examples?: string[];
 };
 
@@ -59,19 +60,27 @@ export function joinPreviewExamples(
  * count table, muted example IDs, then secondary notes (Paper TEN-253 matched counts).
  */
 export function joinPreviewSummary(report: MergeReport): JoinPreviewSummary {
-  const rows: JoinPreviewRow[] = [
-    { label: 'Rows in the result', count: report.row_count ?? 0 },
-    {
+  const rows: JoinPreviewRow[] = [];
+  const matched = arrivedJoinCount(report.matched_count);
+  if (matched != null) rows.push({ label: 'Matched', count: matched });
+  const resultRows = arrivedJoinCount(report.row_count);
+  if (resultRows != null) rows.push({ label: 'Rows in the result', count: resultRows });
+  const unmatchedLeft = arrivedJoinCount(report.unmatched_left_count);
+  if (unmatchedLeft != null) {
+    rows.push({
       label: 'Unmatched on this file',
-      count: report.unmatched_left_count ?? 0,
+      count: unmatchedLeft,
       examples: joinPreviewExamples(report.unmatched_left_keys),
-    },
-    {
+    });
+  }
+  const unmatchedRight = arrivedJoinCount(report.unmatched_right_count);
+  if (unmatchedRight != null) {
+    rows.push({
       label: 'Unmatched on the other file',
-      count: report.unmatched_right_count ?? 0,
+      count: unmatchedRight,
       examples: joinPreviewExamples(report.unmatched_right_keys),
-    },
-  ];
+    });
+  }
 
   const how = String(report.how || '').trim();
   const keyPairs = (report.key_map || [])
@@ -138,7 +147,7 @@ export function joinPreviewSummary(report: MergeReport): JoinPreviewSummary {
   }
 
   return {
-    headline: `${report.row_count ?? 0} rows in the result`,
+    headline: resultRows != null ? `${resultRows} rows in the result` : 'Join preview',
     subhead: subheadParts.length ? subheadParts.join(' · ') : undefined,
     rows,
     notes,
@@ -172,7 +181,7 @@ export function JoinMatchPreview({ report }: { report: MergeReport }) {
                   </span>
                 ) : null}
               </td>
-              <td>{row.count.toLocaleString('en-GB')}</td>
+              <td>{row.count == null ? '' : row.count.toLocaleString('en-GB')}</td>
             </tr>
           ))}
         </tbody>
@@ -638,6 +647,7 @@ export function JoinFiles({
     const token = getStytchBearerForTensrApi();
     setBusy(true);
     setError(null);
+    setReport(null);
     void mergeDatasets(leftId, { ...body, preview: true }, token)
       .then(result => {
         if ((result as MergePreviewResult).preview) {
@@ -810,7 +820,12 @@ export function JoinFiles({
           </>
         )}
         {error ? <p className="flow-error">{error}</p> : null}
-        {report ? <JoinMatchPreview report={report} /> : null}
+        {busy ? (
+          <p className="flow-muted" role="status">
+            Checking matched counts
+          </p>
+        ) : null}
+        {report && !busy ? <JoinMatchPreview report={report} /> : null}
         {duplicateGate === 'multiplies' ? (
           <div className="sources-join-hint" role="note">
             <strong>Repeated IDs would multiply rows</strong>
@@ -835,7 +850,7 @@ export function JoinFiles({
             disabled={!canPreview || busy}
             onClick={preview}
           >
-            {busy && !report ? 'Checking…' : 'Show matched counts'}
+            {busy ? 'Checking…' : 'Show matched counts'}
           </Button>
           <Button
             className="flow-btn primary"

@@ -560,6 +560,30 @@ describe('flow result charts', () => {
     }
   );
 
+  it('keeps both missing-data charts when one sits on the report and one on the envelope', () => {
+    const patterns = {
+      kind: 'bar' as const,
+      title: 'Missing patterns',
+      categories: ['None', 'Q2 only'],
+      values: [70, 30],
+    };
+    const byCase = {
+      kind: 'bar' as const,
+      title: 'Blank questions per respondent',
+      categories: ['0', '1', '2'],
+      values: [40, 35, 25],
+    };
+    const charts = chartsFromToolPayloads({
+      report: { charts: [patterns] },
+      charts: [patterns, byCase],
+      chart: patterns,
+    });
+    expect(charts.map(chart => ('title' in chart ? chart.title : ''))).toEqual([
+      'Missing patterns',
+      'Blank questions per respondent',
+    ]);
+  });
+
   it('keeps different charts when deduping the same figures', () => {
     const bar = {
       kind: 'bar' as const,

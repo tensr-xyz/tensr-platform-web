@@ -128,8 +128,25 @@ describe('variablePanelKind', () => {
   it('calls an unlabelled numeric column Numeric, never scale', () => {
     expect(variablePanelKind({ measure: 'scale', type: 'numeric' }, 0)).toBe('Numeric');
     expect(variablePanelKind({ measure: 'scale', type: 'numeric', role: 'weight' }, 0)).toBe(
-      'Numeric'
+      'Weight'
     );
+  });
+
+  it('labels an ID column as ID, not single choice', () => {
+    expect(
+      variablePanelKind(
+        {
+          measure: 'nominal',
+          type: 'numeric',
+          role: 'admin',
+          column_kind: 'id',
+          value_labels: Object.fromEntries(
+            Array.from({ length: 8 }, (_, index) => [String(index + 1), String(1001 + index)])
+          ),
+        },
+        800
+      )
+    ).toBe('ID');
   });
 
   it('labels text and multiple response plainly', () => {

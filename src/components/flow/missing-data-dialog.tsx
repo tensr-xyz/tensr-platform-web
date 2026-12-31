@@ -73,6 +73,9 @@ export function MissingDataDialog({
         <div className="flow-modal-body">
           {busy ? (
             <div className="missing-data-list" aria-busy="true">
+              <p className="missing-data-complete" role="status">
+                Loading missing data
+              </p>
               <Skeleton className="missing-data-skeleton" />
               <Skeleton className="missing-data-skeleton short" />
             </div>

@@ -44,7 +44,11 @@ export function missingDataSaveLabel(): string {
 /** True when the summary has respondents who can be filtered out. */
 export function missingDataCanSaveFilter(summary: MissingDataSummary | null | undefined): boolean {
   if (!summary) return false;
-  const rows = Number(summary.n_rows || 0);
-  const complete = Number(summary.n_complete || 0);
-  return rows > 0 && complete < rows;
+  const rows = Number(summary.n_rows);
+  if (!Number.isFinite(rows) || rows <= 0) return false;
+  const incomplete = Number(summary.n_incomplete);
+  if (Number.isFinite(incomplete) && incomplete > 0) return true;
+  const complete = Number(summary.n_complete);
+  if (!Number.isFinite(complete)) return false;
+  return complete < rows;
 }
