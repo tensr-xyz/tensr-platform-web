@@ -81,6 +81,8 @@ type ChartAxisHints = {
   data_label_decimals?: 0 | 1 | 2;
   /** Free-text note drawn with the chart (survives reload with chart settings). */
   annotation?: string;
+  /** Notes pinned to one category. The note stays on that bar when other rows hide. */
+  pinned_notes?: { label: string; text: string }[];
   /** How to print mark values: percent shares vs plain means / scores (TEN-146 C15). */
   value_format?: 'percent' | 'plain';
   /** Linear trend test footnote attached with a trend line (TEN-146 C14). */
@@ -105,13 +107,15 @@ export type AnalysisReportCategorySeries = {
   error_kind?: 'se' | 'ci';
   /** Per-category column letters from the same test as the table (e.g. "AB"). */
   letters?: string[];
-  /** Trend / moving-average overlay values (same length as `values`). */
+  /** Trend overlay. Spline samples can be longer than `values`. */
   trend?: number[];
-  trend_kind?: 'linear' | 'ma';
+  trend_kind?: 'linear' | 'ma' | 'loess' | 'spline';
   /** Which Y scale this series uses when the chart has a secondary axis. */
   y_axis?: 'primary' | 'secondary';
   /** Per-category fill override (conditional colour). Falls back to the series palette. */
   point_fills?: string[];
+  /** Per-category cell counts (n) for hover tips. */
+  counts?: number[];
   /**
    * Diverging Likert neutral: draw half the absolute value left of 0 and half
    * right so the row still sums to 100 (TEN-170 C5).
@@ -205,6 +209,7 @@ export type AnalysisReportChart =
         q3: number;
         max: number;
         outliers?: number[];
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({
@@ -243,7 +248,7 @@ export type AnalysisReportChart =
       title: string;
       x_label: string;
       y_label: string;
-      series: { name: string; points: { x: number; y: number }[] }[];
+      series: { name: string; points: { x: number; y: number }[]; n?: number }[];
     } & ChartAxisHints)
   | ({
       kind: 'violin';
@@ -257,6 +262,7 @@ export type AnalysisReportChart =
         q3: number;
         max: number;
         density: { y: number; width: number }[];
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({
@@ -286,7 +292,7 @@ export type AnalysisReportChart =
       kind: 'radar';
       title: string;
       axes: string[];
-      series: { name: string; values: number[] }[];
+      series: { name: string; values: number[]; counts?: number[] }[];
     } & ChartAxisHints)
   | ({
       kind: 'heatmap';
@@ -299,6 +305,8 @@ export type AnalysisReportChart =
       rows: string[];
       /** values[row][column] */
       values: number[][];
+      /** counts[row][column] for hover tips. */
+      counts?: number[][];
       /** letters[row][column] from the same test as the table. */
       letters?: string[][];
     } & ChartAxisHints)
@@ -340,6 +348,8 @@ export type AnalysisReportChart =
         total: number;
         letter?: string;
         n?: number;
+        /** Icon for this row when the pictograph changes image by value. */
+        icon?: 'person' | 'cup' | 'store';
       }[];
     } & ChartAxisHints)
   | ({
@@ -351,6 +361,7 @@ export type AnalysisReportChart =
         name: string;
         values: number[];
         letters?: string[];
+        counts?: number[];
       }[];
     } & ChartAxisHints)
   | ({
@@ -538,6 +549,7 @@ export type AnalysisReportChart =
         points: number[];
         density: { y: number; width: number }[];
         median: number;
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({

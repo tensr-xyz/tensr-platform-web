@@ -99,6 +99,7 @@ function boxFromMeans(
         q3: mean + 0.675 * sd,
         max: hi,
         outliers: [] as number[],
+        ...(typeof cell.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
       };
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -185,6 +186,11 @@ export function distributionFromBannerSeries(
         const i = Math.min(samples.length - 1, Math.max(0, Math.round((samples.length - 1) * p)));
         return samples[i]!;
       };
+      const hasN = series.some(row => {
+        const count = cellAt(row, name)?.n;
+        return typeof count === 'number' && Number.isFinite(count);
+      });
+      const n = hasN ? xs.reduce((sum, item) => sum + item.mass, 0) : undefined;
       return {
         label: name,
         min: samples[0]!,
@@ -193,6 +199,7 @@ export function distributionFromBannerSeries(
         q3: pick(0.75),
         max: samples[samples.length - 1]!,
         outliers: [] as number[],
+        ...(n !== undefined ? { n } : {}),
       };
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));

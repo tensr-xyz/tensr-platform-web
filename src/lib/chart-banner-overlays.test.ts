@@ -276,12 +276,25 @@ describe('applyBannerTrendLine', () => {
     { name: 'linear on four points', values: [5, 15, 25, 35], mode: 'linear' as const },
     { name: 'moving average on a spike', values: [10, 80, 10, 10], mode: 'ma' as const },
     { name: 'linear on a short wave', values: [1, 3, 2], mode: 'linear' as const },
+    { name: 'loess on a bent series', values: [10, 12, 30, 28, 40], mode: 'loess' as const },
+    { name: 'spline on a bent series', values: [10, 12, 30, 28, 40], mode: 'spline' as const },
   ])('adds a $mode overlay for $name', ({ values, mode }) => {
     const next = applyBannerTrendLine(lineChart(values), mode);
     expect(next && 'series' in next ? next.series[0]?.trend_kind : undefined).toBe(mode);
     expect(next && 'series' in next ? next.series[0]?.trend : undefined).toEqual(
       trendOverlayValues(values, mode)
     );
+    if (mode === 'spline') {
+      const trend = next && 'series' in next ? next.series[0]?.trend || [] : [];
+      expect(trend.length).toBeGreaterThan(values.length);
+      expect(trend[0]).toBeCloseTo(values[0]!, 6);
+      expect(trend[trend.length - 1]).toBeCloseTo(values[values.length - 1]!, 6);
+    }
+    if (mode === 'loess') {
+      const trend = next && 'series' in next ? next.series[0]?.trend || [] : [];
+      expect(trend).toHaveLength(values.length);
+      expect(trend.some((value, index) => Math.abs(value - values[index]!) > 0.2)).toBe(true);
+    }
   });
 
   it.each([

@@ -737,6 +737,29 @@ describe('TableBars hover text on slices, stages and long labels', () => {
     }
     unmount();
   });
+
+  it('groups two map regions into one shaded place', async () => {
+    const series = single([
+      ['London', 28],
+      ['South East', 22],
+      ['North West', 16],
+      ['Scotland', 11],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Map');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'London' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'South East' }));
+    pick('Group regions');
+    expect(container.querySelector('[data-map-region="London"]')).toBeNull();
+    expect(container.querySelector('[data-map-region="South East"]')).toBeNull();
+    const london = container.querySelector('[data-map-region-id="london"]');
+    const south = container.querySelector('[data-map-region-id="south_east"]');
+    expect(london?.getAttribute('data-map-region')).toBe('London + South East');
+    expect(south?.getAttribute('data-map-region')).toBe('London + South East');
+    expect(london?.getAttribute('data-map-value')).toBe(south?.getAttribute('data-map-value'));
+    expect(container.querySelector('[data-map-region="North West"]')).toBeTruthy();
+    unmount();
+  });
 });
 
 describe('TableBars small multiples', () => {
@@ -1956,6 +1979,22 @@ describe('TableBars TEN-146 C14 families', () => {
     unmount();
   });
 
+  it('draws a cup for pictograph rows below the mean', () => {
+    const series = single([
+      ['Low', 10],
+      ['High', 40],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Pictograph');
+    expect(container.querySelector('[data-pictograph-shape="cup"]')).toBeNull();
+    pick('Icons follow the value');
+    const low = container.querySelector('[data-pictograph-row="Low"]');
+    const high = container.querySelector('[data-pictograph-row="High"]');
+    expect(low?.querySelector('[data-pictograph-shape="cup"]')).toBeTruthy();
+    expect(high?.querySelector('[data-pictograph-shape="cup"]')).toBeNull();
+    unmount();
+  });
+
   it('splits a means histogram into one panel per group', () => {
     const series: BannerChartSeries[] = [
       {
@@ -2649,5 +2688,95 @@ describe('TEN-146 live chart layout', () => {
       expect(texts.some(text => text === 'Spend (£)')).toBe(true);
     }
     unmount();
+  });
+
+  it('keeps a pinned note on its bar after a hide and a remount', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const series = single([
+      ['Alpha', 40],
+      ['Beta', 30],
+      ['Gamma', 20],
+    ]);
+    const key = 'run-pin-note';
+    const first = render(<TableBars series={series} settingsKey={key} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Bar to pin a note to' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alpha' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note to pin' }), {
+      target: { value: 'Watch this bar' },
+    });
+    pick('Pin note');
+    expect(first.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+      'Watch this bar'
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Hide a chart row' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Beta' }));
+    expect(first.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+      'Watch this bar'
+    );
+    first.unmount();
+    const second = render(<TableBars series={series} settingsKey={key} />);
+    await waitFor(() => {
+      expect(second.container.querySelector('[data-chart-pin="Alpha"]')?.textContent).toContain(
+        'Watch this bar'
+      );
+    });
+    second.unmount();
+  });
+
+  it('hides one chart row and leaves the table series unchanged', () => {
+    const series = seriesFor(['Alpha', 'Beta', 'Gamma']);
+    const before = series.map(row => row.label);
+    const { container, unmount } = render(<TableBars series={series} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Hide a chart row' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Beta' }));
+    const labels = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(labels.some(text => text.includes('Beta'))).toBe(false);
+    expect(labels.some(text => text.includes('Alpha'))).toBe(true);
+    expect(series.map(row => row.label)).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Show hidden' }));
+    const restored = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(restored.some(text => text.includes('Beta'))).toBe(true);
+    unmount();
+  });
+
+  it('draws one bean in each small multiple and keeps the region name on hover', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Monthly spend',
+        valueKind: 'mean',
+        values: [
+          { name: 'North', value: 33.7, sd: 12, n: 154 },
+          { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+          { name: 'Scotland and Wales', value: 34.3, sd: 10, n: 103 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Bean');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    const panels = container.querySelectorAll('[data-chart-kind="bean"]');
+    expect(panels).toHaveLength(3);
+    for (const panel of panels) {
+      expect(panel.getAttribute('viewBox')).toMatch(/^0 0 /);
+      expect(panel.querySelectorAll('line').length).toBeGreaterThan(0);
+      expect(panel.querySelector('title')?.textContent).toBeTruthy();
+    }
+    unmount();
+  });
+
+  it('uses a saved default style on the next chart', () => {
+    window.localStorage.clear();
+    const first = render(<TableBars series={seriesFor(['Alpha', 'Beta'])} />);
+    pick('Horizontal');
+    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    first.unmount();
+    const second = render(<TableBars series={seriesFor(['Alpha', 'Beta'])} />);
+    expect(second.container.querySelector('[data-chart-kind="bar_horizontal"]')).toBeTruthy();
+    second.unmount();
+    window.localStorage.clear();
   });
 });

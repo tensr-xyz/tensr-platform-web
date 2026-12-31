@@ -661,6 +661,11 @@ describe('flow survey grid', () => {
         });
       }
 
+      const bars = chartFromBannerSeries(series, 'bar');
+      expect(bars && 'series' in bars ? bars.series[0]?.counts : undefined).toEqual(
+        expect.arrayContaining(pieCounts)
+      );
+
       const funnel = chartFromBannerSeries(pieSource, 'funnel');
       expect(funnel).toMatchObject({
         kind: 'funnel',

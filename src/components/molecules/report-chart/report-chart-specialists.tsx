@@ -16,9 +16,28 @@ function titleEl(title: string, width: number): ReactElement {
   const fitted = fitLabel(title, { widthPt: width - 24, fontPt: 13 });
   return (
     <text x={12} y={18} fill={INK} fontSize={13} fontFamily="Inter, sans-serif">
+      {fitted.truncated ? <title>{fitted.fullText}</title> : null}
       {fitted.text}
     </text>
   );
+}
+
+/** Scale a specialist chart to its panel. A fixed pixel width clips inside a small multiple. */
+function chartFrame(
+  width: number,
+  height: number
+): {
+  viewBox: string;
+  width: string;
+  height: string;
+  preserveAspectRatio: string;
+} {
+  return {
+    viewBox: `0 0 ${width} ${height}`,
+    width: '100%',
+    height: 'auto',
+    preserveAspectRatio: 'xMidYMid meet',
+  };
 }
 
 export function renderSpecialistChart(chart: AnalysisReportChart): ReactElement | null {
@@ -50,8 +69,7 @@ function SparklineChart({
   const max = Math.max(1, ...series.flatMap(s => s.values));
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="sparkline"
       role="img"
       aria-label={chart.title}
@@ -267,8 +285,7 @@ function PyramidChart({
   const height = 40 + bands.length * rowH;
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="pyramid"
       role="img"
       aria-label={chart.title}
@@ -313,7 +330,7 @@ function MekkoChart({
   const plotH = height - plot.top - plot.bottom;
   let x = plot.left;
   return (
-    <svg width={width} height={height} data-chart-kind="mekko" role="img" aria-label={chart.title}>
+    <svg {...chartFrame(width, height)} data-chart-kind="mekko" role="img" aria-label={chart.title}>
       {titleEl(chart.title, width)}
       {columns.map((col, ci) => {
         const colW = (Math.max(0, Number(col.width) || 0) / total) * plotW;
@@ -389,8 +406,7 @@ function DivergingBarChart({
   const mid = width / 2;
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="diverging_bar"
       role="img"
       aria-label={chart.title}
@@ -437,8 +453,7 @@ function BarSkewsChart({
   const barW = plotW / Math.max(1, bars.length);
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="bar_skews"
       role="img"
       aria-label={chart.title}
@@ -481,7 +496,7 @@ function BeanChart({
   const yScale = (v: number) => plot.top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
   const slot = plotW / Math.max(1, groups.length);
   return (
-    <svg width={width} height={height} data-chart-kind="bean" role="img" aria-label={chart.title}>
+    <svg {...chartFrame(width, height)} data-chart-kind="bean" role="img" aria-label={chart.title}>
       {titleEl(chart.title, width)}
       {groups.map((group, gi) => {
         const cx = plot.left + slot * gi + slot / 2;
@@ -508,6 +523,9 @@ function BeanChart({
               <circle key={pi} cx={cx} cy={yScale(p)} r={1.5} fill={INK} opacity={0.45} />
             ))}
             <text x={cx} y={height - 14} textAnchor="middle" fill={MUTED} fontSize={10}>
+              <title>{`${group.label} · median ${group.median}${
+                typeof group.n === 'number' ? ` · n ${group.n}` : ''
+              }`}</title>
               {fitLabel(group.label, { widthPt: slot, fontPt: 10 }).text}
             </text>
           </g>
@@ -533,8 +551,7 @@ function Histogram2dChart({
   const cellH = (height - plot.top - plot.bottom) / Math.max(1, rows);
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="histogram_2d"
       role="img"
       aria-label={chart.title}
@@ -571,8 +588,7 @@ function CategorisedHistogramChart({
   const height = 36 + panels.length * panelH;
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="categorised_histogram"
       role="img"
       aria-label={chart.title}
@@ -625,8 +641,7 @@ function BarCrosstabChart({
   const max = Math.max(1, ...series.flatMap(s => s.values));
   return (
     <svg
-      width={width}
-      height={height}
+      {...chartFrame(width, height)}
       data-chart-kind="bar_crosstab"
       role="img"
       aria-label={chart.title}
@@ -736,7 +751,7 @@ function BarRaceChart({
       data-bar-race-period={frame?.period || ''}
       data-bar-race-playing={playing ? 'true' : 'false'}
     >
-      <svg width={width} height={height} role="img" aria-label={chart.title}>
+      <svg {...chartFrame(width, height)} role="img" aria-label={chart.title}>
         {titleEl(`${chart.title} — ${frame?.period || ''}`, width)}
         {bars.map((bar, bi) => {
           const w = ((Number(bar.value) || 0) / max) * (width - 180);

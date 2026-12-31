@@ -24,13 +24,19 @@ function cellAt(row: BannerChartSeries, name: string) {
 /** Pictograph: single icon, repeated icons, or pictograph bar (TEN-146 C14). */
 export function pictographFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string; pictographStyle?: PictographStyle }
+  opts?: {
+    title?: string;
+    significanceNote?: string;
+    pictographStyle?: PictographStyle;
+    /** Rows below the mean use a cup; the rest keep the person icon. */
+    conditionalIcons?: boolean;
+  }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const columns = columnNames(series);
-  const column = columns.length === 1 ? columns[0]! : columns.find(name => !/^total$/i.test(name));
-  if (!column && series.length !== 1) return null;
-
+  const banner = columns.filter(name => !/^total$/i.test(name));
+  const shown = banner.length ? banner : columns;
+  if (!shown.length && series.length !== 1) return null;
   const rows =
     series.length === 1
       ? series[0]!.values.map(cell => ({
@@ -39,18 +45,21 @@ export function pictographFromBannerSeries(
           letter: cell.letter,
           n: cell.n,
         }))
-      : series.map(row => {
-          const cell = column ? cellAt(row, column) : row.values[0];
-          return {
-            label: row.label,
-            value: cell?.value ?? 0,
-            letter: cell?.letter,
-            n: cell?.n,
-          };
-        });
+      : series.flatMap(row =>
+          shown.map(name => {
+            const cell = cellAt(row, name);
+            return {
+              label: shown.length === 1 ? row.label : `${row.label} · ${name}`,
+              value: cell?.value ?? 0,
+              letter: cell?.letter,
+              n: cell?.n,
+            };
+          })
+        );
 
   if (!rows.length) return null;
   const max = Math.max(...rows.map(row => Math.abs(row.value)), 1);
+  const mean = rows.reduce((sum, row) => sum + row.value, 0) / rows.length;
   const style: PictographStyle = opts?.pictographStyle || 'bar';
   const total = style === 'single' ? 1 : 10;
   return {
@@ -74,6 +83,7 @@ export function pictographFromBannerSeries(
         total,
         ...(row.letter?.trim() ? { letter: row.letter.trim() } : {}),
         ...(typeof row.n === 'number' ? { n: row.n } : {}),
+        ...(opts?.conditionalIcons ? { icon: row.value < mean ? 'cup' : 'person' } : {}),
       };
     }),
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
@@ -98,6 +108,14 @@ export function dotFromBannerSeries(
       name,
       values: series.map(row => cellAt(row, name)?.value ?? 0),
       letters: series.map(row => cellAt(row, name)?.letter?.trim() || ''),
+      ...(series.some(row => typeof cellAt(row, name)?.n === 'number')
+        ? {
+            counts: series.map(row => {
+              const n = cellAt(row, name)?.n;
+              return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+            }),
+          }
+        : {}),
     })),
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
@@ -116,7 +134,12 @@ export function snakeFromBannerSeries(
 export function pictographChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerPictographKind,
-  opts?: { title?: string; significanceNote?: string; pictographStyle?: PictographStyle }
+  opts?: {
+    title?: string;
+    significanceNote?: string;
+    pictographStyle?: PictographStyle;
+    conditionalIcons?: boolean;
+  }
 ): AnalysisReportChart | null {
   if (kind === 'pictograph') return pictographFromBannerSeries(series, opts);
   if (kind === 'dot') return dotFromBannerSeries(series, opts);

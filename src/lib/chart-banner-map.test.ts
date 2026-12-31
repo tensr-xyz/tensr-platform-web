@@ -2,6 +2,7 @@ import {
   UK_REGION_PATHS,
   collapseNestedRegionPlaces,
   formatMapValue,
+  groupMapChartRegions,
   mapFromBannerSeries,
   mapShade,
   mapValueRange,
@@ -238,6 +239,31 @@ describe('map payloads', () => {
     const matched = chart.regions.filter(region => region.region_id);
     expect(custom.length + matched.length).toBe(chart.regions.length);
     expect(chart.regions.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('groups two regions into one shaded place and leaves the others', () => {
+    const series = regionShapes[0]!.series;
+    const chart = mapFromBannerSeries(series);
+    expect(chart?.kind).toBe('map');
+    if (!chart || chart.kind !== 'map') return;
+    const grouped = groupMapChartRegions(chart, ['London', 'South East']);
+    expect(grouped.kind).toBe('map');
+    if (grouped.kind !== 'map') return;
+    expect(grouped.regions.map(region => region.label)).toEqual([
+      'North West',
+      'Scotland',
+      'London + South East',
+    ]);
+    const london = chart.regions.find(region => region.label === 'London')!;
+    const south = chart.regions.find(region => region.label === 'South East')!;
+    const joined = grouped.regions.find(region => region.label === 'London + South East')!;
+    const londonN = london.n ?? 1;
+    const southN = south.n ?? 1;
+    expect(joined.value).toBeCloseTo(
+      (london.value * londonN + south.value * southN) / (londonN + southN)
+    );
+    expect(grouped.outline.filter(path => path.label === 'London + South East')).toHaveLength(2);
+    expect(chart.regions.map(region => region.label)).toContain('London');
   });
 
   it('routes map through chartFromBannerSeries', () => {

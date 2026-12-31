@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReportChart } from '@/components/molecules/report-chart';
+import { groupMapChartRegions } from '@/lib/chart-banner-map';
 import {
   BANNER_CHART_ERROR_BARS,
   BANNER_CHART_KINDS,
@@ -52,7 +54,13 @@ import {
   type ChartDataLabelPosition,
 } from '@/lib/chart-data-labels';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
-import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
+import {
+  loadChartViewSettings,
+  loadDefaultChartStyle,
+  saveChartViewSettings,
+  saveDefaultChartStyle,
+} from '@/lib/chart-view-settings';
+import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import { downloadChartPptx } from '@/lib/chart-pptx';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
@@ -219,9 +227,13 @@ export function TableBars({
   const [labelPosition, setLabelPosition] = useState<ChartDataLabelPosition>('outside');
   const [labelDecimals, setLabelDecimals] = useState<ChartDataLabelDecimals>(1);
   const [annotation, setAnnotation] = useState('');
+  const [pinnedNotes, setPinnedNotes] = useState<{ label: string; text: string }[]>([]);
+  const [pinLabel, setPinLabel] = useState('');
+  const [pinText, setPinText] = useState('');
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
   const [pictographStyle, setPictographStyle] = useState<'single' | 'repeated' | 'bar'>('bar');
+  const [conditionalIcons, setConditionalIcons] = useState(false);
   const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
   const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
   const [secondaryY, setSecondaryY] = useState(false);
@@ -234,15 +246,32 @@ export function TableBars({
   const [textSize, setTextSize] = useState<ChartTextSize>('default');
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
   const [hydrated, setHydrated] = useState(!settingsKey);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const meansTable = seriesIsMeansMetric(series);
+  const hideChoices = meansTable
+    ? [...new Set(series.flatMap(row => row.values.map(cell => cell.name)))]
+    : series.map(row => row.label);
+  const shown = useMemo(() => {
+    if (!hidden.length) return series;
+    if (meansTable) {
+      return series.map(row => ({
+        ...row,
+        values: row.values.filter(cell => !hidden.includes(cell.name)),
+      }));
+    }
+    return series.filter(row => !hidden.includes(row.label));
+  }, [series, hidden, meansTable]);
   const [vennChart, setVennChart] = useState<AnalysisReportChart | null>(null);
   const chartRoot = useRef<HTMLDivElement>(null);
-  const panels = useMemo(() => smallMultipleSeries(series), [series]);
+  const panels = useMemo(() => smallMultipleSeries(shown), [shown]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
   /** The user's own pick; empty means none. */
   const [picked, setHighlight] = useState('');
   const [mapFocus, setMapFocus] = useState('');
+  const [pickedRegions, setPickedRegions] = useState<string[]>([]);
+  const [groupedLabels, setGroupedLabels] = useState<string[]>([]);
   const tableAnswer = String(highlightAnswer || '').trim();
   const projectAnswer = String(matchHighlightLabel(rankedLabels, projectHighlight) || '').trim();
   // Order: the user's pick, then the table's own answer, then the project's answer (TEN-206),
@@ -286,12 +315,8 @@ export function TableBars({
     }
   }, [series, kind]);
   useEffect(() => {
-    if (!settingsKey) {
-      setHydrated(true);
-      return;
-    }
     setHydrated(false);
-    const stored = loadChartViewSettings(settingsKey);
+    const stored = loadChartViewSettings(settingsKey) || loadDefaultChartStyle();
     if (stored) {
       if (stored.sort) setSort(stored.sort);
       if (stored.dataLabels !== undefined) setDataLabels(stored.dataLabels);
@@ -300,6 +325,13 @@ export function TableBars({
         setLabelDecimals(stored.labelDecimals);
       }
       if (typeof stored.annotation === 'string') setAnnotation(stored.annotation);
+      if (Array.isArray(stored.pinnedNotes)) {
+        setPinnedNotes(
+          stored.pinnedNotes.filter(
+            note => note && typeof note.label === 'string' && typeof note.text === 'string'
+          )
+        );
+      }
       if (typeof stored.legend === 'boolean') setLegend(stored.legend);
       if (stored.errorBars === 'none' || stored.errorBars === 'se' || stored.errorBars === 'ci') {
         setErrorBars(stored.errorBars);
@@ -307,7 +339,9 @@ export function TableBars({
       if (
         stored.trendLine === 'none' ||
         stored.trendLine === 'linear' ||
-        stored.trendLine === 'ma'
+        stored.trendLine === 'ma' ||
+        stored.trendLine === 'loess' ||
+        stored.trendLine === 'spline'
       ) {
         setTrendLine(stored.trendLine);
       }
@@ -340,6 +374,7 @@ export function TableBars({
       labelPosition,
       labelDecimals,
       annotation,
+      pinnedNotes,
       legend,
       sort,
       errorBars,
@@ -359,6 +394,7 @@ export function TableBars({
     labelPosition,
     labelDecimals,
     annotation,
+    pinnedNotes,
     legend,
     sort,
     errorBars,
@@ -382,6 +418,7 @@ export function TableBars({
       ...(dataLabels === null ? {} : { dataLabels }),
       ...(labelsOn ? { labelPosition, labelDecimals } : {}),
       ...(annotation.trim() ? { annotation } : { annotation: '' }),
+      pinnedNotes,
       ...(answersTitle === undefined ? {} : { answersTitle }),
       ...(valuesTitle === undefined ? {} : { valuesTitle }),
     }),
@@ -398,6 +435,7 @@ export function TableBars({
       labelPosition,
       labelDecimals,
       annotation,
+      pinnedNotes,
       answersTitle,
       valuesTitle,
     ]
@@ -437,36 +475,40 @@ export function TableBars({
       cancelled = true;
     };
   }, [kind, datasetId, weightColumn, series]);
-  const chart = useMemo(
-    () =>
-      finishBannerChart(
-        kind === 'venn' && vennChart
-          ? vennChart
-          : chartFromBannerSeries(series, kind, {
-              title,
-              significanceNote,
-              highlightAnswer: activeHighlight,
-              axisLabel,
-              focusLabel: activeMapFocus,
-              pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
-            }),
-        titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
-        series
-      ),
-    [
-      series,
-      kind,
-      vennChart,
-      title,
-      significanceNote,
-      activeHighlight,
-      activeMapFocus,
-      chartStyle,
-      axisLabel,
-      titleText,
-      pictographStyle,
-    ]
-  );
+  const chart = useMemo(() => {
+    const built = finishBannerChart(
+      kind === 'venn' && vennChart
+        ? vennChart
+        : chartFromBannerSeries(shown, kind, {
+            title,
+            significanceNote,
+            highlightAnswer: activeHighlight,
+            axisLabel,
+            focusLabel: activeMapFocus,
+            pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
+            conditionalIcons: kind === 'pictograph' ? conditionalIcons : undefined,
+          }),
+      titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
+      shown
+    );
+    return kind === 'map' && groupedLabels.length >= 2 && built
+      ? groupMapChartRegions(built, groupedLabels)
+      : built;
+  }, [
+    shown,
+    kind,
+    vennChart,
+    title,
+    significanceNote,
+    activeHighlight,
+    activeMapFocus,
+    chartStyle,
+    axisLabel,
+    titleText,
+    pictographStyle,
+    conditionalIcons,
+    groupedLabels,
+  ]);
   const showErrorBarsControl = chartSupportsErrorBars(chart);
   const showTrendControl = chartSupportsTrendLine(chart);
   const showSecondaryYControl = chartSupportsSecondaryY(chart);
@@ -617,6 +659,49 @@ export function TableBars({
               />
             </label>
           ) : null}
+          {kind === 'map' && chart?.kind === 'map' && chart.regions.length > 1 ? (
+            <div className="table-chart-highlight" role="group" aria-label="Group regions">
+              {chart.regions.map(region => (
+                <label key={region.label}>
+                  <Checkbox
+                    aria-label={region.label}
+                    checked={pickedRegions.includes(region.label)}
+                    onCheckedChange={() =>
+                      setPickedRegions(current =>
+                        current.includes(region.label)
+                          ? current.filter(label => label !== region.label)
+                          : [...current, region.label]
+                      )
+                    }
+                  />
+                  {region.label}
+                </label>
+              ))}
+              <Button
+                className="flow-btn"
+                type="button"
+                onClick={() => {
+                  if (pickedRegions.length < 2) return;
+                  setGroupedLabels(pickedRegions);
+                  setPickedRegions([]);
+                }}
+              >
+                Group regions
+              </Button>
+              {groupedLabels.length >= 2 ? (
+                <Button
+                  className="flow-btn"
+                  type="button"
+                  onClick={() => {
+                    setGroupedLabels([]);
+                    setPickedRegions([]);
+                  }}
+                >
+                  Ungroup regions
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {kind !== 'ranked' ? (
             <div className="table-chart-palette" role="group" aria-label="Colour palette">
               <Button
@@ -677,6 +762,49 @@ export function TableBars({
             placeholder="Order"
           />
         </label>
+        <label className="table-chart-highlight">
+          <span>Hide</span>
+          <ChoiceSelect
+            className="flow-input"
+            aria-label="Hide a chart row"
+            value=""
+            onValueChange={value => {
+              if (!value || hidden.includes(value)) return;
+              setHidden([...hidden, value]);
+            }}
+            options={hideChoices
+              .filter(name => !hidden.includes(name))
+              .map(name => ({ value: name, label: name }))}
+            placeholder="Hide a row"
+          />
+        </label>
+        {hidden.length ? (
+          <Button className="flow-btn" type="button" onClick={() => setHidden([])}>
+            Show hidden
+          </Button>
+        ) : null}
+        <Button
+          className="flow-btn"
+          type="button"
+          onClick={() =>
+            saveDefaultChartStyle({
+              chartKind: kind,
+              dataLabels,
+              labelPosition,
+              labelDecimals,
+              annotation,
+              legend,
+              sort,
+              errorBars,
+              trendLine,
+              secondaryY,
+              endPointLabels,
+              conditionalColour,
+            })
+          }
+        >
+          Save default
+        </Button>
         <Button
           className="flow-btn"
           type="button"
@@ -775,6 +903,17 @@ export function TableBars({
               placeholder="Pictograph style"
             />
           </label>
+        ) : null}
+        {kind === 'pictograph' ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={conditionalIcons}
+            aria-pressed={conditionalIcons}
+            onClick={() => setConditionalIcons(!conditionalIcons)}
+          >
+            Icons follow the value
+          </Button>
         ) : null}
         {showSecondaryYControl ? (
           <Button
@@ -932,6 +1071,41 @@ export function TableBars({
             onChange={event => setAnnotation(event.target.value)}
           />
         </label>
+        <div className="table-chart-annotation" role="group" aria-label="Pin a note">
+          <ChoiceSelect
+            className="flow-input"
+            aria-label="Bar to pin a note to"
+            value={pinLabel}
+            onValueChange={setPinLabel}
+            options={series
+              .map(row => row.label)
+              .filter(Boolean)
+              .map(label => ({ value: label, label }))}
+            placeholder="Bar"
+          />
+          <Input
+            className="flow-input"
+            aria-label="Note to pin"
+            value={pinText}
+            placeholder="Note"
+            onChange={event => setPinText(event.target.value)}
+          />
+          <Button
+            className="flow-btn"
+            type="button"
+            onClick={() => {
+              const label = pinLabel.trim();
+              const text = pinText.trim();
+              if (!label || !text) return;
+              setPinnedNotes(current => [
+                ...current.filter(note => note.label !== label),
+                { label, text },
+              ]);
+            }}
+          >
+            Pin note
+          </Button>
+        </div>
       </div>
       {splitting ? (
         <div className="table-chart-multiples" data-small-multiples={panelCharts.length}>

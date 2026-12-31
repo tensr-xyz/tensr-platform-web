@@ -849,7 +849,7 @@ export const BANNER_CHART_KINDS: { value: BannerChartKind; label: string }[] = [
 /** Chart styling that applies to any kind (Displayr Chart tab: labels, legend, sort). */
 export type BannerChartSort = 'table' | 'desc' | 'asc';
 export type BannerChartErrorBars = 'none' | 'se' | 'ci';
-export type BannerChartTrend = 'none' | 'linear' | 'ma';
+export type BannerChartTrend = 'none' | 'linear' | 'ma' | 'loess' | 'spline';
 export type BannerChartConditional = 'none' | 'above_mean' | 'traffic';
 export type BannerChartStyle = {
   sort?: BannerChartSort;
@@ -860,6 +860,8 @@ export type BannerChartStyle = {
   labelDecimals?: 0 | 1 | 2;
   /** Free-text note shown with the chart. '' clears it. */
   annotation?: string;
+  /** Notes pinned to one category label. */
+  pinnedNotes?: { label: string; text: string }[];
   legend?: boolean;
   /** Replaces the chart title. Undefined keeps the table's own title; '' removes it. */
   title?: string;
@@ -889,6 +891,8 @@ export const BANNER_CHART_TRENDS: { value: BannerChartTrend; label: string }[] =
   { value: 'none', label: 'Off' },
   { value: 'linear', label: 'Linear' },
   { value: 'ma', label: 'Moving avg' },
+  { value: 'loess', label: 'LOESS' },
+  { value: 'spline', label: 'Spline' },
 ];
 
 type AxisTitledChart = AnalysisReportChart & { x_label: string; y_label: string };
@@ -1090,6 +1094,8 @@ export function chartFromBannerSeries(
     axisLabel?: string;
     /** Pictograph layout: single icon, repeated icons, or pictograph bar. */
     pictographStyle?: 'single' | 'repeated' | 'bar';
+    /** Pictograph rows below the mean use a different icon. */
+    conditionalIcons?: boolean;
     /** Crosstab map: which stub answer shades the regions. */
     focusLabel?: string;
   }
@@ -1199,6 +1205,16 @@ export function chartFromBannerSeries(
       values: series.map(row =>
         columns.map(name => row.values.find(item => item.name === name)?.value ?? 0)
       ),
+      ...(series.some(row => row.values.some(item => typeof item.n === 'number'))
+        ? {
+            counts: series.map(row =>
+              columns.map(name => {
+                const n = row.values.find(item => item.name === name)?.n;
+                return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+              })
+            ),
+          }
+        : {}),
       ...(letters.some(row => row.some(Boolean)) ? { letters } : {}),
       data_labels: true,
       ...(significance_note ? { significance_note } : {}),
@@ -1248,6 +1264,7 @@ export function chartFromBannerSeries(
       title,
       significanceNote: significance_note,
       pictographStyle: opts?.pictographStyle,
+      conditionalIcons: opts?.conditionalIcons,
     });
     return built ? withFormat(built) : null;
   }
@@ -1301,11 +1318,15 @@ export function chartFromBannerSeries(
         sides
       );
       const letters = seriesLetters(row.values, categories);
+      const counts = seriesCounts(
+        categories.map(name => row.values.find(item => item.name === name) || {})
+      );
       return {
         name: row.label,
         values,
         ...(isDivergingNeutral(row.label, sides) ? { diverging_split: true as const } : {}),
         ...(letters ? { letters } : {}),
+        ...(counts ? { counts } : {}),
       };
     });
     return {
@@ -1334,6 +1355,9 @@ export function chartFromBannerSeries(
         name: column || y_label,
         values: series.map(row => row.values[0]?.value ?? 0),
         ...(letters.some(Boolean) ? { letters } : {}),
+        ...(seriesCounts(series.map(row => ({ n: row.values[0]?.n })))
+          ? { counts: seriesCounts(series.map(row => ({ n: row.values[0]?.n }))) }
+          : {}),
       },
     ];
     const axisLabel = opts?.axisLabel?.trim() || '';
@@ -1352,10 +1376,14 @@ export function chartFromBannerSeries(
   const chartSeries = series.map(row => {
     const values = categories.map(name => row.values.find(item => item.name === name)?.value ?? 0);
     const letters = seriesLetters(row.values, categories);
+    const counts = seriesCounts(
+      categories.map(name => row.values.find(item => item.name === name) || {})
+    );
     return {
       name: row.label,
       values,
       ...(letters ? { letters } : {}),
+      ...(counts ? { counts } : {}),
     };
   });
 
@@ -1475,6 +1503,9 @@ export function styleBannerChart(
               values: reorder(row.values, order) ?? [],
               ...(row.errors ? { errors: reorder(row.errors, order) } : {}),
               ...(row.letters ? { letters: reorder(row.letters, order) } : {}),
+              ...(Array.isArray(row.counts)
+                ? { counts: reorder(row.counts as number[], order) }
+                : {}),
             };
           }),
           ...(fills ? { category_fills: reorder(fills, order) } : {}),
@@ -1557,6 +1588,13 @@ export function styleBannerChart(
     next = { ...next, data_label_decimals: style.labelDecimals } as typeof next;
   if (style.annotation !== undefined)
     next = { ...next, annotation: style.annotation.trim() } as typeof next;
+  if (style.pinnedNotes !== undefined)
+    next = {
+      ...next,
+      pinned_notes: style.pinnedNotes
+        .map(note => ({ label: note.label.trim(), text: note.text.trim() }))
+        .filter(note => note.label && note.text),
+    } as typeof next;
   if (style.legend !== undefined) next = { ...next, show_legend: style.legend } as typeof next;
   if (style.title !== undefined) next = { ...next, title: style.title.trim() } as typeof next;
   if (

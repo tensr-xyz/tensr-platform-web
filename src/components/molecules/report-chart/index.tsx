@@ -299,6 +299,7 @@ function AxisFrame({
               style={{ fontSize }}
               transform={`rotate(-45 ${x} ${axisY + 10})`}
             >
+              {text === label ? null : <title>{label}</title>}
               {text}
             </text>
           );
@@ -312,6 +313,7 @@ function AxisFrame({
             fill="#71717a"
             style={{ fontSize }}
           >
+            {text === label ? null : <title>{label}</title>}
             {text}
           </text>
         );
@@ -528,6 +530,11 @@ function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   );
 }
 
+function pinnedNoteFor(chart: AnalysisReportChart, label: string | undefined): string {
+  if (!label || !('pinned_notes' in chart) || !chart.pinned_notes?.length) return '';
+  return chart.pinned_notes.find(note => note.label === label)?.text.trim() || '';
+}
+
 function ChartBody({
   chart,
   layout: baseLayout,
@@ -595,7 +602,9 @@ function ChartBody({
               height={Math.max(0, padT + plotH - yS(b.count))}
               className="fill-zinc-300"
               rx={1}
-            />
+            >
+              <title>{`${b.start}–${b.end}: ${b.count}`}</title>
+            </rect>
           );
         })}
         <AxisFrame
@@ -1239,7 +1248,11 @@ function ChartBody({
                 height={Math.max(1, sy(g.q1) - sy(g.q3))}
                 className="fill-zinc-200 stroke-zinc-400"
                 strokeWidth={1}
-              />
+              >
+                <title>{`${g.label} · median ${g.median}${
+                  typeof g.n === 'number' ? ` · n ${formatCountLabel(g.n)}` : ''
+                }`}</title>
+              </rect>
               <line
                 x1={xL}
                 y1={sy(g.median)}
@@ -1382,7 +1395,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      Math.abs(v),
+                      true,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
@@ -1433,7 +1453,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      Math.abs(v),
+                      true,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
@@ -1656,7 +1683,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, v, series.length > 1, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      v,
+                      series.length > 1,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {ends ? (
@@ -1711,6 +1745,25 @@ function ChartBody({
                   >
                     {clipped(cat, labelChars)}
                   </text>
+                ) : null}
+                {si === 0 && pinnedNoteFor(chart, cat) ? (
+                  <g data-chart-pin={cat}>
+                    <line
+                      x1={Math.max(xVal, xZero)}
+                      y1={yMid}
+                      x2={Math.max(xVal, xZero) + 14}
+                      y2={yMid - 10}
+                      stroke="#18181b"
+                    />
+                    <text
+                      x={Math.max(xVal, xZero) + 16}
+                      y={yMid - 10}
+                      fill="#18181b"
+                      style={{ fontSize: layout.fontSize }}
+                    >
+                      {pinnedNoteFor(chart, cat)}
+                    </text>
+                  </g>
                 ) : null}
               </g>
             );
@@ -2002,7 +2055,16 @@ function ChartBody({
               const color = seriesFill[si % seriesFill.length];
               const trendPts =
                 !isStackedArea && ser.trend?.length
-                  ? ser.trend.map((value, gi) => `${xs[gi]},${yOf(ser, value)}`).join(' ')
+                  ? ser.trend
+                      .map((value, gi) => {
+                        const last = Math.max(1, ser.trend!.length - 1);
+                        const x =
+                          ser.trend!.length === xs.length
+                            ? xs[gi]!
+                            : xs[0]! + (gi / last) * (xs[xs.length - 1]! - xs[0]!);
+                        return `${x},${yOf(ser, value)}`;
+                      })
+                      .join(' ')
                   : '';
               const lastValue = isStackedArea ? topOf(lastGi) : (ser.values[lastGi] ?? 0);
               const endPlacement = endLabelPlacements.find(item => item.index === si);
@@ -2084,7 +2146,7 @@ function ChartBody({
                               ser.name,
                               labelValue,
                               series.length > 1,
-                              undefined,
+                              ser.counts?.[gi],
                               valueFormatOf(chart)
                             )}
                           </title>
@@ -2170,7 +2232,7 @@ function ChartBody({
                             ser.name,
                             v,
                             true,
-                            undefined,
+                            ser.counts?.[gi],
                             valueFormatOf(chart)
                           )}
                         </title>
@@ -2251,7 +2313,7 @@ function ChartBody({
                             ser.name,
                             v,
                             series.length > 1,
-                            undefined,
+                            ser.counts?.[gi],
                             valueFormatOf(chart)
                           )}
                         </title>
@@ -2271,6 +2333,26 @@ function ChartBody({
                             y1={sy(ends.high)}
                             y2={sy(ends.high)}
                           />
+                        </g>
+                      ) : null}
+                      {si === 0 && pinnedNoteFor(chart, categories[gi]) ? (
+                        <g data-chart-pin={categories[gi]}>
+                          <line
+                            x1={xMid}
+                            y1={Math.min(yVal, yZero)}
+                            x2={xMid}
+                            y2={Math.min(yVal, yZero) - 12}
+                            stroke="#18181b"
+                          />
+                          <text
+                            x={xMid}
+                            y={Math.min(yVal, yZero) - 14}
+                            textAnchor="middle"
+                            fill="#18181b"
+                            style={{ fontSize: layout.fontSize }}
+                          >
+                            {pinnedNoteFor(chart, categories[gi])}
+                          </text>
                         </g>
                       ) : null}
                       {showLabels ? (
@@ -2654,7 +2736,11 @@ function ChartBody({
                     rx={2}
                   >
                     <title>
-                      {`${rowLabel} · ${name}: ${formatPercentLabel(v, undefined, valueFormat)}${letter ? ` ${letter}` : ''}`}
+                      {`${rowLabel} · ${name}: ${formatPercentLabel(v, undefined, valueFormat)}${letter ? ` ${letter}` : ''}${
+                        typeof chart.counts?.[ri]?.[ci] === 'number'
+                          ? ` · n ${formatCountLabel(chart.counts[ri]![ci]!)}`
+                          : ''
+                      }`}
                     </title>
                   </rect>
                   {showLabels || letter ? (
@@ -3502,7 +3588,11 @@ function ChartBody({
             strokeWidth={2}
             points={item.points.map(point => `${sx(point.x)},${sy(point.y)}`).join(' ')}
           >
-            <title>{item.name}</title>
+            <title>
+              {typeof item.n === 'number'
+                ? `${item.name} · n ${formatCountLabel(item.n)}`
+                : item.name}
+            </title>
           </polyline>
         ))}
         <AxisFrame
@@ -3585,7 +3675,13 @@ function ChartBody({
                 points={[...right, ...left].join(' ')}
                 fill={seriesFill[index % seriesFill.length]}
                 fillOpacity={0.35}
-              />
+              >
+                <title>
+                  {typeof group.n === 'number'
+                    ? `${group.label} · median ${formatNumberTick(group.median, [group.median])} · n ${formatCountLabel(group.n)}`
+                    : `${group.label} · median ${formatNumberTick(group.median, [group.median])}`}
+                </title>
+              </polygon>
               <line
                 x1={cx - 8}
                 x2={cx + 8}

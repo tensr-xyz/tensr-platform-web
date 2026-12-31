@@ -66,6 +66,7 @@ export const AGENT_FILTER_OPERATORS = [
   "lessThanOrEqual",
   "notContains",
   "notEquals",
+  "notIn",
 ] as const;
 
 export const AGENT_FIDELITY_IDS = [
@@ -330,9 +331,11 @@ export const AGENT_CAPABILITY_CATALOG = {
     "lt": "lessThan",
     "lte": "lessThanOrEqual",
     "ne": "notEquals",
+    "nin": "notIn",
     "not": "notEquals",
     "not_contains": "notContains",
     "not_equals": "notEquals",
+    "not_in": "notIn",
     "notcontains": "notContains",
     "notequal": "notEquals",
     "notequals": "notEquals",
@@ -351,6 +354,7 @@ export const AGENT_CAPABILITY_CATALOG = {
     "lessThan",
     "lessThanOrEqual",
     "notContains",
-    "notEquals"
+    "notEquals",
+    "notIn"
   ]
 } as const;

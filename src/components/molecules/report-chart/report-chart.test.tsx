@@ -1156,8 +1156,8 @@ describe('ReportChart palette kinds', () => {
           y_label: 'Percent',
           categories: ['East', 'North'],
           series: [
-            { name: 'Yes', values: [60, 40], letters: ['B', ''] },
-            { name: 'No', values: [40, 60] },
+            { name: 'Yes', values: [60, 40], letters: ['B', ''], counts: [120, 80] },
+            { name: 'No', values: [40, 60], counts: [80, 120] },
           ],
           significance_note: 'Column proportions test at 95%',
         }}
@@ -1172,6 +1172,10 @@ describe('ReportChart palette kinds', () => {
     expect(container.querySelector('[data-chart-footnote]')?.textContent).toBe(
       'Column proportions test at 95%'
     );
+    const tips = Array.from(container.querySelectorAll('title')).map(
+      node => node.textContent || ''
+    );
+    expect(tips.some(tip => tip.includes('n 120'))).toBe(true);
   });
 
   it('draws column letters outside pie slices', () => {
@@ -1465,6 +1469,7 @@ describe('ReportChart families and styling', () => {
             columns,
             values,
             letters,
+            counts: rows.map((_, r) => columns.map((__, c) => 10 + r + c)),
             data_labels: true,
           }}
           density="comfortable"
@@ -1473,6 +1478,7 @@ describe('ReportChart families and styling', () => {
       expect(container.querySelectorAll('[data-heatmap-cell]')).toHaveLength(
         rows.length * columns.length
       );
+      expect(container.querySelector('[data-heatmap-cell] title')?.textContent).toContain('n 10');
       expect(container.querySelector('[data-chart-letter]')?.textContent).toMatch(/B/);
       const cells = Array.from(container.querySelectorAll('[data-heatmap-cell]'));
       const opacities = cells.map(cell => Number(cell.getAttribute('fill-opacity')));
@@ -2894,6 +2900,7 @@ describe('TEN-146 C9/C11 chart detail fixes', () => {
     const vb = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
     const height = vb[3] || 0;
     const poly = container.querySelector('[data-density-curve]');
+    expect(poly?.querySelector('title')?.textContent).toBeTruthy();
     const ys = (poly?.getAttribute('points') || '')
       .trim()
       .split(/\s+/)

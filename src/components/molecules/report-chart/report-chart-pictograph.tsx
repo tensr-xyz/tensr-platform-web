@@ -21,6 +21,31 @@ function personIcon(x: number, y: number, filled: boolean, key: string) {
   );
 }
 
+function cupIcon(x: number, y: number, filled: boolean, key: string) {
+  const fill = filled ? '#1E6B58' : '#D4D4D0';
+  return (
+    <g
+      key={key}
+      transform={`translate(${x} ${y})`}
+      data-pictograph-icon={filled ? 'on' : 'off'}
+      data-pictograph-shape="cup"
+    >
+      <path d="M2 3h7v6.5c0 2-1.4 3.5-3.5 3.5S2 11.5 2 9.5V3z" fill={fill} />
+      <path d="M9 5h1.6c1 0 1.6.7 1.6 1.6S11.6 8.2 10.6 8.2H9" fill="none" stroke={fill} />
+    </g>
+  );
+}
+
+function rowIcon(
+  icon: 'person' | 'cup' | 'store' | undefined,
+  x: number,
+  y: number,
+  filled: boolean,
+  key: string
+) {
+  return icon === 'cup' ? cupIcon(x, y, filled, key) : personIcon(x, y, filled, key);
+}
+
 export function renderPictographChart(
   chart: Extract<AnalysisReportChart, { kind: 'pictograph' }>,
   layout: ChartLayout
@@ -74,6 +99,9 @@ export function renderPictographChart(
             : 1;
         return (
           <g key={row.label} data-pictograph-row={row.label} data-pictograph-style={style}>
+            <title>{`${row.label}: ${valueText}${
+              typeof row.n === 'number' ? ` · n ${Math.round(row.n)}` : ''
+            }`}</title>
             <text
               x={layout.padL}
               y={y + rowH * 0.55}
@@ -84,11 +112,12 @@ export function renderPictographChart(
             </text>
             {style === 'single' ? (
               <g transform={`translate(${layout.padL + labelW} ${y + 2}) scale(${scale})`}>
-                {personIcon(0, 0, row.filled > 0, `${row.label}-single`)}
+                {rowIcon(row.icon || chart.icon, 0, 0, row.filled > 0, `${row.label}-single`)}
               </g>
             ) : (
               Array.from({ length: row.total }, (_, i) =>
-                personIcon(
+                rowIcon(
+                  row.icon || chart.icon,
                   layout.padL + labelW + i * iconGap,
                   y + 4,
                   i < row.filled,
@@ -229,7 +258,11 @@ export function renderDotSnakeChart(
                       ser.values[ri] ?? 0,
                       undefined,
                       chart.value_format === 'plain' ? 'plain' : 'percent'
-                    )}`}</title>
+                    )}${
+                      typeof ser.counts?.[ri] === 'number'
+                        ? ` · n ${Math.round(ser.counts[ri]!)}`
+                        : ''
+                    }`}</title>
                   </circle>
                   {letter ? (
                     <text

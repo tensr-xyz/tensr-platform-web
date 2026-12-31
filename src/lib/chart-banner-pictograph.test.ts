@@ -1,3 +1,4 @@
+import { beanFromBannerSeries } from './chart-banner-specialists';
 import { chartFromBannerSeries, type BannerChartSeries } from './flow-survey';
 import {
   dotFromBannerSeries,
@@ -66,6 +67,19 @@ describe('TEN-146 C14 pictograph / dot / snake', () => {
     expect(chart && 'pictograph_style' in chart ? chart.pictograph_style : '').toBe('bar');
   });
 
+  it('uses a cup below the mean and a person at or above it', () => {
+    const series = CASES[0]!.series;
+    const chart = pictographFromBannerSeries(series, { title: 'Icons', conditionalIcons: true });
+    expect(chart?.kind).toBe('pictograph');
+    if (!chart || chart.kind !== 'pictograph') return;
+    const mean = chart.rows.reduce((sum, row) => sum + row.value, 0) / chart.rows.length;
+    expect(chart.rows.some(row => row.value < mean)).toBe(true);
+    expect(chart.rows.some(row => row.value >= mean)).toBe(true);
+    for (const row of chart.rows) {
+      expect(row.icon).toBe(row.value < mean ? 'cup' : 'person');
+    }
+  });
+
   it.each([
     { style: 'single' as const, total: 1 },
     { style: 'repeated' as const, total: 10 },
@@ -127,6 +141,35 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
     },
   ];
 
+  it('keeps every banner column on a pictograph', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Satisfied',
+        values: [
+          { name: 'Total', value: 45 },
+          { name: 'North', value: 45 },
+          { name: 'London', value: 52 },
+        ],
+      },
+      {
+        label: 'Neither',
+        values: [
+          { name: 'Total', value: 22 },
+          { name: 'North', value: 18 },
+          { name: 'London', value: 20 },
+        ],
+      },
+    ];
+    const chart = pictographFromBannerSeries(series, { title: 'Icons' });
+    const labels = chart && 'rows' in chart ? chart.rows.map(row => row.label) : [];
+    expect(labels).toEqual([
+      'Satisfied · North',
+      'Satisfied · London',
+      'Neither · North',
+      'Neither · London',
+    ]);
+  });
+
   it('keeps plain units on pictograph and dot, and keeps Total on the dot', () => {
     const icons = chartFromBannerSeries(spendByShift, 'pictograph');
     const dots = chartFromBannerSeries(spendByShift, 'dot');
@@ -138,6 +181,17 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
       'Late',
       'Night',
     ]);
+    expect(dots && dots.kind === 'dot' ? dots.series[0]?.counts : []).toEqual([90]);
+  });
+
+  it('draws a bean wide enough to see on a means table', () => {
+    const chart = beanFromBannerSeries(spendByShift, { title: 'Beans' });
+    expect(chart?.kind).toBe('bean');
+    const widths =
+      chart && chart.kind === 'bean'
+        ? chart.groups.flatMap(group => group.density.map(point => point.width))
+        : [];
+    expect(Math.max(...widths)).toBeGreaterThan(0.9);
   });
 
   it('builds one histogram per group when the series is split', () => {
