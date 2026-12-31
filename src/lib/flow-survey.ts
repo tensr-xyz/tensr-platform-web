@@ -556,7 +556,7 @@ export type BannerChartValue = {
   se?: number;
   /** Respondent bitset for this cell, when the table still carries it. Used for real Venn overlaps. */
   bitset?: string;
-  /** SD from a paired means-table SD row (for density / violin on numeric stubs). */
+  /** SD from a paired means-table SD row (error bars). Distribution charts use `distributions`. */
   sd?: number;
   ciLow?: number;
   ciHigh?: number;
@@ -569,6 +569,17 @@ export type BannerChartSeries = {
   valueKind?: BannerChartValueKind;
   /** Source column for this stub row, when the book names one set per row. */
   column?: string;
+  distributions?: BannerColumnDistribution[];
+};
+
+export type BannerColumnDistribution = {
+  name: string;
+  bannerId?: string;
+  n: number;
+  bins: { start: number; end: number; count: number }[];
+  box: { min: number; q1: number; median: number; q3: number; max: number; outliers?: number[] };
+  density: { x: number; y: number }[];
+  values: number[];
 };
 
 /** Copy error-bar stats onto a chart value when the cell carries them. */
@@ -654,6 +665,39 @@ function sdLookupFromBook(rows: BannerRow[]): Map<string, Map<string, number>> {
  * Numeric means tables plot cell.mean on mean rows only — never the SD row or column base
  * (TEN-146 C15). Category tables still use column percent.
  */
+function distributionsFromBook(
+  book: Record<string, unknown>,
+  stub: string,
+  columns: BannerColumn[],
+  headingOf: (column: BannerColumn) => string
+): BannerColumnDistribution[] {
+  const blocks = Array.isArray(book.column_distributions) ? book.column_distributions : [];
+  const block = blocks.find(
+    item => item && typeof item === 'object' && (item as { column?: string }).column === stub
+  ) as { banners?: Record<string, unknown>[] } | undefined;
+  const banners = Array.isArray(block?.banners) ? block.banners : [];
+  return columns.flatMap(column => {
+    const hit = banners.find(item => item && item.banner_id === column.id);
+    const box = hit?.box as BannerColumnDistribution['box'] | undefined;
+    const bins = Array.isArray(hit?.bins) ? (hit.bins as BannerColumnDistribution['bins']) : [];
+    if (!hit || !box || !bins.length) return [];
+    const values = Array.isArray(hit.values) ? (hit.values as number[]) : [];
+    return [
+      {
+        name: headingOf(column),
+        bannerId: column.id,
+        n: typeof hit.n === 'number' ? hit.n : values.length,
+        bins,
+        box,
+        density: (Array.isArray(hit.density)
+          ? hit.density
+          : []) as BannerColumnDistribution['density'],
+        values,
+      },
+    ];
+  });
+}
+
 export function chartSeriesFromBook(book: Record<string, unknown> | null): BannerChartSeries[] {
   if (!book) return [];
   const allRows = ((book.rows as BannerRow[]) || []).filter(row => row && row.label);
@@ -689,9 +733,15 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
       .map(row => {
         const stub = String(row.column || '').trim();
         const sdForStub = stub ? sdLookup.get(stub) : undefined;
+        const distributions = distributionsFromBook(book, stub, columnsForMeans, column =>
+          paired && column.letter_slot
+            ? bannerHeading({ ...column, letter_slot: undefined })
+            : bannerHeading(column)
+        );
         return {
           label: paired ? stubRowHeading(row) : meanSeriesLabel(String(row.label)),
           valueKind: 'mean' as const,
+          ...(distributions.length ? { distributions } : {}),
           values: columnsForMeans.map(column => {
             const found = (row.cells || []).find(item => item.banner_id === column.id);
             const raw =
@@ -961,9 +1011,11 @@ export function smallMultipleSeries(
       const letter = cell?.letter?.trim();
       const n = cell?.n;
       const valueKind = (row as BannerChartSeries & { valueKind?: BannerChartValueKind }).valueKind;
+      const distributions = (row.distributions || []).filter(item => item.name === name);
       return {
         label: row.label,
         ...(valueKind ? { valueKind } : {}),
+        ...(distributions.length ? { distributions } : {}),
         values: [
           {
             name,

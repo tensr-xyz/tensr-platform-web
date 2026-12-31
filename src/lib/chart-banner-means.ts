@@ -161,6 +161,18 @@ export function seriesIsMeansMetric(series: BannerChartSeries[]): boolean {
   return series.every(row => (row as BannerChartSeriesWithKind).valueKind === 'mean');
 }
 
+export function distributionsForSeries(series: BannerChartSeries[]) {
+  const names = [...new Set(series.flatMap(row => row.values.map(item => item.name)))];
+  const found = new Map(
+    series.flatMap(row => (row.distributions || []).map(item => [item.name, item]))
+  );
+  return names.flatMap(name => (found.get(name) ? [found.get(name)!] : []));
+}
+
+export function meansDistributionMissing(series: BannerChartSeries[]): boolean {
+  return seriesIsMeansMetric(series) && distributionsForSeries(series).length === 0;
+}
+
 /** Stub label for a mean row: drop the ", mean" suffix so the legend stays readable. */
 export function meanSeriesLabel(label: string): string {
   const raw = String(label || '').trim();

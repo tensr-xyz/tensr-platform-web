@@ -7,10 +7,15 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import {
   densityFromMass,
+  massQuantile,
   parseScaleValue,
   seriesLooksNumericScale,
 } from '@/lib/chart-banner-special';
-import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import {
+  distributionsForSeries,
+  meansDistributionMissing,
+  seriesIsMeansMetric,
+} from '@/lib/chart-banner-means';
 import type { BannerChartSeries, BannerChartValue } from '@/lib/flow-survey';
 
 /** Picker labels QA expects on Tables → Chart (order matches BANNER_CHART_KINDS). */
@@ -403,8 +408,15 @@ export function specialistKindsBlockedReason(
     }
     return null;
   }
+  if (kind === 'histogram_2d' && seriesIsMeansMetric(series)) {
+    return 'A 2D histogram needs two numeric answers. This table shows one mean per group.';
+  }
   if (kind === 'bean' || kind === 'histogram_2d' || kind === 'categorised_histogram') {
-    if (seriesIsMeansMetric(series)) return null;
+    if (seriesIsMeansMetric(series)) {
+      return meansDistributionMissing(series)
+        ? 'Bean needs the answers for each banner column. This table has only the mean.'
+        : null;
+    }
     if (seriesLooksNumericScale(series)) return null;
     return 'Bean and histograms need a numeric scale (spend, score) or a means table.';
   }
@@ -776,19 +788,40 @@ export function barRaceFromBannerSeries(
   };
 }
 
+function skewFromMasses(points: { x: number; mass: number }[]): number {
+  const total = points.reduce((sum, item) => sum + item.mass, 0);
+  if (!(total > 2)) return 0;
+  const mean = points.reduce((sum, item) => sum + item.x * item.mass, 0) / total;
+  const variance =
+    points.reduce((sum, item) => sum + item.mass * (item.x - mean) ** 2, 0) / (total - 1);
+  const sd = Math.sqrt(variance);
+  if (!(sd > 0)) return 0;
+  const third = points.reduce((sum, item) => sum + item.mass * ((item.x - mean) / sd) ** 3, 0);
+  return third / total;
+}
+
+function skewFromMass(series: BannerChartSeries[], column: string): number {
+  return skewFromMasses(
+    series.map((row, index) => ({
+      x: parseScaleValue(row.label, index),
+      mass: Math.max(0, massOf(cellAt(row, column))),
+    }))
+  );
+}
+
 export function barSkewsFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const col = columnNames(series)[0] || series[0]!.values[0]?.name || '';
-  const bars = series.map((row, index) => {
+  const bars = series.map(row => {
     const cell = cellAt(row, col);
     const value = cell?.value ?? 0;
-    const skew =
-      typeof cell?.sd === 'number' && Number.isFinite(cell.sd)
-        ? cell.sd
-        : (index - (series.length - 1) / 2) * 0.15;
+    const distribution = (row.distributions || []).find(item => item.name === col);
+    const skew = distribution
+      ? skewFromMasses(distribution.values.map(x => ({ x, mass: 1 })))
+      : skewFromMass(series, col);
     return { label: row.label, value, skew };
   });
   return {
@@ -801,20 +834,6 @@ export function barSkewsFromBannerSeries(
   };
 }
 
-function synthesizeBeanPoints(mean: number, sd: number | undefined, mass: number): number[] {
-  const spread =
-    typeof sd === 'number' && Number.isFinite(sd) && sd > 0
-      ? sd
-      : Math.max(0.5, Math.abs(mean) * 0.15);
-  const copies = Math.max(8, Math.min(32, Math.round(Math.max(1, mass) / 5) + 8));
-  const points: number[] = [];
-  for (let i = 0; i < copies; i += 1) {
-    const t = copies <= 1 ? 0 : (i / (copies - 1)) * 2 - 1;
-    points.push(mean + t * spread * 1.5);
-  }
-  return points;
-}
-
 export function beanFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -822,52 +841,41 @@ export function beanFromBannerSeries(
   if (!series.length) return null;
   const cols = columnNames(series);
   if (!cols.length) return null;
-  const meansOnly =
-    seriesIsMeansMetric(series) ||
-    (series.length === 1 &&
-      (series[0]?.valueKind === 'mean' ||
-        series[0]!.values.some(cell => typeof cell.sd === 'number' && Number.isFinite(cell.sd))));
+  if (seriesIsMeansMetric(series)) {
+    const distributions = distributionsForSeries(series);
+    if (!distributions.length) return null;
+    const groups = distributions.map(item => {
+      const curve = item.density;
+      const peak = Math.max(...curve.map(point => point.y), 0);
+      const maxW = peak > 0 ? peak : 1;
+      return {
+        label: item.name,
+        points: item.values,
+        density: curve.map(point => ({ y: point.x, width: point.y / maxW })),
+        median: item.box.median,
+        n: item.n,
+      };
+    });
+    return {
+      kind: 'bean',
+      title: opts?.title || '',
+      y_label: opts?.axisLabel?.trim() || 'Value',
+      groups,
+      ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
+    };
+  }
 
   const groups = cols.map(name => {
-    if (meansOnly) {
-      // One mean (±sd) per banner group → synthesise a small density so the bean is not a dash.
-      const cell = cellAt(series[0]!, name);
-      const mean = Number(cell?.value) || 0;
-      const points = synthesizeBeanPoints(
-        mean,
-        typeof cell?.sd === 'number' ? cell.sd : undefined,
-        // Prefer column base / a modest mass — never the mean itself via massOf's |value| fallback alone.
-        typeof cell?.n === 'number' && cell.n > 0 ? cell.n : 20
-      );
-      const masses = points.map(x => ({ x, mass: 1 }));
-      const curve = densityFromMass(masses);
-      const peak = Math.max(...curve.map(p => p.y), 0);
-      const maxW = peak > 0 ? peak : 1;
-      const sorted = [...points].sort((a, b) => a - b);
-      return {
-        label: name,
-        points,
-        density: curve.map(p => ({ y: p.x, width: p.y / maxW })),
-        median: sorted[Math.floor(sorted.length / 2)] ?? mean,
-        ...(typeof cell?.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
-      };
-    }
     const masses = series.map((row, index) => ({
       x: parseScaleValue(row.label, index),
       mass: massOf(cellAt(row, name)),
       label: row.label,
     }));
-    const points: number[] = [];
-    const total = masses.reduce((sum, item) => sum + item.mass, 0) || 1;
-    for (const item of masses) {
-      const copies = Math.max(1, Math.min(24, Math.round((item.mass / total) * 40)));
-      for (let i = 0; i < copies; i += 1) points.push(item.x);
-    }
+    const points = masses.filter(item => item.mass > 0).map(item => item.x);
     const curve = densityFromMass(masses.map(m => ({ x: m.x, mass: m.mass })));
     const peak = Math.max(...curve.map(p => p.y), 0);
     const maxW = peak > 0 ? peak : 1;
-    const sorted = [...points].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+    const median = massQuantile(masses, 0.5);
     const hasN = series.some(row => {
       const n = cellAt(row, name)?.n;
       return typeof n === 'number' && Number.isFinite(n);
@@ -902,45 +910,8 @@ export function histogram2dFromBannerSeries(
   const cols = columnNames(series);
   if (!cols.length) return null;
 
-  // Means / single-metric row: treat banner groups as the Y bins and synthesise an X from mean±sd.
-  if (series.length < 2) {
-    const row = series[0]!;
-    const isMeans =
-      seriesIsMeansMetric(series) ||
-      row?.valueKind === 'mean' ||
-      row.values.some(cell => typeof cell.sd === 'number' && Number.isFinite(cell.sd));
-    if (!isMeans) return null;
-    // Relative bins around each group's mean (held-out NPS / spend means tables).
-    const xEdges = [0, 1, 2, 3];
-    const yEdges = cols.map((_, i) => i);
-    const yPad = [...yEdges, yEdges.length];
-    const counts = [0, 1, 2].map(xi =>
-      cols.map(name => {
-        const cell = cellAt(row, name);
-        const mean = Number(cell?.value) || 0;
-        const sd =
-          typeof cell?.sd === 'number' && Number.isFinite(cell.sd) && cell.sd > 0
-            ? cell.sd
-            : Math.max(0.5, Math.abs(mean) * 0.15 || 0.5);
-        const weight = typeof cell?.n === 'number' && cell.n > 0 ? cell.n : Math.abs(mean) || 1;
-        // Bin 0 = below mean, 1 = near mean, 2 = above mean.
-        const centres = [mean - sd, mean, mean + sd];
-        const centre = centres[xi] ?? mean;
-        const dist = Math.abs(centre - mean) / (sd || 1);
-        return weight * Math.exp(-dist * dist);
-      })
-    );
-    return {
-      kind: 'histogram_2d',
-      title: opts?.title || '',
-      x_label: opts?.axisLabel?.trim() || 'Value',
-      y_label: '',
-      x_edges: xEdges,
-      y_edges: yPad,
-      counts,
-      ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
-    };
-  }
+  // A means table has one stub. A 2D histogram would need a second set of answers.
+  if (seriesIsMeansMetric(series) || series.length < 2) return null;
 
   if (cols.length < 2) return null;
   const xEdges = series.map((row, i) => parseScaleValue(row.label, i));

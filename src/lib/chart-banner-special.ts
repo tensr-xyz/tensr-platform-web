@@ -6,6 +6,7 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { meansAxisTitle, seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import { seriesHasPlaceLabels } from '@/lib/chart-banner-map';
+import { distributionsForSeries, meansDistributionMissing } from '@/lib/chart-banner-means';
 import type { BannerChartSeries, BannerChartValue } from '@/lib/flow-survey';
 
 export type BannerSpecialKind = 'bubble' | 'radar' | 'density' | 'violin' | 'clustered_pie';
@@ -96,11 +97,15 @@ export function pieKindsBlockedReason(series: BannerChartSeries[]): string | nul
 /**
  * Why density / violin should be disabled for this table shape.
  * Nominal / ordinal wording (region, brand, Likert) is not a continuous scale —
- * drawing a KDE over answer codes 1…n is meaningless. Means tables (numeric stub)
- * are allowed: curves use Normal(mean, sd) per group when SD is present.
+ * drawing a KDE over answer codes 1…n is meaningless. Means tables need the
+ * answers for each banner column; a curve from the mean and SD stays off.
  */
 export function densityKindsBlockedReason(series: BannerChartSeries[]): string | null {
-  if (seriesIsMeansMetric(series)) return null;
+  if (seriesIsMeansMetric(series)) {
+    return meansDistributionMissing(series)
+      ? 'Density and violin need the answers for each banner column. This table has only the mean.'
+      : null;
+  }
   if (seriesLooksNumericScale(series)) return null;
   return 'Density and violin need a numeric scale (spend, score, age). This stub looks categorical — use a bar, pie or radar instead.';
 }
@@ -143,16 +148,10 @@ export function densityFromMass(
   if (points.length < 1) return [];
   const total = points.reduce((sum, item) => sum + item.mass, 0);
   if (!(total > 0)) return [];
-  // Expand lightly so a single code still draws a curve.
-  const samples: number[] = [];
-  for (const item of points) {
-    const copies = Math.max(1, Math.round((item.mass / total) * 40));
-    for (let i = 0; i < copies; i += 1) samples.push(item.x);
-  }
-  const dataMin = Math.min(...samples);
-  const dataMax = Math.max(...samples);
-  if (samples.length < 2) {
-    const only = samples[0] ?? points[0]!.x;
+  const dataMin = Math.min(...points.map(item => item.x));
+  const dataMax = Math.max(...points.map(item => item.x));
+  if (!(dataMax > dataMin)) {
+    const only = points[0]!.x;
     if (trim) {
       return [
         { x: only, y: 0 },
@@ -165,11 +164,12 @@ export function densityFromMass(
       { x: only + 1, y: 0 },
     ];
   }
-  const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  const mean = points.reduce((sum, item) => sum + item.x * item.mass, 0) / total;
   const variance =
-    samples.reduce((sum, value) => sum + (value - mean) ** 2, 0) / Math.max(1, samples.length - 1);
+    points.reduce((sum, item) => sum + item.mass * (item.x - mean) ** 2, 0) /
+    Math.max(1, total - 1);
   const sd = Math.sqrt(variance) || 1;
-  const bandwidth = Math.max(0.35, 1.06 * sd * samples.length ** -0.2);
+  const bandwidth = Math.max(0.35, 1.06 * sd * total ** -0.2);
   const padMin = dataMin - 2 * bandwidth;
   const padMax = dataMax + 2 * bandwidth;
   const min = trim ? dataMin : padMin;
@@ -179,12 +179,12 @@ export function densityFromMass(
   for (let i = 0; i <= steps; i += 1) {
     const x = min + ((max - min) * i) / steps;
     let density = 0;
-    for (const value of samples) {
-      const z = (x - value) / bandwidth;
-      density += Math.exp(-0.5 * z * z);
+    for (const item of points) {
+      const z = (x - item.x) / bandwidth;
+      density += item.mass * Math.exp(-0.5 * z * z);
     }
-    density /= samples.length * bandwidth * Math.sqrt(2 * Math.PI);
-    curve.push({ x, y: density });
+    density /= total * bandwidth * Math.sqrt(2 * Math.PI);
+    curve.push({ x, y: Math.max(0, density) });
   }
   return curve;
 }
@@ -201,30 +201,16 @@ function massForColumn(
   });
 }
 
-/**
- * Normal density for a means-table cell (mean ± sd). Trimmed to max(0, mean−3sd)…
- * mean+3sd so a £0+ spend scale never draws below 0.
- */
-export function densityFromMeanSd(
-  mean: number,
-  sd: number,
-  opts?: { trimMin?: number }
-): { x: number; y: number }[] {
-  if (!Number.isFinite(mean)) return [];
-  const sigma = Number.isFinite(sd) && sd > 0 ? sd : Math.max(1, Math.abs(mean) * 0.15);
-  const trimMin = opts?.trimMin ?? 0;
-  const lo = Math.max(trimMin, mean - 3 * sigma);
-  const hi = mean + 3 * sigma;
-  if (!(hi > lo)) return [{ x: mean, y: 1 }];
-  const steps = 40;
-  const curve: { x: number; y: number }[] = [];
-  const norm = sigma * Math.sqrt(2 * Math.PI);
-  for (let i = 0; i <= steps; i += 1) {
-    const x = lo + ((hi - lo) * i) / steps;
-    const z = (x - mean) / sigma;
-    curve.push({ x, y: Math.exp(-0.5 * z * z) / norm });
+/** Weighted quantile of answer masses. */
+export function massQuantile(masses: { x: number; mass: number }[], quantile: number): number {
+  const sorted = masses.filter(item => item.mass > 0).sort((a, b) => a.x - b.x);
+  const total = sorted.reduce((sum, item) => sum + item.mass, 0);
+  let seen = 0;
+  for (const item of sorted) {
+    seen += item.mass;
+    if (seen >= total * quantile) return item.x;
   }
-  return curve;
+  return sorted[sorted.length - 1]?.x ?? 0;
 }
 
 function violinGroupFromMass(
@@ -240,22 +226,16 @@ function violinGroupFromMass(
   density: { y: number; width: number }[];
 } | null {
   const curve = densityFromMass(masses);
-  if (!curve.length) return null;
   const xs = masses.filter(item => item.mass > 0).map(item => item.x);
-  if (!xs.length) return null;
-  const sorted = [...xs].sort((a, b) => a - b);
+  if (!curve.length || !xs.length) return null;
   const maxDensity = Math.max(...curve.map(point => point.y), 1);
-  const pick = (p: number) => {
-    const i = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * p)));
-    return sorted[i]!;
-  };
   return {
     label,
-    min: sorted[0]!,
-    q1: pick(0.25),
-    median: pick(0.5),
-    q3: pick(0.75),
-    max: sorted[sorted.length - 1]!,
+    min: Math.min(...xs),
+    q1: massQuantile(masses, 0.25),
+    median: massQuantile(masses, 0.5),
+    q3: massQuantile(masses, 0.75),
+    max: Math.max(...xs),
     density: curve.map(point => ({ y: point.x, width: point.y / maxDensity })),
   };
 }
@@ -413,7 +393,7 @@ export function radarFromBannerSeries(
   };
 }
 
-/** Density curves: answer order as the scale, mass from n or %. Means tables use Normal(mean, sd). */
+/** Density curves: answer order as the scale, mass from n or %. Means tables use the book distributions. */
 export function densityFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -426,15 +406,11 @@ export function densityFromBannerSeries(
 
   if (seriesIsMeansMetric(series)) {
     const row = series[0]!;
-    const curves = columns
-      .map(name => {
-        const cell = cellAt(row, name);
-        if (!cell || !Number.isFinite(cell.value)) return null;
-        const points = densityFromMeanSd(cell.value, cell.sd ?? cell.se ?? 0, { trimMin: 0 });
-        const n = finiteN(cell ?? undefined);
-        return points.length ? { name, points, ...(n !== undefined ? { n } : {}) } : null;
-      })
-      .filter((item): item is { name: string; points: { x: number; y: number }[]; n?: number } =>
+    const curves = distributionsForSeries(series)
+      .map(item =>
+        item.density.length ? { name: item.name, points: item.density, n: item.n } : null
+      )
+      .filter((item): item is { name: string; points: { x: number; y: number }[]; n: number } =>
         Boolean(item)
       );
     if (!curves.length) return null;
@@ -471,7 +447,7 @@ export function densityFromBannerSeries(
   };
 }
 
-/** Violin: one group per banner column from the same discrete mass (or Normal for means). */
+/** Violin: one group per banner column from the answers, or from discrete masses. */
 export function violinFromBannerSeries(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
@@ -484,27 +460,19 @@ export function violinFromBannerSeries(
 
   if (seriesIsMeansMetric(series)) {
     const row = series[0]!;
-    const groups = columns
-      .map(name => {
-        const cell = cellAt(row, name);
-        if (!cell || !Number.isFinite(cell.value)) return null;
-        const mean = cell.value;
-        const sd = cell.sd ?? cell.se ?? Math.max(1, Math.abs(mean) * 0.15);
-        const points = densityFromMeanSd(mean, sd, { trimMin: 0 });
-        if (!points.length) return null;
-        const maxDensity = Math.max(...points.map(point => point.y), 1);
-        const lo = Math.max(0, mean - 3 * sd);
-        const hi = mean + 3 * sd;
-        const n = finiteN(cell);
+    const groups = distributionsForSeries(series)
+      .map(item => {
+        if (!item.density.length) return null;
+        const maxDensity = Math.max(...item.density.map(point => point.y), 1);
         return {
-          label: name,
-          min: lo,
-          q1: mean - 0.675 * sd,
-          median: mean,
-          q3: mean + 0.675 * sd,
-          max: hi,
-          density: points.map(point => ({ y: point.x, width: point.y / maxDensity })),
-          ...(n !== undefined ? { n } : {}),
+          label: item.name,
+          min: item.box.min,
+          q1: item.box.q1,
+          median: item.box.median,
+          q3: item.box.q3,
+          max: item.box.max,
+          density: item.density.map(point => ({ y: point.x, width: point.y / maxDensity })),
+          n: item.n,
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));

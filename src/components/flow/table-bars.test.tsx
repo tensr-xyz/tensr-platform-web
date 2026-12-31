@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import { chartSeriesFromBook, type BannerChartSeries } from '@/lib/flow-survey';
+import { withRecordedDistributions } from '@/lib/recorded-distribution.test';
 import { measureTextWidth } from '@/lib/text-fit';
 
 jest.mock('@/components/flow/table-chart-panel', () => ({
@@ -1533,7 +1534,9 @@ describe('TableBars density legend, pie block and map shade-by', () => {
   ])(
     'means tables keep Map only for places and block funnel/word cloud for $name',
     ({ name, series }) => {
-      const { container, unmount } = render(<TableBars series={series} />);
+      const { container, unmount } = render(
+        <TableBars series={withRecordedDistributions(series)} />
+      );
       for (const kind of ['Funnel', 'Word cloud', 'Pie', 'Donut', '100%', '100% area']) {
         expect(screen.getByRole('button', { name: kind })).toBeDisabled();
       }
@@ -1753,7 +1756,7 @@ describe('TableBars density legend, pie block and map shade-by', () => {
       );
       expect(axisBits.join(' ')).not.toMatch(/\bPercent\b/i);
       expect(screen.getByRole('button', { name: 'Pie' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Density' })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Density' })).toBeDisabled();
       unmount();
     }
   );
@@ -1937,7 +1940,7 @@ describe('TableBars TEN-146 C14 families', () => {
       ],
     },
   ])('offers Histogram and Box and splits small multiples for $name', ({ series }) => {
-    const { container, unmount } = render(<TableBars series={series} />);
+    const { container, unmount } = render(<TableBars series={withRecordedDistributions(series)} />);
     expect(screen.getByRole('button', { name: 'Histogram' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Box' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Pie' })).toBeDisabled();
@@ -2030,7 +2033,7 @@ describe('TableBars TEN-146 C14 families', () => {
         ],
       },
     ];
-    const { container, unmount } = render(<TableBars series={series} />);
+    const { container, unmount } = render(<TableBars series={withRecordedDistributions(series)} />);
     pick('Histogram');
     fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
     expect(
@@ -2695,7 +2698,7 @@ describe('TEN-146 live chart layout', () => {
     ];
     const { container, unmount } = render(
       <TableBars
-        series={series}
+        series={withRecordedDistributions(series)}
         axisLabel="Monthly spend on coffee out of home (GBP)"
         title="Monthly spend on coffee out of home (GBP) × Region"
       />
@@ -2778,7 +2781,7 @@ describe('TEN-146 live chart layout', () => {
         ],
       },
     ];
-    const { container, unmount } = render(<TableBars series={series} />);
+    const { container, unmount } = render(<TableBars series={withRecordedDistributions(series)} />);
     pick('Bean');
     fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
     const panels = container.querySelectorAll('[data-chart-kind="bean"]');

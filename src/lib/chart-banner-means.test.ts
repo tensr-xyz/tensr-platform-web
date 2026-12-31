@@ -114,7 +114,44 @@ function meansBook(opts: {
       }
     );
   }
-  return { banner_columns: columns, rows };
+  return {
+    banner_columns: columns,
+    rows,
+    column_distributions: [
+      {
+        column: 'spend',
+        banners: opts.means.map(item => {
+          const low = Math.max(0, item.mean - 2);
+          const values = [low, item.mean - 1, item.mean, item.mean + 1, item.mean + 3].map(value =>
+            Math.max(0, value)
+          );
+          return {
+            banner_id: item.id,
+            label: item.name,
+            n: item.n,
+            bins: [
+              { start: low, end: item.mean, count: 2 },
+              { start: item.mean, end: item.mean + 3, count: 3 },
+            ],
+            box: {
+              min: low,
+              q1: Math.max(0, item.mean - 1),
+              median: item.mean,
+              q3: item.mean + 1,
+              max: item.mean + 3,
+              outliers: [],
+            },
+            density: [
+              { x: low, y: 0.04 },
+              { x: item.mean, y: 0.12 },
+              { x: item.mean + 3, y: 0.03 },
+            ],
+            values,
+          };
+        }),
+      },
+    ],
+  };
 }
 
 const CASES = [
@@ -259,6 +296,24 @@ describe('TEN-146 C13 suitability for means tables', () => {
       } else {
         expect(mapKindsBlockedReason(series)).toMatch(/geography|places/i);
       }
+      const bare = chartSeriesFromBook({
+        banner_columns: means.map(item => ({ id: item.id, label: item.name })),
+        rows: [
+          {
+            id: 'spend:mean',
+            label: 'Mean',
+            kind: 'mean',
+            column: 'spend',
+            cells: means.map(item => ({
+              banner_id: item.id,
+              mean: item.mean,
+              unweighted_n: item.n,
+            })),
+          },
+        ],
+      });
+      expect(densityKindsBlockedReason(bare)).toMatch(/answers/i);
+      expect(densityFromBannerSeries(bare, { title: 'Dist' })).toBeNull();
       expect(densityKindsBlockedReason(series)).toBeNull();
       const density = densityFromBannerSeries(series, { title: 'Dist' });
       expect(density?.kind).toBe('density');
