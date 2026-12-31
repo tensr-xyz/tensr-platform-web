@@ -132,6 +132,11 @@ describe('variablePanelKind', () => {
     );
   });
 
+  it('labels a date as Date, not single choice', () => {
+    expect(variablePanelKind({ type: 'date', measure: 'nominal' }, 300)).toBe('Date');
+    expect(variablePanelKind({ type: 'datetime', measure: 'nominal' }, 800)).toBe('Date');
+  });
+
   it('labels an ID column as ID, not single choice', () => {
     expect(
       variablePanelKind(
