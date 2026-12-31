@@ -161,6 +161,31 @@ export function seriesIsMeansMetric(series: BannerChartSeries[]): boolean {
   return series.every(row => (row as BannerChartSeriesWithKind).valueKind === 'mean');
 }
 
+/** Distributions for the banner columns still on this series. */
+export function distributionsForSeries(
+  series: BannerChartSeries[]
+): NonNullable<BannerChartSeries['distributions']> {
+  const names: string[] = [];
+  for (const row of series) {
+    for (const item of row.values) if (!names.includes(item.name)) names.push(item.name);
+  }
+  const found = new Map<string, NonNullable<BannerChartSeries['distributions']>[number]>();
+  for (const row of series) {
+    for (const item of row.distributions || []) {
+      if (!found.has(item.name)) found.set(item.name, item);
+    }
+  }
+  return names.flatMap(name => {
+    const hit = found.get(name);
+    return hit ? [hit] : [];
+  });
+}
+
+/** Means charts stay off until the book carries the answers. */
+export function meansDistributionMissing(series: BannerChartSeries[]): boolean {
+  return seriesIsMeansMetric(series) && distributionsForSeries(series).length === 0;
+}
+
 /** Stub label for a mean row: drop the ", mean" suffix so the legend stays readable. */
 export function meanSeriesLabel(label: string): string {
   const raw = String(label || '').trim();

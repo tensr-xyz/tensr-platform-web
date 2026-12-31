@@ -6,6 +6,7 @@ import {
   snakeFromBannerSeries,
 } from './chart-banner-pictograph';
 import { distributionFromBannerSeries } from './chart-banner-distribution';
+import { withRecordedDistributions } from './recorded-distribution';
 
 const CASES: { name: string; series: BannerChartSeries[] }[] = [
   {
@@ -115,14 +116,16 @@ describe('TEN-146 C14 pictograph / dot / snake', () => {
 
 describe('TEN-146 C13/C14 histogram and box', () => {
   it.each(CASES.filter(item => item.series[0]?.valueKind === 'mean'))(
-    'builds histogram and box from means for $name',
+    'builds histogram and box from the answers for $name',
     ({ series }) => {
-      const hist = distributionFromBannerSeries(series, 'histogram', { title: 'Hist' });
-      const box = distributionFromBannerSeries(series, 'box', { title: 'Box' });
+      expect(distributionFromBannerSeries(series, 'histogram', { title: 'Hist' })).toBeNull();
+      const ready = withRecordedDistributions(series);
+      const hist = distributionFromBannerSeries(ready, 'histogram', { title: 'Hist' });
+      const box = distributionFromBannerSeries(ready, 'box', { title: 'Box' });
       expect(hist?.kind).toBe('histogram');
       expect(box?.kind).toBe('boxplot');
-      expect(chartFromBannerSeries(series, 'histogram')?.kind).toBe('histogram');
-      expect(chartFromBannerSeries(series, 'box')?.kind).toBe('boxplot');
+      expect(chartFromBannerSeries(ready, 'histogram')?.kind).toBe('histogram');
+      expect(chartFromBannerSeries(ready, 'box')?.kind).toBe('boxplot');
     }
   );
 });
@@ -185,7 +188,8 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
   });
 
   it('draws a bean wide enough to see on a means table', () => {
-    const chart = beanFromBannerSeries(spendByShift, { title: 'Beans' });
+    expect(beanFromBannerSeries(spendByShift, { title: 'Beans' })).toBeNull();
+    const chart = beanFromBannerSeries(withRecordedDistributions(spendByShift), { title: 'Beans' });
     expect(chart?.kind).toBe('bean');
     const widths =
       chart && chart.kind === 'bean'
@@ -195,10 +199,12 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
   });
 
   it('builds one histogram per group when the series is split', () => {
+    const ready = withRecordedDistributions(spendByShift);
     const panels = ['Early', 'Late', 'Night'].map(name => {
-      const panel = spendByShift.map(row => ({
+      const panel = ready.map(row => ({
         ...row,
         values: row.values.filter(item => item.name === name),
+        distributions: (row.distributions || []).filter(item => item.name === name),
       }));
       return chartFromBannerSeries(panel, 'histogram', { title: name });
     });

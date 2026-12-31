@@ -1,13 +1,20 @@
 /**
  * Histogram / box payloads from banner series (TEN-146 C13 / C14).
- * Means tables use Normal(mean, sd) summaries; categorical numeric scales use
+ * Means tables use the book distributions. Categorical numeric scales use
  * answer masses. Never keyed to a customer's column names.
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { densityFromMeanSd, parseScaleValue } from '@/lib/chart-banner-special';
-import { currencyUnitFromLabel, seriesIsMeansMetric } from '@/lib/chart-banner-means';
+import { parseScaleValue } from '@/lib/chart-banner-special';
+import {
+  currencyUnitFromLabel,
+  distributionsForSeries,
+  meansDistributionMissing,
+  seriesIsMeansMetric,
+} from '@/lib/chart-banner-means';
 import type { BannerChartSeries } from '@/lib/flow-survey';
+
+export { distributionsForSeries, meansDistributionMissing };
 
 export type BannerDistributionKind = 'histogram' | 'box';
 
@@ -30,88 +37,64 @@ function histogramSpendTitle(series: BannerChartSeries[], axisLabel?: string): s
   return unit ? `Spend (${unit})` : 'Spend';
 }
 
-/** Histogram bins from Normal(mean, sd) samples for a means table. */
-function histogramFromMeans(
+function histogramFromDistributions(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
-  const row = series[0];
-  if (!row) return null;
-  const columns = columnNames(series);
+  const columns = distributionsForSeries(series);
   if (!columns.length) return null;
-  // Pool group means into one shared scale so small-multiples stay comparable.
-  const samples: number[] = [];
-  for (const name of columns) {
-    const cell = cellAt(row, name);
-    if (!cell || !Number.isFinite(cell.value)) continue;
-    const curve = densityFromMeanSd(cell.value, cell.sd ?? cell.se ?? 0, { trimMin: 0 });
-    for (const point of curve) {
-      const copies = Math.max(1, Math.round(point.y * 20));
-      for (let i = 0; i < copies; i += 1) samples.push(point.x);
-    }
-  }
-  if (samples.length < 2) return null;
-  const min = Math.min(...samples);
-  const max = Math.max(...samples);
-  const binsCount = Math.min(12, Math.max(5, Math.round(Math.sqrt(samples.length))));
-  const width = (max - min) / binsCount || 1;
-  const bins = Array.from({ length: binsCount }, (_, i) => {
-    const start = min + i * width;
-    const end = start + width;
-    const count = samples.filter(value =>
-      i === binsCount - 1 ? value >= start && value <= end : value >= start && value < end
-    ).length;
-    return { start, end, count };
-  });
+  // One panel, or the whole table: the Total column is the file. A split panel has one column.
+  const chosen =
+    columns.length === 1
+      ? columns[0]!
+      : (columns.find(item => item.bannerId === 'total' || item.name === 'Total') ?? columns[0]!);
+  if (!chosen.bins.length) return null;
   return {
     kind: 'histogram',
     title: opts?.title || '',
-    // Histogram bins are spend values, not the group mean.
     x_label: histogramSpendTitle(series, opts?.axisLabel),
-    bins,
+    bins: chosen.bins.map(bin => ({ start: bin.start, end: bin.end, count: bin.count })),
     value_format: 'plain',
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
 }
 
-/** One boxplot group per banner column from mean ± sd. */
-function boxFromMeans(
+function boxFromDistributions(
   series: BannerChartSeries[],
   opts?: { title?: string; significanceNote?: string; axisLabel?: string }
 ): AnalysisReportChart | null {
   const row = series[0];
-  if (!row) return null;
-  const columns = columnNames(series);
-  if (!columns.length) return null;
-  const groups = columns
-    .map(name => {
-      const cell = cellAt(row, name);
-      if (!cell || !Number.isFinite(cell.value)) return null;
-      const mean = cell.value;
-      const sd = cell.sd ?? cell.se ?? Math.max(1, Math.abs(mean) * 0.15);
-      const lo = Math.max(0, mean - 3 * sd);
-      const hi = mean + 3 * sd;
-      return {
-        label: name,
-        min: lo,
-        q1: mean - 0.675 * sd,
-        median: mean,
-        q3: mean + 0.675 * sd,
-        max: hi,
-        outliers: [] as number[],
-        ...(typeof cell.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
-      };
-    })
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  if (!groups.length) return null;
+  const columns = distributionsForSeries(series);
+  if (!row || !columns.length) return null;
   return {
     kind: 'boxplot',
     title: opts?.title || '',
     y_label: opts?.axisLabel?.trim() || row.label || 'Mean',
-    groups,
+    groups: columns.map(item => ({
+      label: item.name,
+      min: item.box.min,
+      q1: item.box.q1,
+      median: item.box.median,
+      q3: item.box.q3,
+      max: item.box.max,
+      outliers: item.box.outliers || [],
+      n: item.n,
+    })),
     value_format: 'plain',
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
+}
+
+function quantileFromMass(items: { x: number; mass: number }[], quantile: number): number {
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  const total = sorted.reduce((sum, item) => sum + item.mass, 0);
+  const cutoff = total * quantile;
+  let seen = 0;
+  for (const item of sorted) {
+    seen += item.mass;
+    if (seen >= cutoff) return item.x;
+  }
+  return sorted[sorted.length - 1]?.x ?? 0;
 }
 
 /** Histogram from discrete answer masses (numeric scale labels). */
@@ -155,7 +138,9 @@ export function distributionFromBannerSeries(
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   if (seriesIsMeansMetric(series)) {
-    return kind === 'histogram' ? histogramFromMeans(series, opts) : boxFromMeans(series, opts);
+    return kind === 'histogram'
+      ? histogramFromDistributions(series, opts)
+      : boxFromDistributions(series, opts);
   }
   if (kind === 'histogram') return histogramFromMass(series, opts);
   // Box on a categorical table: treat answer codes as a single pooled sample per column.
@@ -175,17 +160,7 @@ export function distributionFromBannerSeries(
         })
         .filter((item): item is { x: number; mass: number } => Boolean(item));
       if (!xs.length) return null;
-      const samples: number[] = [];
-      const total = xs.reduce((sum, item) => sum + item.mass, 0);
-      for (const item of xs) {
-        const copies = Math.max(1, Math.round((item.mass / total) * 40));
-        for (let i = 0; i < copies; i += 1) samples.push(item.x);
-      }
-      samples.sort((a, b) => a - b);
-      const pick = (p: number) => {
-        const i = Math.min(samples.length - 1, Math.max(0, Math.round((samples.length - 1) * p)));
-        return samples[i]!;
-      };
+      const ordered = [...xs].sort((a, b) => a.x - b.x);
       const hasN = series.some(row => {
         const count = cellAt(row, name)?.n;
         return typeof count === 'number' && Number.isFinite(count);
@@ -193,11 +168,11 @@ export function distributionFromBannerSeries(
       const n = hasN ? xs.reduce((sum, item) => sum + item.mass, 0) : undefined;
       return {
         label: name,
-        min: samples[0]!,
-        q1: pick(0.25),
-        median: pick(0.5),
-        q3: pick(0.75),
-        max: samples[samples.length - 1]!,
+        min: ordered[0]!.x,
+        q1: quantileFromMass(xs, 0.25),
+        median: quantileFromMass(xs, 0.5),
+        q3: quantileFromMass(xs, 0.75),
+        max: ordered[ordered.length - 1]!.x,
         outliers: [] as number[],
         ...(n !== undefined ? { n } : {}),
       };
@@ -215,7 +190,11 @@ export function distributionFromBannerSeries(
 
 /** Why histogram / box should be disabled (categorical non-numeric stubs). */
 export function distributionKindsBlockedReason(series: BannerChartSeries[]): string | null {
-  if (seriesIsMeansMetric(series)) return null;
+  if (seriesIsMeansMetric(series)) {
+    return meansDistributionMissing(series)
+      ? 'Histogram and box need the answers for each banner column. This table has only the mean.'
+      : null;
+  }
   const numeric = series.filter(row => {
     const raw = String(row.label || '').trim();
     const cleaned = raw

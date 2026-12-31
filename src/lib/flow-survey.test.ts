@@ -1636,11 +1636,30 @@ describe('banner chart families, styling and small multiples', () => {
       expect(split.map(panel => panel.label)).toEqual(panels);
       expect(split.every(panel => panel.series.length === 1)).toBe(true);
       expect(split.every(panel => panel.series[0]!.values.length === 1)).toBe(true);
-      const box = chartFromBannerSeries(split[0]!.series, 'box', { title: panels[0] });
-      const hist = chartFromBannerSeries(split[0]!.series, 'histogram', { title: panels[0] });
       if (series[0]?.valueKind === 'mean') {
-        expect(box?.kind).toBe('boxplot');
-        expect(hist?.kind).toBe('histogram');
+        expect(chartFromBannerSeries(split[0]!.series, 'box', { title: panels[0] })).toBeNull();
+        const ready = smallMultipleSeries(
+          series.map(row => ({
+            ...row,
+            distributions: row.values.map(cell => ({
+              name: cell.name,
+              n: 5,
+              bins: [{ start: 1, end: 2, count: 5 }],
+              box: { min: 1, q1: 1.2, median: 1.5, q3: 1.8, max: 2 },
+              density: [
+                { x: 1, y: 0.1 },
+                { x: 2, y: 0.1 },
+              ],
+              values: [1, 1.2, 1.5, 1.8, 2],
+            })),
+          }))
+        );
+        expect(chartFromBannerSeries(ready[0]!.series, 'box', { title: panels[0] })?.kind).toBe(
+          'boxplot'
+        );
+        expect(
+          chartFromBannerSeries(ready[0]!.series, 'histogram', { title: panels[0] })?.kind
+        ).toBe('histogram');
       }
     }
   );

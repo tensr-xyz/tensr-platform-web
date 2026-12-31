@@ -103,6 +103,11 @@ import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
 import { chartViewSettingsKey } from '@/lib/chart-view-settings';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
+import {
+  forgetTableToOpen,
+  pendingTableToOpen,
+  rememberTableToOpen,
+} from '@/lib/pending-table-open';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
 import { VariablePreviewTrigger } from '@/components/flow/variable-preview-trigger';
 import { rememberTablePin, savePin } from '@/components/flow/report-pins';
@@ -2500,13 +2505,8 @@ export function TablesBuilder({
       })
       .catch(() => {});
     // A table picked on another file opens once that file is the one showing.
-    let pendingOpen = '';
-    try {
-      pendingOpen = window.sessionStorage.getItem(`tensr-open-table:${datasetId}`) || '';
-      window.sessionStorage.removeItem(`tensr-open-table:${datasetId}`);
-    } catch {
-      pendingOpen = '';
-    }
+    // Leave the id until that table opens. A remount must not fall back to the first table.
+    const pendingOpen = pendingTableToOpen(datasetId);
     // Metadata only — never open_first (that tabulated on the list and hit the 29s gateway).
     const firstPage = pendingOpen
       ? Promise.resolve({ specs: [] as SavedSpec[] })
@@ -2955,6 +2955,7 @@ export function TablesBuilder({
     // Sync draft keys to the opened table so the next effect pass does not mark dirty / rebuild.
     lastShape.current = tableShapeKey(String(stubColumn || ''), tableBannerKeys(refs));
     openSpecIdRef.current = String(spec?.id || '');
+    if (datasetId) forgetTableToOpen(datasetId, String(spec?.id || ''));
     setDirty(false);
     setNest(Boolean(spec?.nest_banners));
     const savedStats = Array.isArray(spec?.statistics)
@@ -3653,11 +3654,7 @@ export function TablesBuilder({
       return;
     }
     if (spec.dataset_id && spec.dataset_id !== datasetId && onFile && !spec.stale) {
-      try {
-        window.sessionStorage.setItem(`tensr-open-table:${spec.dataset_id}`, id);
-      } catch {
-        // Without storage the file still switches; its first table opens.
-      }
+      rememberTableToOpen(spec.dataset_id, id);
       onFile(spec.dataset_id);
       return;
     }

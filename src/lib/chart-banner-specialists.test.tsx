@@ -566,27 +566,42 @@ describe('TEN-170 C5/C6 nested specialists', () => {
     }
   });
 
-  it('means-only bean synthesises a distribution (not a flat dash)', () => {
+  it('means-only bean uses the recorded answers and stays off without them', () => {
     const means = meansGrid([['Monthly spend', [42, 38, 55]]], ['North', 'South', 'London']);
     expect(means[0]?.valueKind).toBe('mean');
-    const chart = beanFromBannerSeries(means);
+    expect(beanFromBannerSeries(means)).toBeNull();
+    const ready = means.map(row => ({
+      ...row,
+      distributions: row.values.map(cell => ({
+        name: cell.name,
+        n: 5,
+        bins: [{ start: cell.value - 2, end: cell.value + 2, count: 5 }],
+        box: {
+          min: cell.value - 2,
+          q1: cell.value - 1,
+          median: cell.value,
+          q3: cell.value + 1,
+          max: cell.value + 2,
+        },
+        density: [
+          { x: cell.value - 2, y: 0.1 },
+          { x: cell.value, y: 0.3 },
+          { x: cell.value + 2, y: 0.1 },
+        ],
+        values: [cell.value - 2, cell.value - 1, cell.value, cell.value + 1, cell.value + 2],
+      })),
+    }));
+    const chart = beanFromBannerSeries(ready);
     expect(chart?.kind).toBe('bean');
     if (chart?.kind !== 'bean') return;
     expect(chart.groups).toHaveLength(3);
-    expect(chart.groups.every(g => g.points.length >= 8)).toBe(true);
-    // Spread must vary; flat dashes were the QA fail on nested spend means.
-    expect(
-      Math.max(...chart.groups[0]!.points) - Math.min(...chart.groups[0]!.points)
-    ).toBeGreaterThan(0.5);
+    expect(chart.groups[0]!.points).toEqual([40, 41, 42, 43, 44]);
+    expect(chart.groups[0]!.median).toBe(42);
   });
 
-  it('means-only 2D histogram still returns counts', () => {
+  it('means-only 2D histogram stays off', () => {
     const means = meansGrid([['NPS', [7.2, 6.8, 8.1]]], ['A', 'B', 'C']);
     expect(means[0]?.valueKind).toBe('mean');
-    const chart = histogram2dFromBannerSeries(means);
-    expect(chart).not.toBeNull();
-    expect(chart?.kind).toBe('histogram_2d');
-    if (chart?.kind !== 'histogram_2d') return;
-    expect(chart.counts.flat().some(v => v > 0)).toBe(true);
+    expect(histogram2dFromBannerSeries(means)).toBeNull();
   });
 });

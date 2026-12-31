@@ -556,7 +556,7 @@ export type BannerChartValue = {
   se?: number;
   /** Respondent bitset for this cell, when the table still carries it. Used for real Venn overlaps. */
   bitset?: string;
-  /** SD from a paired means-table SD row (for density / violin on numeric stubs). */
+  /** SD from a paired means-table SD row (error bars). Distribution charts use `distributions`. */
   sd?: number;
   ciLow?: number;
   ciHigh?: number;
@@ -569,6 +569,26 @@ export type BannerChartSeries = {
   valueKind?: BannerChartValueKind;
   /** Source column for this stub row, when the book names one set per row. */
   column?: string;
+  /** Real answers per banner column, from the table book. */
+  distributions?: BannerColumnDistribution[];
+};
+
+/** One banner column's answers: bins, quartiles, density, and the values. */
+export type BannerColumnDistribution = {
+  name: string;
+  bannerId?: string;
+  n: number;
+  bins: { start: number; end: number; count: number }[];
+  box: {
+    min: number;
+    q1: number;
+    median: number;
+    q3: number;
+    max: number;
+    outliers?: number[];
+  };
+  density: { x: number; y: number }[];
+  values: number[];
 };
 
 /** Copy error-bar stats onto a chart value when the cell carries them. */
@@ -654,6 +674,83 @@ function sdLookupFromBook(rows: BannerRow[]): Map<string, Map<string, number>> {
  * Numeric means tables plot cell.mean on mean rows only — never the SD row or column base
  * (TEN-146 C15). Category tables still use column percent.
  */
+function distributionsFromBook(
+  book: Record<string, unknown>,
+  stub: string,
+  columns: BannerColumn[],
+  headingOf: (column: BannerColumn) => string
+): BannerColumnDistribution[] {
+  const blocks = Array.isArray(book.column_distributions) ? book.column_distributions : [];
+  const block = blocks.find(
+    item =>
+      item &&
+      typeof item === 'object' &&
+      String((item as { column?: string }).column || '') === stub
+  ) as { banners?: unknown[] } | undefined;
+  const banners = Array.isArray(block?.banners) ? block.banners : [];
+  if (!banners.length) return [];
+  const out: BannerColumnDistribution[] = [];
+  for (const column of columns) {
+    const hit = banners.find(
+      item =>
+        item &&
+        typeof item === 'object' &&
+        String((item as { banner_id?: string }).banner_id || '') === column.id
+    ) as Record<string, unknown> | undefined;
+    if (!hit) continue;
+    const bins = Array.isArray(hit.bins) ? hit.bins : [];
+    const density = Array.isArray(hit.density) ? hit.density : [];
+    const values = Array.isArray(hit.values) ? hit.values : [];
+    const box =
+      hit.box && typeof hit.box === 'object' ? (hit.box as Record<string, unknown>) : null;
+    if (!box || !bins.length) continue;
+    const num = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const min = num(box.min);
+    const q1 = num(box.q1);
+    const median = num(box.median);
+    const q3 = num(box.q3);
+    const max = num(box.max);
+    if (min == null || q1 == null || median == null || q3 == null || max == null) continue;
+    out.push({
+      name: headingOf(column),
+      bannerId: column.id,
+      n: typeof hit.n === 'number' && Number.isFinite(hit.n) ? hit.n : values.length,
+      bins: bins.flatMap(bin => {
+        if (!bin || typeof bin !== 'object') return [];
+        const row = bin as Record<string, unknown>;
+        const start = num(row.start);
+        const end = num(row.end);
+        const count = num(row.count);
+        return start == null || end == null || count == null ? [] : [{ start, end, count }];
+      }),
+      box: {
+        min,
+        q1,
+        median,
+        q3,
+        max,
+        outliers: Array.isArray(box.outliers)
+          ? box.outliers.filter(
+              (item): item is number => typeof item === 'number' && Number.isFinite(item)
+            )
+          : [],
+      },
+      density: density.flatMap(point => {
+        if (!point || typeof point !== 'object') return [];
+        const row = point as Record<string, unknown>;
+        const x = num(row.x);
+        const y = num(row.y);
+        return x == null || y == null ? [] : [{ x, y: Math.max(0, y) }];
+      }),
+      values: values.filter(
+        (item): item is number => typeof item === 'number' && Number.isFinite(item)
+      ),
+    });
+  }
+  return out;
+}
+
 export function chartSeriesFromBook(book: Record<string, unknown> | null): BannerChartSeries[] {
   if (!book) return [];
   const allRows = ((book.rows as BannerRow[]) || []).filter(row => row && row.label);
@@ -689,9 +786,15 @@ export function chartSeriesFromBook(book: Record<string, unknown> | null): Banne
       .map(row => {
         const stub = String(row.column || '').trim();
         const sdForStub = stub ? sdLookup.get(stub) : undefined;
+        const distributions = distributionsFromBook(book, stub, columnsForMeans, column =>
+          paired && column.letter_slot
+            ? bannerHeading({ ...column, letter_slot: undefined })
+            : bannerHeading(column)
+        );
         return {
           label: paired ? stubRowHeading(row) : meanSeriesLabel(String(row.label)),
           valueKind: 'mean' as const,
+          ...(distributions.length ? { distributions } : {}),
           values: columnsForMeans.map(column => {
             const found = (row.cells || []).find(item => item.banner_id === column.id);
             const raw =
@@ -961,9 +1064,11 @@ export function smallMultipleSeries(
       const letter = cell?.letter?.trim();
       const n = cell?.n;
       const valueKind = (row as BannerChartSeries & { valueKind?: BannerChartValueKind }).valueKind;
+      const distributions = (row.distributions || []).filter(item => item.name === name);
       return {
         label: row.label,
         ...(valueKind ? { valueKind } : {}),
+        ...(distributions.length ? { distributions } : {}),
         values: [
           {
             name,
