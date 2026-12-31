@@ -2791,6 +2791,66 @@ describe('TEN-146 live chart layout', () => {
     unmount();
   });
 
+  it.each([
+    {
+      groups: ['East', 'West', 'South'],
+      means: [12.4, 18.1, 9.6],
+    },
+    {
+      groups: ['Total', 'North', 'Midlands', 'South', 'London'],
+      means: [21.5, 19.2, 17.8, 22.4, 28.0],
+    },
+    {
+      groups: ['Wave A', 'Wave B', 'Wave C', 'Wave D'],
+      means: [4.2, 5.1, 4.8, 6.0],
+    },
+  ])('draws a radar panel for each means group ($groups)', ({ groups, means }) => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Mean',
+        valueKind: 'mean',
+        values: groups.map((name, index) => ({ name, value: means[index]!, n: 40 + index })),
+      },
+    ];
+    const { container, unmount } = render(<TableBars series={series} axisLabel="Spend" />);
+    pick('Radar');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    const panels = Array.from(container.querySelectorAll('[data-chart-kind="radar"]'));
+    expect(panels).toHaveLength(groups.length);
+    for (const panel of panels) {
+      const axes = Array.from(panel.querySelectorAll('[data-radar-axis]')).map(
+        node => node.getAttribute('data-radar-axis') || ''
+      );
+      expect(axes).toEqual(groups);
+      const hover = Array.from(panel.querySelectorAll('title'))
+        .map(node => node.textContent || '')
+        .join(' ');
+      for (const mean of means) expect(hover).toContain(String(mean));
+    }
+    unmount();
+  });
+
+  it('keeps answer axes on each radar panel when the stub has several rows', () => {
+    const rows: [string, number[]][] = [
+      ['Low', [10, 20, 30, 15]],
+      ['Mid', [40, 35, 25, 30]],
+      ['High', [50, 45, 45, 55]],
+    ];
+    const groups = ['North', 'South', 'East', 'West'];
+    const { container, unmount } = render(<TableBars series={banner(rows, groups)} />);
+    pick('Radar');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    const panels = Array.from(container.querySelectorAll('[data-chart-kind="radar"]'));
+    expect(panels).toHaveLength(groups.length);
+    for (const panel of panels) {
+      const axes = Array.from(panel.querySelectorAll('[data-radar-axis]')).map(
+        node => node.getAttribute('data-radar-axis') || ''
+      );
+      expect(axes).toEqual(rows.map(row => row[0]));
+    }
+    unmount();
+  });
+
   it('uses a saved default style on the next chart', () => {
     window.localStorage.clear();
     const first = render(<TableBars series={seriesFor(['Alpha', 'Beta'])} />);
