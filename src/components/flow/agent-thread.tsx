@@ -78,6 +78,7 @@ import {
   outputChecks,
   hasSummaryTable,
   isAnalysisPending,
+  isClientStub,
   threadProseText,
   isClientDeckResult,
   analysisReportHref,
@@ -706,6 +707,14 @@ export function useAgentThread({
               setAnswer(nextAnswer);
               setTurn(next);
               setDownloads(downloadEntries(next));
+              if (clientDeckStillPending(next)) {
+                setRunBusy(true);
+                setStatus('Still working…');
+              } else {
+                setSteps(replyLines(next));
+                setRunBusy(false);
+                setStatus(null);
+              }
               if (watchToken === turnTokenRef.current) {
                 setNextSteps(
                   nextStepsForResult(
@@ -1438,7 +1447,14 @@ export function useAgentThread({
             }
             setPlan(pending ? restoredTurn : null);
             setTurn(pending ? null : restoredTurn);
-            setSteps(stepLines(last?.steps));
+            setSteps(
+              restoredTurn &&
+                !pending &&
+                isClientDeckResult(restoredTurn.tool_results) &&
+                !clientDeckStillPending(restoredTurn)
+                ? replyLines(restoredTurn)
+                : stepLines(last?.steps)
+            );
             setAwayNote(false);
             setNextSteps(
               restoredTurn && !pending
@@ -1515,12 +1531,14 @@ export function useAgentThread({
                     )
                   );
                   setDownloads(downloadEntries(result));
-                  setStatus(null);
-                  setRunBusy(false);
+                  const deckPending = clientDeckStillPending(result);
+                  setStatus(deckPending ? 'Still working…' : null);
+                  setRunBusy(deckPending);
                   setPanelOpen(
                     outputCardReady(result, false) && !isClientDeckResult(result.tool_results)
                   );
                 });
+                if (clientDeckStillPending(result)) startDeckWatch(result, turnToken);
               })
               .catch(err => {
                 if (
@@ -1542,7 +1560,12 @@ export function useAgentThread({
                 if (turnToken === turnTokenRef.current) sendingRef.current = false;
               });
           }
-          if (restoredTurn && !pending && clientDeckStillPending(restoredTurn)) {
+          if (
+            restoredTurn &&
+            !pending &&
+            !restoredUnfinished &&
+            clientDeckStillPending(restoredTurn)
+          ) {
             const watchToken = ++turnTokenRef.current;
             void import('@/lib/client-deck-job').then(
               async ({ resolvePendingClientDeckInResponse }) => {
@@ -1592,6 +1615,11 @@ export function useAgentThread({
                   setPanelOpen(
                     outputCardReady(resolved, false) && !isClientDeckResult(resolved.tool_results)
                   );
+                  if (!clientDeckStillPending(resolved)) {
+                    setSteps(replyLines(resolved));
+                    setRunBusy(false);
+                    setStatus(null);
+                  }
                 });
                 onFinishedRef.current?.(resolved);
                 if (clientDeckStillPending(resolved)) {
@@ -1754,7 +1782,7 @@ export function useAgentThread({
   const lead = displayLead(answer, toolResults);
   const proseRaw = lead;
   const hasLandedOutput =
-    Boolean(lead) ||
+    (Boolean(lead) && !isClientStub(lead.trim())) ||
     structuredTables.length > 0 ||
     resultCharts.length > 0 ||
     Boolean(resultView.duplication) ||
@@ -2385,7 +2413,7 @@ export function AgentThreadColumn({
               standoutCompareAudienceLabel={standoutCompareAudience || undefined}
               askOnly={asker}
             />
-          ) : thread.prose || thread.lead ? (
+          ) : thread.prose || (thread.lead && !isClientStub(thread.lead.trim())) ? (
             thread.prose ? (
               <FlowMarkdown className="chat-prose">{thread.prose}</FlowMarkdown>
             ) : (

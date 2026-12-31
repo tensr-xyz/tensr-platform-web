@@ -4,7 +4,7 @@
  * and does not rewrite the answer from the model text or the user's wording.
  */
 
-import { displayFooter, displayLead, displayTitle } from '@/lib/api-result-copy';
+import { displayLead, displayTitle } from '@/lib/api-result-copy';
 import { analysisDisplayName } from '@/lib/analysis-definitions';
 import { exclusionCopy } from '@/lib/format-agent-analysis-report';
 
@@ -160,7 +160,7 @@ export const UNFINISHED_TURN_ANSWER =
 export const RUN_TOOK_TOO_LONG_ANSWER =
   'This took much longer than it should and did not produce a table. Try it again, or narrow the audience or the questions.';
 
-function isClientStub(text: string): boolean {
+export function isClientStub(text: string): boolean {
   return (
     text === EMPTY_TURN_ANSWER || text === CONTINUING_TURN_ANSWER || text === UNFINISHED_TURN_ANSWER
   );
@@ -173,11 +173,6 @@ export function readableTurnAnswer(
   results?: { summary?: Record<string, unknown> | null; result?: Record<string, unknown> }[]
 ): string {
   return displayLead(typeof text === 'string' ? text : '', results);
-}
-
-export function visibleTurnAnswer(status: string | undefined, text: string): string {
-  if (status === 'awaiting_approval') return '';
-  return readableTurnAnswer(status, text);
 }
 
 export function threadProseText(
@@ -204,19 +199,7 @@ export function isProcedurePlaceholder(_text: string): boolean {
   return false;
 }
 
-export function isInvalidContractLead(_text: string): boolean {
-  return false;
-}
-
-export function isToolsRanDenial(_text: string): boolean {
-  return false;
-}
-
 export function isDeferredResultProse(_text: string): boolean {
-  return false;
-}
-
-export function isBlandAnswer(_text: string): boolean {
   return false;
 }
 
@@ -241,14 +224,6 @@ export function outputTakeaway(answer: string): string {
   return typeof answer === 'string' ? answer : '';
 }
 
-export function outputBaseClause(results: ToolResult[] | undefined, _answer: string): string {
-  return displayFooter(results);
-}
-
-export function outputBaseNote(_answer: string): string {
-  return '';
-}
-
 /** The statistic the API stamped on the result. */
 export function outputStat(results: ToolResult[] | undefined, _answer: string, _skip = ''): string {
   for (const item of analysisItems(results)) {
@@ -260,18 +235,6 @@ export function outputStat(results: ToolResult[] | undefined, _answer: string, _
 
 export function titledWithQuestion(title: string, _columns: QuestionLabel[] = []): string {
   return typeof title === 'string' ? title : '';
-}
-
-export function withoutResultTokens(answer: string): string {
-  return typeof answer === 'string' ? answer : '';
-}
-
-export function answerWithoutBase(answer: string): string {
-  return typeof answer === 'string' ? answer : '';
-}
-
-export function withoutStrayEnding(text: string): string {
-  return typeof text === 'string' ? text : '';
 }
 
 export function restoreListBreaks(text: string): string {
