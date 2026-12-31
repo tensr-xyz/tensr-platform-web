@@ -281,6 +281,7 @@ export function bubbleFromBannerSeries(
       label: item.name,
       always_label: true as const,
       weight: finiteN(item) ?? Math.max(0.1, Math.abs(item.value)),
+      ...(finiteN(item) !== undefined ? { n: finiteN(item) } : {}),
     }));
     return {
       kind: 'scatter',
@@ -310,6 +311,7 @@ export function bubbleFromBannerSeries(
           group: name,
           always_label: true as const,
           weight: finiteN(cell) ?? Math.max(0.1, Math.abs(cell?.value ?? 0)),
+          ...(finiteN(cell) !== undefined ? { n: finiteN(cell) } : {}),
         };
       })
     );
@@ -338,6 +340,7 @@ export function bubbleFromBannerSeries(
       label: row.label,
       always_label: true as const,
       weight: finiteN(sizeCell) ?? Math.max(0.1, Math.abs(xCell?.value ?? 0)),
+      ...(finiteN(sizeCell) !== undefined ? { n: finiteN(sizeCell) } : {}),
     };
   });
   return {

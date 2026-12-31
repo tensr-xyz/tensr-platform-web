@@ -146,6 +146,8 @@ export type AnalysisReportChart =
         /** Colour + legend category (cluster / segment). */
         group?: string;
         weight?: number;
+        /** Cell count for the hover tip. Absent when the table has no n. */
+        n?: number;
         /** The reader's own groups: always named on the map, nudged clear of others, never left off. */
         always_label?: boolean;
       }[];

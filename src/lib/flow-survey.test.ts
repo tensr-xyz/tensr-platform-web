@@ -537,6 +537,18 @@ describe('flow survey grid', () => {
       category_fills: ['#CFCFCB', '#1E6B58'],
     });
 
+    const counted = chartFromBannerSeries(
+      series.map(row => ({
+        ...row,
+        values: row.values.map((cell, index) => ({ ...cell, n: 40 + index * 10 })),
+      })),
+      'ranked'
+    );
+    // Ranked reads the first banner column. Both rows carry that column's n.
+    expect(counted && 'series' in counted ? counted.series[0]?.counts : undefined).toEqual([
+      40, 40,
+    ]);
+
     const pie = chartFromBannerSeries(series, 'pie', { title: 'Awareness' });
     expect(pie).toEqual({
       kind: 'pie',

@@ -439,7 +439,13 @@ export function mapValueRange(values: number[]): { min: number; max: number } {
 
 export function mapFromBannerSeries(
   series: BannerChartSeries[],
-  opts?: { title?: string; significanceNote?: string; focusLabel?: string; axisLabel?: string }
+  opts?: {
+    title?: string;
+    significanceNote?: string;
+    focusLabel?: string;
+    axisLabel?: string;
+    keepOutline?: boolean;
+  }
 ): AnalysisReportChart | null {
   const places = placesFromBannerSeries(series, { focusLabel: opts?.focusLabel });
   if (!places.length) return null;
@@ -505,7 +511,7 @@ export function mapFromBannerSeries(
       letter: hit?.letter,
       matched: Boolean(hit),
     };
-  }).filter(path => !anyMatched || path.matched);
+  }).filter(path => opts?.keepOutline || !anyMatched || path.matched);
 
   return {
     kind: 'map',
@@ -583,7 +589,13 @@ export function groupMapChartRegions(
 export function mapChartFromBannerSeries(
   series: BannerChartSeries[],
   kind: BannerMapKind,
-  opts?: { title?: string; significanceNote?: string; focusLabel?: string; axisLabel?: string }
+  opts?: {
+    title?: string;
+    significanceNote?: string;
+    focusLabel?: string;
+    axisLabel?: string;
+    keepOutline?: boolean;
+  }
 ): AnalysisReportChart | null {
   if (kind !== 'map') return null;
   return mapFromBannerSeries(series, opts);

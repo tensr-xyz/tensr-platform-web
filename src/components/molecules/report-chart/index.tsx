@@ -1025,9 +1025,19 @@ function ChartBody({
               const dimmed =
                 focus != null && focus !== pointKey && (group ? focus !== `group:${group}` : true);
               const pickable = interactive && !colourByGroup && Boolean(pointName);
-              const tip = [pointName || group, group && pointName ? group : '']
-                .filter(Boolean)
-                .join(' · ');
+              const tip =
+                chart.kind === 'scatter' && (chart.point_size === 'weight' || 'n' in p)
+                  ? pointTip(
+                      pointName || group,
+                      group && pointName ? group : undefined,
+                      p.y,
+                      Boolean(group && pointName),
+                      'n' in p ? p.n : undefined,
+                      valueFormatOf(chart)
+                    )
+                  : [pointName || group, group && pointName ? group : '']
+                      .filter(Boolean)
+                      .join(' · ');
               return (
                 <g
                   key={i}

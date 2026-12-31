@@ -825,6 +825,29 @@ describe('TableBars small multiples', () => {
     }
   );
 
+  it.each([
+    ['London', 'South East', 'North West', 'Scotland'],
+    ['North', 'Midlands', 'South', 'London'],
+    ['Yorkshire', 'Wales', 'Northern Ireland'],
+  ])('draws the whole UK on each map panel (%s)', (...groups) => {
+    const series = banner(
+      [
+        ['Satisfied', groups.map((_, index) => 40 + index)],
+        ['Dissatisfied', groups.map((_, index) => 20 + index)],
+      ],
+      groups
+    );
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Map');
+    pick('Small multiples');
+    const panels = Array.from(container.querySelectorAll('svg[data-chart-kind="map"]'));
+    expect(panels).toHaveLength(groups.length);
+    for (const panel of panels) {
+      expect(panel.querySelectorAll('[data-map-region]').length).toBeGreaterThan(1);
+    }
+    unmount();
+  });
+
   it('keeps Small multiples off until there are two groups (single-row means can split)', () => {
     const { unmount } = render(
       <TableBars series={banner([['Only', [10, 20]]], ['East', 'West'])} />
@@ -2778,5 +2801,97 @@ describe('TEN-146 live chart layout', () => {
     expect(second.container.querySelector('[data-chart-kind="bar_horizontal"]')).toBeTruthy();
     second.unmount();
     window.localStorage.clear();
+  });
+
+  it('pins a note to the bar category, not the series name', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const series = banner(
+      [
+        ['Satisfied', [44, 51, 39]],
+        ['Neutral', [30, 28, 33]],
+      ],
+      ['North', 'South', 'London']
+    );
+    const { container, unmount } = render(<TableBars series={series} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Bar to pin a note to' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'South' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note to pin' }), {
+      target: { value: 'Watch South' },
+    });
+    pick('Pin note');
+    expect(container.querySelector('[data-chart-pin="South"]')?.textContent).toContain(
+      'Watch South'
+    );
+    unmount();
+  });
+
+  it.each([
+    {
+      name: 'satisfaction by region',
+      series: banner(
+        [
+          ['Satisfied', [44, 51]],
+          ['Neutral', [30, 28]],
+        ],
+        ['North', 'South']
+      ).map(row => ({
+        ...row,
+        values: row.values.map((cell, index) => ({ ...cell, n: 80 + index * 20 })),
+      })),
+    },
+    {
+      name: 'brand by wave',
+      series: banner(
+        [
+          ['Aware', [60, 55]],
+          ['Prefer', [22, 25]],
+        ],
+        ['Wave 1', 'Wave 2']
+      ).map(row => ({
+        ...row,
+        values: row.values.map((cell, index) => ({ ...cell, n: 120 + index * 15 })),
+      })),
+    },
+  ])('shows label, value and n on ranked and bubble hover ($name)', ({ series }) => {
+    const ranked = render(<TableBars series={series} />);
+    pick('Ranked');
+    const rankedTips = Array.from(ranked.container.querySelectorAll('title')).map(
+      node => node.textContent || ''
+    );
+    expect(rankedTips.some(tip => tip.includes(series[0]!.label) && /n \d/.test(tip))).toBe(true);
+    ranked.unmount();
+
+    const bubble = render(<TableBars series={series} />);
+    pick('Bubble');
+    const bubbleTips = Array.from(bubble.container.querySelectorAll('title')).map(
+      node => node.textContent || ''
+    );
+    expect(
+      bubbleTips.some(tip => tip.includes(series[0]!.label) && /: /.test(tip) && /n \d/.test(tip))
+    ).toBe(true);
+    bubble.unmount();
+  });
+
+  it.each([
+    'How satisfied are you with the wait at the counter today?',
+    'Which of these brands did you buy in the last four weeks?',
+    'Please say how likely you are to recommend this shop to a friend',
+  ])('keeps a 60-character label readable on hover (%s)', label => {
+    const long = label.padEnd(60, '.').slice(0, 60);
+    expect(long).toHaveLength(60);
+    const { container, unmount } = render(
+      <TableBars
+        series={single([
+          [long, 42],
+          ['Short', 18],
+        ])}
+      />
+    );
+    const titles = Array.from(container.querySelectorAll('title')).map(
+      node => node.textContent || ''
+    );
+    const shown = container.textContent || '';
+    expect(shown.includes(long) || titles.includes(long)).toBe(true);
+    unmount();
   });
 });
