@@ -4,7 +4,7 @@
  */
 import { render } from '@testing-library/react';
 import { ReportChart } from './index';
-import { sankeyStageLabels } from './report-chart-sankey';
+import { sankeyHoverText, sankeyStageLabels } from './report-chart-sankey';
 import { sankeyFromBannerSeries } from '@/lib/chart-banner-specialists';
 import type { BannerChartSeries } from '@/lib/flow-survey';
 
@@ -179,6 +179,55 @@ describe('TEN-170 C1 Sankey readable labels + routing check', () => {
     const stages = sankeyStageLabels(chart);
     expect(stages.source).toMatch(/Visit frequency/i);
     expect(stages.target).toMatch(/Satisfaction/i);
+  });
+
+  it.each([
+    {
+      nodes: [
+        { id: 's:Alpha', name: 'Alpha' },
+        { id: 's:Beta', name: 'Beta' },
+        { id: 't:Quiet answer', name: 'Quiet answer' },
+        { id: 't:Loud answer', name: 'Loud answer' },
+      ],
+      links: [
+        { source: 's:Alpha', target: 't:Quiet answer', value: 12 },
+        { source: 's:Alpha', target: 't:Loud answer', value: 5 },
+        { source: 's:Beta', target: 't:Quiet answer', value: 7 },
+      ],
+      node: 'Alpha: 17 · n 17',
+      flow: 'Alpha → Quiet answer: 12 · n 12',
+    },
+    {
+      nodes: [
+        { id: 's:North depot', name: 'North depot' },
+        { id: 't:Returned', name: 'Returned' },
+      ],
+      links: [{ source: 's:North depot', target: 't:Returned', value: 3.5 }],
+      node: 'North depot: 3.5 · n 3.5',
+      flow: 'North depot → Returned: 3.5 · n 3.5',
+    },
+  ])('puts the label, value and n on each Sankey hover (%#)', ({ nodes, links, node, flow }) => {
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'sankey',
+          title: 'Stage → Outcome',
+          source_label: 'Stage',
+          target_label: 'Outcome',
+          nodes,
+          links,
+        }}
+        density="comfortable"
+      />
+    );
+    const titles = [...container.querySelectorAll('[data-chart-kind="sankey"] title')].map(
+      el => el.textContent || ''
+    );
+    expect(titles).toEqual(expect.arrayContaining([node, flow]));
+    for (const title of titles) {
+      expect(title).toMatch(/: .+ · n [\d,.]+$/);
+    }
+    expect(sankeyHoverText('Alpha', 17)).toBe('Alpha: 17 · n 17');
   });
 
   it('fails-if unsuitable: single-column table still blocked for Sankey', () => {

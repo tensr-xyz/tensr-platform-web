@@ -11,6 +11,18 @@ function formatFlow(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatHoverCount(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  return Number.isInteger(value) ? value.toLocaleString('en-GB') : value.toFixed(1);
+}
+
+/** Hover text for a node or a flow: the label, the drawn value, and n. */
+export function sankeyHoverText(label: string, value: number, n: number = value): string {
+  const count = formatHoverCount(n);
+  const tip = `${label}: ${formatFlow(value)}`;
+  return count ? `${tip} · n ${count}` : tip;
+}
+
 /** Prefer explicit labels; fall back to parsing "A → B" from the title. */
 export function sankeyStageLabels(chart: SankeyChart): {
   source: string;
@@ -42,6 +54,7 @@ function FittedNodeLabel({
   widthPt,
   heightPt,
   fontPt,
+  hover,
 }: {
   text: string;
   x: number;
@@ -50,6 +63,7 @@ function FittedNodeLabel({
   widthPt: number;
   heightPt: number;
   fontPt: number;
+  hover: string;
 }) {
   const fitted = fitText(text, {
     widthPt: Math.max(24, widthPt),
@@ -69,7 +83,7 @@ function FittedNodeLabel({
       style={{ fontSize: fitted.fontSizePt }}
       data-sankey-label={text}
     >
-      {fitted.truncated ? <title>{text}</title> : null}
+      <title>{hover}</title>
       {fitted.lines.map((line, index) => (
         <tspan key={`${line}-${index}`} x={x} dy={index === 0 ? 0 : lineH}>
           {line}
@@ -182,11 +196,14 @@ export function renderSankeyChart(
       `C ${mid} ${ty0 + targetH}, ${mid} ${sy0 + sourceH}, ${x0} ${sy0 + sourceH}`,
       'Z',
     ].join(' ');
+    const sourceName = nameById.get(link.source) || link.source;
+    const targetName = nameById.get(link.target) || link.target;
     return [
       {
         d,
         color: seriesFill[index % seriesFill.length],
         key: `${link.source}-${link.target}-${index}`,
+        hover: sankeyHoverText(`${sourceName} → ${targetName}`, link.value),
       },
     ];
   });
@@ -223,12 +240,17 @@ export function renderSankeyChart(
         {stages.target ? `Answered · ${stages.target}` : 'Answered'}
       </text>
       {linkPaths.map(link => (
-        <path key={link.key} d={link.d} fill={link.color} fillOpacity={0.45} stroke="none" />
+        <path key={link.key} d={link.d} fill={link.color} fillOpacity={0.45} stroke="none">
+          <title>{link.hover}</title>
+        </path>
       ))}
       {leftIds.map((id, index) => {
         const band = leftBand.get(id);
         if (!band) return null;
         const label = leftTexts[index] || nameById.get(id) || id;
+        const name = nameById.get(id) || id;
+        const value = outFlow.get(id) ?? 0;
+        const hover = sankeyHoverText(name, value);
         const bandH = Math.max(fontPt * 1.2, band.y1 - band.y0);
         return (
           <g key={id}>
@@ -239,7 +261,9 @@ export function renderSankeyChart(
               height={Math.max(1, band.y1 - band.y0)}
               fill={seriesFill[index % seriesFill.length]}
               rx={1}
-            />
+            >
+              <title>{hover}</title>
+            </rect>
             <FittedNodeLabel
               text={label}
               x={leftX - 6}
@@ -248,6 +272,7 @@ export function renderSankeyChart(
               widthPt={SK_PL - 10}
               heightPt={bandH}
               fontPt={fontPt}
+              hover={hover}
             />
           </g>
         );
@@ -256,6 +281,9 @@ export function renderSankeyChart(
         const band = rightBand.get(id);
         if (!band) return null;
         const label = rightTexts[index] || nameById.get(id) || id;
+        const name = nameById.get(id) || id;
+        const value = inFlow.get(id) ?? 0;
+        const hover = sankeyHoverText(name, value);
         const bandH = Math.max(fontPt * 1.2, band.y1 - band.y0);
         return (
           <g key={id}>
@@ -266,7 +294,9 @@ export function renderSankeyChart(
               height={Math.max(1, band.y1 - band.y0)}
               fill={seriesFill[index % seriesFill.length]}
               rx={1}
-            />
+            >
+              <title>{hover}</title>
+            </rect>
             <FittedNodeLabel
               text={label}
               x={rightX + nodeW + 6}
@@ -275,6 +305,7 @@ export function renderSankeyChart(
               widthPt={SK_PR - 10}
               heightPt={bandH}
               fontPt={fontPt}
+              hover={hover}
             />
           </g>
         );
