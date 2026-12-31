@@ -676,6 +676,8 @@ export type AnalysisReport = {
     rows_used: number;
     rows_excluded: number;
     missing_selected?: number;
+    not_asked_selected?: number;
+    not_asked_sentence?: string;
     zero_or_missing_weight?: number;
     filtered_out?: number;
     other?: number;
