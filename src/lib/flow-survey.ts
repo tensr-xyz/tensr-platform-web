@@ -1201,6 +1201,16 @@ export function chartFromBannerSeries(
       values: series.map(row =>
         columns.map(name => row.values.find(item => item.name === name)?.value ?? 0)
       ),
+      ...(series.some(row => row.values.some(item => typeof item.n === 'number'))
+        ? {
+            counts: series.map(row =>
+              columns.map(name => {
+                const n = row.values.find(item => item.name === name)?.n;
+                return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+              })
+            ),
+          }
+        : {}),
       ...(letters.some(row => row.some(Boolean)) ? { letters } : {}),
       data_labels: true,
       ...(significance_note ? { significance_note } : {}),

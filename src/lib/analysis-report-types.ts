@@ -207,6 +207,7 @@ export type AnalysisReportChart =
         q3: number;
         max: number;
         outliers?: number[];
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({
@@ -245,7 +246,7 @@ export type AnalysisReportChart =
       title: string;
       x_label: string;
       y_label: string;
-      series: { name: string; points: { x: number; y: number }[] }[];
+      series: { name: string; points: { x: number; y: number }[]; n?: number }[];
     } & ChartAxisHints)
   | ({
       kind: 'violin';
@@ -259,6 +260,7 @@ export type AnalysisReportChart =
         q3: number;
         max: number;
         density: { y: number; width: number }[];
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({
@@ -288,7 +290,7 @@ export type AnalysisReportChart =
       kind: 'radar';
       title: string;
       axes: string[];
-      series: { name: string; values: number[] }[];
+      series: { name: string; values: number[]; counts?: number[] }[];
     } & ChartAxisHints)
   | ({
       kind: 'heatmap';
@@ -301,6 +303,8 @@ export type AnalysisReportChart =
       rows: string[];
       /** values[row][column] */
       values: number[][];
+      /** counts[row][column] for hover tips. */
+      counts?: number[][];
       /** letters[row][column] from the same test as the table. */
       letters?: string[][];
     } & ChartAxisHints)
@@ -353,6 +357,7 @@ export type AnalysisReportChart =
         name: string;
         values: number[];
         letters?: string[];
+        counts?: number[];
       }[];
     } & ChartAxisHints)
   | ({
@@ -540,6 +545,7 @@ export type AnalysisReportChart =
         points: number[];
         density: { y: number; width: number }[];
         median: number;
+        n?: number;
       }[];
     } & ChartAxisHints)
   | ({

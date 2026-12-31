@@ -269,6 +269,9 @@ describe('banner special chart payloads', () => {
     expect(chart.series.map(item => item.name)).toEqual(series[0]!.values.map(item => item.name));
     chart.series.forEach((item, columnIndex) => {
       expect(item.values).toEqual(series.map(row => row.values[columnIndex]!.value));
+      if (series.some(row => typeof row.values[columnIndex]?.n === 'number')) {
+        expect(item.counts).toEqual(series.map(row => row.values[columnIndex]!.n ?? 0));
+      }
     });
   });
 
@@ -277,9 +280,13 @@ describe('banner special chart payloads', () => {
     expect(chart?.kind).toBe('density');
     if (!chart || chart.kind !== 'density') return;
     expect(chart.series.map(item => item.name)).toEqual(series[0]!.values.map(item => item.name));
-    chart.series.forEach(item => {
+    chart.series.forEach((item, columnIndex) => {
       expect(item.points.length).toBeGreaterThan(2);
       expect(item.points.every(point => point.y >= 0)).toBe(true);
+      const expected = series.reduce((sum, row) => sum + (row.values[columnIndex]?.n ?? 0), 0);
+      if (series.some(row => typeof row.values[columnIndex]?.n === 'number')) {
+        expect(item.n).toBe(expected);
+      }
     });
   });
 
@@ -290,10 +297,14 @@ describe('banner special chart payloads', () => {
     expect(chart.groups.map(group => group.label)).toEqual(
       series[0]!.values.map(item => item.name)
     );
-    chart.groups.forEach(group => {
+    chart.groups.forEach((group, columnIndex) => {
       expect(group.density.length).toBeGreaterThan(2);
       expect(group.min).toBeLessThanOrEqual(group.median);
       expect(group.median).toBeLessThanOrEqual(group.max);
+      const expected = series.reduce((sum, row) => sum + (row.values[columnIndex]?.n ?? 0), 0);
+      if (series.some(row => typeof row.values[columnIndex]?.n === 'number')) {
+        expect(group.n).toBe(expected);
+      }
     });
   });
 

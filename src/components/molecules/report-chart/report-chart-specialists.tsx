@@ -523,7 +523,9 @@ function BeanChart({
               <circle key={pi} cx={cx} cy={yScale(p)} r={1.5} fill={INK} opacity={0.45} />
             ))}
             <text x={cx} y={height - 14} textAnchor="middle" fill={MUTED} fontSize={10}>
-              <title>{`${group.label} · ${group.points.length}`}</title>
+              <title>{`${group.label} · median ${group.median}${
+                typeof group.n === 'number' ? ` · n ${group.n}` : ''
+              }`}</title>
               {fitLabel(group.label, { widthPt: slot, fontPt: 10 }).text}
             </text>
           </g>

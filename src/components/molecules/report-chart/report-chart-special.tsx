@@ -221,7 +221,7 @@ export function renderRadarChart(
                     item.name,
                     item.values[index] ?? 0,
                     true,
-                    undefined,
+                    item.counts?.[index],
                     valueFormatOf(chart)
                   )}
                 </title>

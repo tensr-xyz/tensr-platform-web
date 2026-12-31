@@ -14,6 +14,14 @@ function finiteN(cell: BannerChartValue | undefined): number | undefined {
   return typeof cell?.n === 'number' && Number.isFinite(cell.n) ? cell.n : undefined;
 }
 
+function columnN(series: BannerChartSeries[], column: string): number | undefined {
+  const counts = series.map(row => finiteN(cellAt(row, column)));
+  if (!counts.some(n => n !== undefined)) return undefined;
+  let total = 0;
+  for (const n of counts) total += n ?? 0;
+  return total;
+}
+
 function columnNames(series: BannerChartSeries[]): string[] {
   const names: string[] = [];
   for (const row of series) {
@@ -336,7 +344,15 @@ export function radarFromBannerSeries(
       kind: 'radar',
       title,
       axes: row.values.map(item => item.name),
-      series: [{ name: row.label, values: row.values.map(item => item.value) }],
+      series: [
+        {
+          name: row.label,
+          values: row.values.map(item => item.value),
+          ...(row.values.some(item => typeof item.n === 'number' && Number.isFinite(item.n))
+            ? { counts: row.values.map(item => (typeof item.n === 'number' ? item.n : 0)) }
+            : {}),
+        },
+      ],
       value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
       ...(significance_note ? { significance_note } : {}),
     };
@@ -350,10 +366,17 @@ export function radarFromBannerSeries(
     kind: 'radar',
     title,
     axes,
-    series: columns.map(name => ({
-      name,
-      values: series.map(row => cellAt(row, name)?.value ?? 0),
-    })),
+    series: columns.map(name => {
+      const cells = series.map(row => cellAt(row, name));
+      const counts = cells.some(cell => finiteN(cell) !== undefined)
+        ? cells.map(cell => finiteN(cell) ?? 0)
+        : undefined;
+      return {
+        name,
+        values: cells.map(cell => cell?.value ?? 0),
+        ...(counts ? { counts } : {}),
+      };
+    }),
     value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
     ...(significance_note ? { significance_note } : {}),
   };
@@ -377,9 +400,10 @@ export function densityFromBannerSeries(
         const cell = cellAt(row, name);
         if (!cell || !Number.isFinite(cell.value)) return null;
         const points = densityFromMeanSd(cell.value, cell.sd ?? cell.se ?? 0, { trimMin: 0 });
-        return points.length ? { name, points } : null;
+        const n = finiteN(cell ?? undefined);
+        return points.length ? { name, points, ...(n !== undefined ? { n } : {}) } : null;
       })
-      .filter((item): item is { name: string; points: { x: number; y: number }[] } =>
+      .filter((item): item is { name: string; points: { x: number; y: number }[]; n?: number } =>
         Boolean(item)
       );
     if (!curves.length) return null;
@@ -399,9 +423,12 @@ export function densityFromBannerSeries(
     .map(name => {
       const masses = massForColumn(series, name);
       const points = densityFromMass(masses);
-      return points.length ? { name, points } : null;
+      const n = columnN(series, name);
+      return points.length ? { name, points, ...(n !== undefined ? { n } : {}) } : null;
     })
-    .filter((item): item is { name: string; points: { x: number; y: number }[] } => Boolean(item));
+    .filter((item): item is { name: string; points: { x: number; y: number }[]; n?: number } =>
+      Boolean(item)
+    );
   if (!curves.length) return null;
   return {
     kind: 'density',
@@ -437,6 +464,7 @@ export function violinFromBannerSeries(
         const maxDensity = Math.max(...points.map(point => point.y), 1);
         const lo = Math.max(0, mean - 3 * sd);
         const hi = mean + 3 * sd;
+        const n = finiteN(cell);
         return {
           label: name,
           min: lo,
@@ -445,6 +473,7 @@ export function violinFromBannerSeries(
           q3: mean + 0.675 * sd,
           max: hi,
           density: points.map(point => ({ y: point.x, width: point.y / maxDensity })),
+          ...(n !== undefined ? { n } : {}),
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -460,7 +489,12 @@ export function violinFromBannerSeries(
   }
 
   const groups = columns
-    .map(name => violinGroupFromMass(name, massForColumn(series, name)))
+    .map(name => {
+      const group = violinGroupFromMass(name, massForColumn(series, name));
+      if (!group) return null;
+      const n = columnN(series, name);
+      return n !== undefined ? { ...group, n } : group;
+    })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
   if (!groups.length) return null;
   return {

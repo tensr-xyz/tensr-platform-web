@@ -74,6 +74,9 @@ export function renderPictographChart(
             : 1;
         return (
           <g key={row.label} data-pictograph-row={row.label} data-pictograph-style={style}>
+            <title>{`${row.label}: ${valueText}${
+              typeof row.n === 'number' ? ` · n ${Math.round(row.n)}` : ''
+            }`}</title>
             <text
               x={layout.padL}
               y={y + rowH * 0.55}
@@ -229,7 +232,11 @@ export function renderDotSnakeChart(
                       ser.values[ri] ?? 0,
                       undefined,
                       chart.value_format === 'plain' ? 'plain' : 'percent'
-                    )}`}</title>
+                    )}${
+                      typeof ser.counts?.[ri] === 'number'
+                        ? ` · n ${Math.round(ser.counts[ri]!)}`
+                        : ''
+                    }`}</title>
                   </circle>
                   {letter ? (
                     <text

@@ -1469,6 +1469,7 @@ describe('ReportChart families and styling', () => {
             columns,
             values,
             letters,
+            counts: rows.map((_, r) => columns.map((__, c) => 10 + r + c)),
             data_labels: true,
           }}
           density="comfortable"
@@ -1477,6 +1478,7 @@ describe('ReportChart families and styling', () => {
       expect(container.querySelectorAll('[data-heatmap-cell]')).toHaveLength(
         rows.length * columns.length
       );
+      expect(container.querySelector('[data-heatmap-cell] title')?.textContent).toContain('n 10');
       expect(container.querySelector('[data-chart-letter]')?.textContent).toMatch(/B/);
       const cells = Array.from(container.querySelectorAll('[data-heatmap-cell]'));
       const opacities = cells.map(cell => Number(cell.getAttribute('fill-opacity')));
@@ -2898,6 +2900,7 @@ describe('TEN-146 C9/C11 chart detail fixes', () => {
     const vb = (svg?.getAttribute('viewBox') || '0 0 0 0').split(/\s+/).map(Number);
     const height = vb[3] || 0;
     const poly = container.querySelector('[data-density-curve]');
+    expect(poly?.querySelector('title')?.textContent).toBeTruthy();
     const ys = (poly?.getAttribute('points') || '')
       .trim()
       .split(/\s+/)

@@ -848,6 +848,7 @@ export function beanFromBannerSeries(
         points,
         density: curve.map(p => ({ y: p.x, width: p.y / maxW })),
         median: sorted[Math.floor(sorted.length / 2)] ?? mean,
+        ...(typeof cell?.n === 'number' && Number.isFinite(cell.n) ? { n: cell.n } : {}),
       };
     }
     const masses = series.map((row, index) => ({
@@ -865,11 +866,22 @@ export function beanFromBannerSeries(
     const maxW = Math.max(...curve.map(p => p.y), 1);
     const sorted = [...points].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+    const hasN = series.some(row => {
+      const n = cellAt(row, name)?.n;
+      return typeof n === 'number' && Number.isFinite(n);
+    });
+    const n = hasN
+      ? series.reduce((sum, row) => {
+          const count = cellAt(row, name)?.n;
+          return sum + (typeof count === 'number' && Number.isFinite(count) ? count : 0);
+        }, 0)
+      : undefined;
     return {
       label: name,
       points,
       density: curve.map(p => ({ y: p.x, width: p.y / maxW })),
       median,
+      ...(n !== undefined ? { n } : {}),
     };
   });
   return {

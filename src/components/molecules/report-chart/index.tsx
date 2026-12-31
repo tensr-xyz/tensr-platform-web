@@ -597,7 +597,9 @@ function ChartBody({
               height={Math.max(0, padT + plotH - yS(b.count))}
               className="fill-zinc-300"
               rx={1}
-            />
+            >
+              <title>{`${b.start}–${b.end}: ${b.count}`}</title>
+            </rect>
           );
         })}
         <AxisFrame
@@ -1241,7 +1243,11 @@ function ChartBody({
                 height={Math.max(1, sy(g.q1) - sy(g.q3))}
                 className="fill-zinc-200 stroke-zinc-400"
                 strokeWidth={1}
-              />
+              >
+                <title>{`${g.label} · median ${g.median}${
+                  typeof g.n === 'number' ? ` · n ${formatCountLabel(g.n)}` : ''
+                }`}</title>
+              </rect>
               <line
                 x1={xL}
                 y1={sy(g.median)}
@@ -2686,7 +2692,11 @@ function ChartBody({
                     rx={2}
                   >
                     <title>
-                      {`${rowLabel} · ${name}: ${formatPercentLabel(v, undefined, valueFormat)}${letter ? ` ${letter}` : ''}`}
+                      {`${rowLabel} · ${name}: ${formatPercentLabel(v, undefined, valueFormat)}${letter ? ` ${letter}` : ''}${
+                        typeof chart.counts?.[ri]?.[ci] === 'number'
+                          ? ` · n ${formatCountLabel(chart.counts[ri]![ci]!)}`
+                          : ''
+                      }`}
                     </title>
                   </rect>
                   {showLabels || letter ? (
@@ -3534,7 +3544,11 @@ function ChartBody({
             strokeWidth={2}
             points={item.points.map(point => `${sx(point.x)},${sy(point.y)}`).join(' ')}
           >
-            <title>{item.name}</title>
+            <title>
+              {typeof item.n === 'number'
+                ? `${item.name} · n ${formatCountLabel(item.n)}`
+                : item.name}
+            </title>
           </polyline>
         ))}
         <AxisFrame
@@ -3617,7 +3631,13 @@ function ChartBody({
                 points={[...right, ...left].join(' ')}
                 fill={seriesFill[index % seriesFill.length]}
                 fillOpacity={0.35}
-              />
+              >
+                <title>
+                  {typeof group.n === 'number'
+                    ? `${group.label} · median ${formatNumberTick(group.median, [group.median])} · n ${formatCountLabel(group.n)}`
+                    : `${group.label} · median ${formatNumberTick(group.median, [group.median])}`}
+                </title>
+              </polygon>
               <line
                 x1={cx - 8}
                 x2={cx + 8}

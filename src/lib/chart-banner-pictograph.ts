@@ -98,6 +98,14 @@ export function dotFromBannerSeries(
       name,
       values: series.map(row => cellAt(row, name)?.value ?? 0),
       letters: series.map(row => cellAt(row, name)?.letter?.trim() || ''),
+      ...(series.some(row => typeof cellAt(row, name)?.n === 'number')
+        ? {
+            counts: series.map(row => {
+              const n = cellAt(row, name)?.n;
+              return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+            }),
+          }
+        : {}),
     })),
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };

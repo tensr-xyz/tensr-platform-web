@@ -138,6 +138,7 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
       'Late',
       'Night',
     ]);
+    expect(dots && dots.kind === 'dot' ? dots.series[0]?.counts : []).toEqual([90]);
   });
 
   it('builds one histogram per group when the series is split', () => {
