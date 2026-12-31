@@ -803,13 +803,16 @@ function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
   const isBaseLabel = (label: string) =>
     /^(unweighted |weighted |effective )?base\b/i.test(label.trim());
   const plainStub = (label: string) => label.trim().replace(/\s+\([A-Z]\)$/, '');
-  const stubs = (table: RunTable) =>
-    table.rows
-      .filter(row => !isBaseLabel(row[0] || ''))
-      .map(row => plainStub(row[0] || ''))
-      .join('\n');
+  const measuredRows = (table: RunTable) =>
+    table.rows.filter(row => row.slice(1).some(value => (value || '').includes('%')));
+  const stubs = (table: RunTable) => {
+    const measured = measuredRows(table);
+    const rows = measured.length ? measured : table.rows.filter(row => !isBaseLabel(row[0] || ''));
+    const labels = rows.map(row => plainStub(row[0] || ''));
+    return (measured.length ? labels.map(label => label.toLowerCase()) : labels).join('\n');
+  };
   const hasLetters = (table: RunTable) =>
-    table.rows.some(row => row.some(value => /%\s*[A-Za-z]\b/.test(value || '')));
+    table.rows.some(row => row.some(value => /%\s*[A-Z]\b/.test(value || '')));
   const hasBase = (table: RunTable) => table.rows.some(row => isBaseLabel(row[0] || ''));
   const richness = (table: RunTable) => Number(hasLetters(table)) + Number(hasBase(table));
   return tables.filter((table, index) => {
@@ -818,9 +821,17 @@ function withoutRepeatedTables(tables: RunTable[]): RunTable[] {
     return !tables.some((other, otherIndex) => {
       if (otherIndex === index || stubs(other) !== labels) return false;
       const sameTitle = table.title.trim().toLowerCase() === other.title.trim().toLowerCase();
+      const bothMeasured = measuredRows(table).length > 0 && measuredRows(other).length > 0;
+      if (bothMeasured) {
+        // A significance letter belongs on the kept copy. A bare "idx" is not a letter.
+        if (hasLetters(other) !== hasLetters(table)) return hasLetters(other);
+        // Same stubs, and the wider copy still carries the asked counts.
+        if (other.columns.length !== table.columns.length) {
+          return other.columns.length > table.columns.length;
+        }
+      }
       const tableScore = richness(table);
       const otherScore = richness(other);
-      // The lettered copy of the same reach rows is the table to keep.
       if (sameTitle && otherScore !== tableScore) return otherScore > tableScore;
       if (sameTitle && otherScore === tableScore && other.rows.length !== table.rows.length) {
         return other.rows.length > table.rows.length;

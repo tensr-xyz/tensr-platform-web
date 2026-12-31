@@ -45,7 +45,11 @@ import {
   seedTableBook,
   useOptionalQueryClient,
 } from '@/hooks/api/use-project-data';
-import { invalidateDatasetColumnReads, invalidateDatasetTables } from '@/lib/project-query-cache';
+import {
+  invalidateDatasetColumnReads,
+  invalidateDatasetTables,
+  projectQueryKeys,
+} from '@/lib/project-query-cache';
 import { isUsableTableBook, resolveTablePayloadRetry } from '@/lib/tables-async';
 import { storedRunProgress } from '@/lib/analysis-runs';
 import {
@@ -1893,401 +1897,6 @@ export function EvidencePanel({
   );
 }
 
-type FrameCode = { id: string; label: string; keywords: string[] };
-
-function codeIdFromLabel(label: string): string {
-  const slug = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
-  return slug || 'code';
-}
-
-export function CodeFramePanel({
-  datasetId,
-  datasets,
-  onAdopted,
-}: {
-  datasetId?: string;
-  datasets: DatasetRow[];
-  onAdopted?: (datasetId: string) => void;
-}) {
-  const queryClient = useOptionalQueryClient();
-  const [columns, setColumns] = useState<string[]>([]);
-  const [textColumn, setTextColumn] = useState('');
-  const [codes, setCodes] = useState<FrameCode[]>([]);
-  const [progress, setProgress] = useState<Record<string, unknown> | null>(null);
-  const [error, setError] = useState('');
-  const [rename, setRename] = useState('');
-  const [sourceDataset, setSourceDataset] = useState('');
-  const [schemaOnly, setSchemaOnly] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [split, setSplit] = useState<{ id: string; left: string; right: string } | null>(null);
-  const [splitSentiment, setSplitSentiment] = useState(true);
-
-  useEffect(() => {
-    void flowJson<{
-      organizations?: { id?: string; privacy_mode?: string }[];
-      active_organization_id?: string;
-    }>('/api/organizations')
-      .then(body => {
-        const active = (body.organizations || []).find(
-          org => org.id === body.active_organization_id
-        );
-        setSchemaOnly(active?.privacy_mode === 'schema_only');
-      })
-      .catch(() => setSchemaOnly(false));
-  }, []);
-
-  useEffect(() => {
-    if (!datasetId) return;
-    void fetchDatasetMetadata<{ columns?: FlowColumn[] }>(queryClient, datasetId)
-      .then(meta => setColumns(openEndColumns(pickerColumns(meta.columns || []))))
-      .catch(() => setColumns([]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datasetId]);
-
-  const codeColumn = String(progress?.code_column || (textColumn ? `${textColumn}_codes` : ''));
-  const frameDataset = String(progress?.derived_dataset_id || datasetId || '');
-
-  async function proposeCodes(useModel = false) {
-    const request = () =>
-      flowJson<{ codes?: FrameCode[] }>(`/datasets/${datasetId}/open-end/propose`, {
-        method: 'POST',
-        body: JSON.stringify(
-          codingProposeBody({
-            textColumn,
-            useModel,
-            confirm: useModel,
-            splitSentiment,
-          })
-        ),
-      });
-    const read = (result: { codes?: FrameCode[] }) =>
-      Array.isArray(result?.codes) ? result.codes : [];
-    let next = read(await request());
-    if (useModel && !next.length) next = read(await request());
-    setCodes(next);
-    return next;
-  }
-
-  async function applyCodes(useModel: boolean, frame: FrameCode[]) {
-    let jobId: string | null = null;
-    for (;;) {
-      const applied: Record<string, unknown> = await flowJson(
-        `/datasets/${datasetId}/open-end/apply`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            text_column: textColumn,
-            codes: frame,
-            use_model: schemaOnly ? false : useModel,
-            job_id: jobId,
-          }),
-        }
-      );
-      setProgress(applied);
-      if (applied.done && applied.derived_dataset_id)
-        onAdopted?.(String(applied.derived_dataset_id));
-      if (applied.done || !applied.job_id) return;
-      jobId = String(applied.job_id);
-    }
-  }
-
-  async function editFrame(body: Record<string, unknown>) {
-    await flowJson(`/datasets/${frameDataset}/open-end/frame`, {
-      method: 'POST',
-      body: JSON.stringify({ code_column: codeColumn, ...body }),
-    });
-    void invalidateDatasetColumnReads(queryClient, frameDataset);
-  }
-
-  return (
-    <div className="flow-panel">
-      <h2>Code frame</h2>
-      <ChoiceSelect
-        className="flow-input"
-        aria-label="Open-end column"
-        value={textColumn}
-        onValueChange={setTextColumn}
-        options={[
-          { value: '', label: 'Open-end column' },
-          ...columns.map(column => ({ value: column, label: column })),
-        ]}
-      />
-      <div className="flow-row">
-        <Button
-          className="flow-btn"
-          type="button"
-          onClick={() => {
-            setError('');
-            proposeCodes(!schemaOnly).catch(err =>
-              setError(err instanceof Error ? err.message : 'Propose failed')
-            );
-          }}
-        >
-          Propose
-        </Button>
-        <Button
-          className="flow-btn primary"
-          type="button"
-          disabled={!textColumn || schemaOnly}
-          onClick={() => {
-            setError('');
-            proposeCodes(true)
-              .then(next => {
-                if (!next.length) {
-                  setError('No themes were read from those answers.');
-                  return;
-                }
-                return applyCodes(true, next);
-              })
-              .catch(err => setError(err instanceof Error ? err.message : 'Coding failed'));
-          }}
-        >
-          Code themes
-        </Button>
-      </div>
-      <label className="flow-row" style={{ gap: 8, alignItems: 'center' }}>
-        <Checkbox
-          checked={splitSentiment}
-          onCheckedChange={value => setSplitSentiment(value === true)}
-          aria-label="Split positive and negative"
-        />
-        <span>Split positive and negative</span>
-        <span className="flow-muted">
-          Off merges praise and complaints into one theme. Merge selected themes below anytime.
-        </span>
-      </label>
-      {schemaOnly ? (
-        <p className="flow-muted">Schema-only studies keep the answers in this workspace.</p>
-      ) : (
-        <p className="flow-muted">
-          Themes are read from the answers. Everyone who answered is assigned, and blank answers
-          stay out of the base.
-        </p>
-      )}
-      {error ? <p className="flow-error">{error}</p> : null}
-      {Array.isArray(progress?.shares) ? (
-        <ul className="flow-muted">
-          {(
-            progress.shares as {
-              id?: string;
-              label?: string;
-              n?: number;
-              percent?: number;
-              example?: string;
-            }[]
-          ).map(share => (
-            <li key={String(share.id || share.label)}>
-              {share.label}: {share.n} ({share.percent}% of {String(progress.base ?? '')} who
-              answered)
-              {share.example ? ` — “${share.example}”` : ''}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <ul>
-        {codes.map(code => (
-          <li key={code.id} className="flow-row">
-            <label>
-              <Checkbox
-                checked={selected.includes(code.id)}
-                onCheckedChange={checked => {
-                  setSelected(current =>
-                    checked === true ? [...current, code.id] : current.filter(id => id !== code.id)
-                  );
-                }}
-              />{' '}
-              {code.label} <span className="flow-muted">{code.id}</span>
-            </label>
-            <Button
-              className="flow-btn"
-              type="button"
-              onClick={() => setSplit({ id: code.id, left: '', right: '' })}
-            >
-              Split
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {selected.length > 1 ? (
-        <Button
-          className="flow-btn"
-          type="button"
-          onClick={() => {
-            const [into, ...rest] = selected;
-            setError('');
-            rest
-              .reduce(
-                (chain, codeId) =>
-                  chain.then(() => editFrame({ action: 'merge', code_id: codeId, into })),
-                Promise.resolve()
-              )
-              .then(() => {
-                setCodes(current =>
-                  current.filter(code => code.id === into || !rest.includes(code.id))
-                );
-                setSelected([into]);
-              })
-              .catch(err => setError(err instanceof Error ? err.message : 'Merge failed'));
-          }}
-        >
-          Merge
-        </Button>
-      ) : null}
-      {split ? (
-        <form
-          className="flow-row"
-          onSubmit={event => {
-            event.preventDefault();
-            const left = codeIdFromLabel(split.left);
-            const right = codeIdFromLabel(split.right);
-            setError('');
-            editFrame({
-              action: 'split',
-              code_id: split.id,
-              parts: [
-                { id: left, label: split.left, keywords: [split.left.toLowerCase()] },
-                { id: right, label: split.right, keywords: [split.right.toLowerCase()] },
-              ],
-            })
-              .then(() => {
-                setCodes(current =>
-                  current.flatMap(code =>
-                    code.id === split.id
-                      ? [
-                          { id: left, label: split.left, keywords: [split.left.toLowerCase()] },
-                          { id: right, label: split.right, keywords: [split.right.toLowerCase()] },
-                        ]
-                      : [code]
-                  )
-                );
-                setSplit(null);
-              })
-              .catch(err => setError(err instanceof Error ? err.message : 'Split failed'));
-          }}
-        >
-          <Input
-            className="flow-input"
-            placeholder="First theme"
-            value={split.left}
-            onChange={event => setSplit({ ...split, left: event.target.value })}
-          />
-          <Input
-            className="flow-input"
-            placeholder="Second theme"
-            value={split.right}
-            onChange={event => setSplit({ ...split, right: event.target.value })}
-          />
-          <Button className="flow-btn" type="submit">
-            Split {split.id}
-          </Button>
-        </form>
-      ) : null}
-      {progress ? (
-        <p>
-          {progress.error
-            ? String(progress.error)
-            : progress.done
-              ? `Coded ${String(progress.processed)} of ${String(progress.total)} comments.${
-                  Number(progress.review_count || 0)
-                    ? ` ${String(progress.review_count)} need a look.`
-                    : ''
-                }`
-              : `Coding comments: ${String(progress.processed)} of ${String(progress.total)}.`}
-        </p>
-      ) : null}
-      {selected.length === 1 ? (
-        <form
-          className="flow-row"
-          onSubmit={event => {
-            event.preventDefault();
-            const codeId = selected[0];
-            setError('');
-            editFrame({ action: 'rename', code_id: codeId, label: rename })
-              .then(() => {
-                setCodes(current =>
-                  current.map(code => (code.id === codeId ? { ...code, label: rename } : code))
-                );
-              })
-              .catch(err => setError(err instanceof Error ? err.message : 'Rename failed'));
-          }}
-        >
-          <Input
-            className="flow-input"
-            aria-label="New theme label"
-            placeholder="New label"
-            value={rename}
-            onChange={event => setRename(event.target.value)}
-          />
-          <Button className="flow-btn" type="submit">
-            Rename
-          </Button>
-        </form>
-      ) : null}
-      <form
-        className="flow-row"
-        onSubmit={event => {
-          event.preventDefault();
-          if (!sourceDataset || !datasetId) return;
-          setError('');
-          void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/open-end/reapply`, {
-            method: 'POST',
-            body: JSON.stringify({
-              text_column: textColumn,
-              source_dataset_id: sourceDataset,
-              code_column: `${textColumn}_codes`,
-              use_model: false,
-              candidate_dataset_ids: datasets.map(dataset => datasetRowId(dataset)).filter(Boolean),
-            }),
-          })
-            .then(result => {
-              setProgress(result);
-              if (result.derived_dataset_id) onAdopted?.(String(result.derived_dataset_id));
-            })
-            .catch(err => {
-              const raw = err instanceof Error ? err.message : 'Reapply failed';
-              try {
-                const body = JSON.parse(raw) as {
-                  detail?: { message?: string; frames?: { dataset_id: string }[] };
-                };
-                const frames = body.detail?.frames || [];
-                if (frames[0]?.dataset_id) setSourceDataset(frames[0].dataset_id);
-                setError(
-                  body.detail?.message ||
-                    'That file has no saved code frame. Pick the dataset in this project that has one.'
-                );
-              } catch {
-                setError(raw);
-              }
-            });
-        }}
-      >
-        <ChoiceSelect
-          className="flow-input"
-          aria-label="Reapply dataset"
-          value={sourceDataset}
-          onValueChange={setSourceDataset}
-          options={[
-            { value: '', label: 'Dataset in this project' },
-            ...datasets
-              .filter(dataset => datasetRowId(dataset) && datasetRowId(dataset) !== datasetId)
-              .map(dataset => ({
-                value: datasetRowId(dataset),
-                label: dataset.original_filename || datasetRowId(dataset),
-              })),
-          ]}
-        />
-        <Button className="flow-btn" type="submit" disabled={!sourceDataset || !textColumn}>
-          Reapply
-        </Button>
-      </form>
-    </div>
-  );
-}
-
 type TableColumn = {
   name: string;
   label: string;
@@ -3647,7 +3256,7 @@ export function TablesBuilder({
       }),
     })
       .then(body => resolveTablePayloadRetry(body))
-      .then(body => {
+      .then(async body => {
         if (token !== tableRequest.current) return;
         if (!save) {
           if (
@@ -3678,8 +3287,17 @@ export function TablesBuilder({
           return;
         }
         setDirty(false);
-        tablesWritten(body);
-        remember(body);
+        const savedId = String((body.spec as { id?: string } | undefined)?.id || openId || '');
+        let shown = body;
+        if (savedId) {
+          queryClient.removeQueries({
+            queryKey: projectQueryKeys.tableBook(datasetId, savedId),
+          });
+          const fresh = await fetchTableBook(queryClient, datasetId, savedId).catch(() => null);
+          if (fresh && isUsableTableBook(fresh)) shown = fresh;
+        }
+        tablesWritten(shown);
+        remember(shown);
       })
       .catch(err => {
         if (token !== tableRequest.current) return;
