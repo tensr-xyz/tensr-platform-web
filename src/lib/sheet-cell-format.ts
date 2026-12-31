@@ -102,6 +102,7 @@ export function variablePanelKind(
   const kind = columnKind(meta);
   if (kind === 'id') return 'ID';
   if (kind === 'weight') return 'Weight';
+  if (type === 'date' || type === 'datetime') return 'Date';
 
   if (meta?.multiple) {
     bits.push('Multiple');
