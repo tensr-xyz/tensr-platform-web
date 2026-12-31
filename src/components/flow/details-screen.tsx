@@ -293,7 +293,11 @@ export function DetailsScreen({
   const orgDetailQuery = useOrganizationDetail(orgId || null);
   const datasetId = active ? datasetRowId(active) : '';
   const columnsQuery = useDatasetColumns(datasetId || null);
-  const previewQuery = useDatasetPreview(datasetId || null);
+  // Preview reads the file. Start it after the column list, so the first paint is not
+  // waiting behind a second read of the same file.
+  const columnsReady =
+    columnsQuery.isSuccess || columnsQuery.isError || Boolean(columnsQuery.data) || !datasetId;
+  const previewQuery = useDatasetPreview(columnsReady && datasetId ? datasetId : null);
 
   const docs = (docsQuery.data || null) as BriefDoc[] | null;
   const members = (membersQuery.data || null) as Member[] | null;
@@ -390,11 +394,11 @@ export function DetailsScreen({
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
   const briefText = savedText ?? brief?.text ?? brief?.excerpt ?? '';
   const parts = splitBrief(briefText);
-  // Cached data paints immediately on revisit — only the first load shows a skeleton.
+  // Cached data paints immediately on revisit. The brief and the people do not wait
+  // for the column list: that read is what left Details on its skeleton.
   const ready =
-    (docsQuery.isSuccess || docs !== null) &&
-    (membersQuery.isSuccess || members !== null) &&
-    (columnsQuery.isSuccess || columns !== null || !datasetId);
+    (docsQuery.isSuccess || docs !== null) && (membersQuery.isSuccess || members !== null);
+  const outlineReady = columnsReady;
   const outline = questionnaireOutline(columns || [], variableSets, { weightName, kinds });
 
   const save = () => {
@@ -750,7 +754,7 @@ export function DetailsScreen({
               )}
             </div>
           </div>
-          {active ? (
+          {active && outlineReady ? (
             <AudiencePanel
               datasetId={datasetRowId(active)}
               columns={columns || []}
@@ -786,8 +790,9 @@ export function DetailsScreen({
             <div className="details-q-head">
               <div className="flow-muted details-label">
                 Questionnaire outline
-                {outline.length ? ` · ${outline.length} questions` : ''}
+                {outlineReady && outline.length ? ` · ${outline.length} questions` : ''}
               </div>
+              {!outlineReady ? <p className="flow-muted">Loading questions.</p> : null}
               <div className="details-q-head-actions">
                 {active && datasetId ? (
                   <>

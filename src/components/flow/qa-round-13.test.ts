@@ -64,6 +64,10 @@ describe('round 13', () => {
       tableStatisticsForWeight(['column_proportion', 'projected_thousands', 'index'], true, true)
     ).toEqual(['column_proportion', 'projected_thousands', 'index']);
     expect(tableStatisticsForWeight(['column_proportion'], false)).toEqual(['column_proportion']);
+    // TEN-253 C16: unticking Projected 000s is an explicit list. Saving it must not put the box back.
+    expect(
+      tableStatisticsForWeight(['column_proportion', 'index', 'unweighted_base'], true, true)
+    ).toEqual(['column_proportion', 'index', 'unweighted_base']);
   });
 
   it('does not call an edited table saved', () => {

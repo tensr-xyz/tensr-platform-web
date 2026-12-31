@@ -550,6 +550,32 @@ describe('streamAgentLoop', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('TEN-242 C6: a finished lead stays when the saved turn is still the working note', async () => {
+    const recover = jest.fn(async () => ({
+      status: 'ok' as const,
+      mode: 'agent' as const,
+      answer_markdown: 'Checking the reach figures.',
+    }));
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      sseFetchResponse(
+        'data: {"type":"result","response":{"status":"ok","mode":"agent","session_id":"sess-lead","answer_markdown":"Checking the reach figures.","tool_results":[{"procedure":"banner_table","summary":{"line":"Harbour Press leads at 41%."}}]}}\n\n'
+      )
+    );
+
+    const result = await streamAgentLoop(
+      {
+        message: 'reach',
+        mode: 'agent',
+        agentVersion: 'v2',
+        sessionId: 'sess-lead',
+      },
+      { recover }
+    );
+
+    expect(result.answer_markdown).toBe('Harbour Press leads at 41%.');
+    expect(result.answer_markdown).not.toContain('Checking the reach figures.');
+  });
+
   it.each([
     { reason: 'unfinished_stub', answer: 'The reply did not finish. Ask again.' },
     { reason: 'plan_intent_exhausted', answer: 'The reply did not finish. Ask again.' },

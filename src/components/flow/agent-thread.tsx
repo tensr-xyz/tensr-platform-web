@@ -1692,6 +1692,12 @@ export function useAgentThread({
     const next = readableTurnAnswer(turn?.status || 'ok', answer, toolResults);
     if (!next || next === answer) return;
     const blank = !String(answer || '').trim();
+    const stamped = displayLead('', toolResults).trim();
+    // The stored run can land after the stream closed on the working note. Show that lead now.
+    if (stamped && next === stamped) {
+      setAnswer(next);
+      return;
+    }
     if (
       !blank &&
       !isDeferredResultProse(answer) &&

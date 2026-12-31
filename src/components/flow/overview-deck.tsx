@@ -1655,6 +1655,7 @@ export function WaveRefresh({
   const [error, setError] = useState('');
   const [finishedMovers, setFinishedMovers] = useState<WaveMover[] | null>(null);
   const [weightNote, setWeightNote] = useState('');
+  const [updateFinished, setUpdateFinished] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const shownMovers = finishedMovers ?? movers;
 
@@ -1767,6 +1768,7 @@ export function WaveRefresh({
       }
       if (result?.weightNote) setWeightNote(result.weightNote);
       if (result?.reviewMoved) {
+        setUpdateFinished(true);
         setStep('moved');
         setProgress('');
         return;
@@ -1803,6 +1805,7 @@ export function WaveRefresh({
     ? 'Wave 1 is kept as an older version you can switch back to'
     : 'The current deck and data stay as they are';
   const buildLabel = (() => {
+    if (updateFinished) return 'Done';
     if (busy) return fromSources ? 'Updating…' : 'Building…';
     if (fromSources) {
       const n = Math.max(0, outputCount ?? 0);
@@ -1831,7 +1834,7 @@ export function WaveRefresh({
                 type="button"
                 className="flow-btn primary"
                 disabled={busy || (!hasNext && step === 'file')}
-                onClick={() => void build()}
+                onClick={() => (updateFinished ? onClose() : void build())}
               >
                 {buildLabel}
               </Button>
@@ -2105,6 +2108,9 @@ export function WaveRefresh({
         ) : null}
         {step === 'moved' ? (
           <div className="wave-refresh-review">
+            {updateFinished ? (
+              <p className="wave-refresh-movers-title">The update has finished.</p>
+            ) : null}
             <p className="wave-refresh-movers-title">Biggest movers since the previous wave</p>
             {shownMovers.length ? (
               <ul className="wave-refresh-review-list">

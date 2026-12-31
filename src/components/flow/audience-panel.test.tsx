@@ -408,6 +408,8 @@ describe('audience panel', () => {
     );
     expect(await screen.findByText('No audiences yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '+ New audience' }));
+    const addRow = screen.getByRole('button', { name: '+ Group (any of)' }).parentElement;
+    expect(addRow?.querySelector('[aria-label="Add a question, search by label"]')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Add a question, search by label'), {
       target: { value: 'Market' },
     });

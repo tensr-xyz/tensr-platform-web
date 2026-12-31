@@ -98,6 +98,25 @@ describe('TEN-242 C6 reach card', () => {
     expect(view.tables.some(table => table.title === 'Test')).toBe(false);
   });
 
+  it('shows the table once when the lead also contains that table', () => {
+    render(
+      <AnalysisResult
+        lead={
+          'Harbour Press leads.\n\n| Title | Reach % |\n| --- | --- |\n| Harbour Press | 37.1% |'
+        }
+        tables={[
+          {
+            title: 'Reach among harbour readers',
+            columns: ['Title', 'Reach %'],
+            rows: [['Harbour Press', '37.1%']],
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('Harbour Press leads.')).toBeTruthy();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+  });
+
   it('prints percents at the project decimals', () => {
     render(
       <AnalysisResult
