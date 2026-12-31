@@ -299,6 +299,7 @@ function AxisFrame({
               style={{ fontSize }}
               transform={`rotate(-45 ${x} ${axisY + 10})`}
             >
+              {text === label ? null : <title>{label}</title>}
               {text}
             </text>
           );
@@ -312,6 +313,7 @@ function AxisFrame({
             fill="#71717a"
             style={{ fontSize }}
           >
+            {text === label ? null : <title>{label}</title>}
             {text}
           </text>
         );
@@ -1382,7 +1384,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      Math.abs(v),
+                      true,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
@@ -1433,7 +1442,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, Math.abs(v), true, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      Math.abs(v),
+                      true,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {showDataLabels && segW >= letterSize * 2 ? (
@@ -1656,7 +1672,14 @@ function ChartBody({
                   rx={1}
                 >
                   <title>
-                    {pointTip(cat, ser.name, v, series.length > 1, undefined, valueFormatOf(chart))}
+                    {pointTip(
+                      cat,
+                      ser.name,
+                      v,
+                      series.length > 1,
+                      ser.counts?.[gi],
+                      valueFormatOf(chart)
+                    )}
                   </title>
                 </rect>
                 {ends ? (
@@ -2002,7 +2025,16 @@ function ChartBody({
               const color = seriesFill[si % seriesFill.length];
               const trendPts =
                 !isStackedArea && ser.trend?.length
-                  ? ser.trend.map((value, gi) => `${xs[gi]},${yOf(ser, value)}`).join(' ')
+                  ? ser.trend
+                      .map((value, gi) => {
+                        const last = Math.max(1, ser.trend!.length - 1);
+                        const x =
+                          ser.trend!.length === xs.length
+                            ? xs[gi]!
+                            : xs[0]! + (gi / last) * (xs[xs.length - 1]! - xs[0]!);
+                        return `${x},${yOf(ser, value)}`;
+                      })
+                      .join(' ')
                   : '';
               const lastValue = isStackedArea ? topOf(lastGi) : (ser.values[lastGi] ?? 0);
               const endPlacement = endLabelPlacements.find(item => item.index === si);
@@ -2084,7 +2116,7 @@ function ChartBody({
                               ser.name,
                               labelValue,
                               series.length > 1,
-                              undefined,
+                              ser.counts?.[gi],
                               valueFormatOf(chart)
                             )}
                           </title>
@@ -2170,7 +2202,7 @@ function ChartBody({
                             ser.name,
                             v,
                             true,
-                            undefined,
+                            ser.counts?.[gi],
                             valueFormatOf(chart)
                           )}
                         </title>
@@ -2251,7 +2283,7 @@ function ChartBody({
                             ser.name,
                             v,
                             series.length > 1,
-                            undefined,
+                            ser.counts?.[gi],
                             valueFormatOf(chart)
                           )}
                         </title>

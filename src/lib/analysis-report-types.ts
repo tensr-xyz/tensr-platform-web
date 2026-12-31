@@ -105,13 +105,15 @@ export type AnalysisReportCategorySeries = {
   error_kind?: 'se' | 'ci';
   /** Per-category column letters from the same test as the table (e.g. "AB"). */
   letters?: string[];
-  /** Trend / moving-average overlay values (same length as `values`). */
+  /** Trend overlay. Spline samples can be longer than `values`. */
   trend?: number[];
-  trend_kind?: 'linear' | 'ma';
+  trend_kind?: 'linear' | 'ma' | 'loess' | 'spline';
   /** Which Y scale this series uses when the chart has a secondary axis. */
   y_axis?: 'primary' | 'secondary';
   /** Per-category fill override (conditional colour). Falls back to the series palette. */
   point_fills?: string[];
+  /** Per-category cell counts (n) for hover tips. */
+  counts?: number[];
   /**
    * Diverging Likert neutral: draw half the absolute value left of 0 and half
    * right so the row still sums to 100 (TEN-170 C5).

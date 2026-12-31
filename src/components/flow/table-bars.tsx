@@ -52,7 +52,13 @@ import {
   type ChartDataLabelPosition,
 } from '@/lib/chart-data-labels';
 import { CHART_COLOURBLIND_SAFE } from '@/lib/chart-theme';
-import { loadChartViewSettings, saveChartViewSettings } from '@/lib/chart-view-settings';
+import {
+  loadChartViewSettings,
+  loadDefaultChartStyle,
+  saveChartViewSettings,
+  saveDefaultChartStyle,
+} from '@/lib/chart-view-settings';
+import { seriesIsMeansMetric } from '@/lib/chart-banner-means';
 import { downloadChartPptx } from '@/lib/chart-pptx';
 import { CHART_TEXT_SCALES, type ChartTextSize } from '@/utils/chart-axis';
 import './table-bars.css';
@@ -234,9 +240,24 @@ export function TableBars({
   const [textSize, setTextSize] = useState<ChartTextSize>('default');
   const [customColours, setCustomColours] = useState<string[]>(CUSTOM_START);
   const [hydrated, setHydrated] = useState(!settingsKey);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const meansTable = seriesIsMeansMetric(series);
+  const hideChoices = meansTable
+    ? [...new Set(series.flatMap(row => row.values.map(cell => cell.name)))]
+    : series.map(row => row.label);
+  const shown = useMemo(() => {
+    if (!hidden.length) return series;
+    if (meansTable) {
+      return series.map(row => ({
+        ...row,
+        values: row.values.filter(cell => !hidden.includes(cell.name)),
+      }));
+    }
+    return series.filter(row => !hidden.includes(row.label));
+  }, [series, hidden, meansTable]);
   const [vennChart, setVennChart] = useState<AnalysisReportChart | null>(null);
   const chartRoot = useRef<HTMLDivElement>(null);
-  const panels = useMemo(() => smallMultipleSeries(series), [series]);
+  const panels = useMemo(() => smallMultipleSeries(shown), [shown]);
   const canSplit = panels.length > 1;
   const splitting = multiples && canSplit;
   const rankedLabels = useMemo(() => rankedHighlightCategoryLabels(series), [series]);
@@ -286,12 +307,8 @@ export function TableBars({
     }
   }, [series, kind]);
   useEffect(() => {
-    if (!settingsKey) {
-      setHydrated(true);
-      return;
-    }
     setHydrated(false);
-    const stored = loadChartViewSettings(settingsKey);
+    const stored = loadChartViewSettings(settingsKey) || loadDefaultChartStyle();
     if (stored) {
       if (stored.sort) setSort(stored.sort);
       if (stored.dataLabels !== undefined) setDataLabels(stored.dataLabels);
@@ -307,7 +324,9 @@ export function TableBars({
       if (
         stored.trendLine === 'none' ||
         stored.trendLine === 'linear' ||
-        stored.trendLine === 'ma'
+        stored.trendLine === 'ma' ||
+        stored.trendLine === 'loess' ||
+        stored.trendLine === 'spline'
       ) {
         setTrendLine(stored.trendLine);
       }
@@ -442,7 +461,7 @@ export function TableBars({
       finishBannerChart(
         kind === 'venn' && vennChart
           ? vennChart
-          : chartFromBannerSeries(series, kind, {
+          : chartFromBannerSeries(shown, kind, {
               title,
               significanceNote,
               highlightAnswer: activeHighlight,
@@ -451,10 +470,10 @@ export function TableBars({
               pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
             }),
         titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
-        series
+        shown
       ),
     [
-      series,
+      shown,
       kind,
       vennChart,
       title,
@@ -677,6 +696,49 @@ export function TableBars({
             placeholder="Order"
           />
         </label>
+        <label className="table-chart-highlight">
+          <span>Hide</span>
+          <ChoiceSelect
+            className="flow-input"
+            aria-label="Hide a chart row"
+            value=""
+            onValueChange={value => {
+              if (!value || hidden.includes(value)) return;
+              setHidden([...hidden, value]);
+            }}
+            options={hideChoices
+              .filter(name => !hidden.includes(name))
+              .map(name => ({ value: name, label: name }))}
+            placeholder="Hide a row"
+          />
+        </label>
+        {hidden.length ? (
+          <Button className="flow-btn" type="button" onClick={() => setHidden([])}>
+            Show hidden
+          </Button>
+        ) : null}
+        <Button
+          className="flow-btn"
+          type="button"
+          onClick={() =>
+            saveDefaultChartStyle({
+              chartKind: kind,
+              dataLabels,
+              labelPosition,
+              labelDecimals,
+              annotation,
+              legend,
+              sort,
+              errorBars,
+              trendLine,
+              secondaryY,
+              endPointLabels,
+              conditionalColour,
+            })
+          }
+        >
+          Save default
+        </Button>
         <Button
           className="flow-btn"
           type="button"

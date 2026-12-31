@@ -9,7 +9,7 @@ import type {
 } from '@/lib/analysis-report-types';
 
 export type BannerErrorBarMode = 'none' | 'se' | 'ci';
-export type BannerTrendMode = 'none' | 'linear' | 'ma';
+export type BannerTrendMode = 'none' | 'linear' | 'ma' | 'loess' | 'spline';
 
 /** Per-cell stats carried on a chart value so overlays can be applied later. */
 export type BannerErrorStats = {
@@ -186,8 +186,84 @@ export function movingAverageValues(values: number[], window = 3): number[] {
   });
 }
 
-export function trendOverlayValues(values: number[], mode: 'linear' | 'ma'): number[] {
-  return mode === 'ma' ? movingAverageValues(values) : linearTrendValues(values);
+/** Local linear fit. Each point uses nearby categories, closer ones counting more. */
+export function loessTrendValues(values: number[], span = 0.6): number[] {
+  const n = values.length;
+  if (n <= 2) return linearTrendValues(values);
+  const window = Math.max(2, Math.min(n - 1, Math.round(span * (n - 1))));
+  return values.map((_, i) => {
+    const from = Math.max(0, Math.min(i - Math.floor(window / 2), n - 1 - window));
+    const to = Math.min(n - 1, from + window);
+    let sumW = 0;
+    let sumX = 0;
+    let sumY = 0;
+    let sumXY = 0;
+    let sumXX = 0;
+    const reach = Math.max(1, to - from);
+    for (let j = from; j <= to; j++) {
+      const dist = Math.abs(j - i) / reach;
+      const weight = dist >= 1 ? 0 : (1 - dist ** 3) ** 3;
+      const y = values[j] ?? 0;
+      sumW += weight;
+      sumX += weight * j;
+      sumY += weight * y;
+      sumXY += weight * j * y;
+      sumXX += weight * j * j;
+    }
+    if (sumW === 0) return values[i] ?? 0;
+    const denom = sumW * sumXX - sumX * sumX;
+    const slope = denom === 0 ? 0 : (sumW * sumXY - sumX * sumY) / denom;
+    const intercept = (sumY - slope * sumX) / sumW;
+    return intercept + slope * i;
+  });
+}
+
+/** Natural cubic spline through the category values. */
+export function splineTrendValues(values: number[]): number[] {
+  const n = values.length;
+  if (n <= 2) return values.slice();
+  const y = values.map(value => value ?? 0);
+  const h = Array.from({ length: n - 1 }, () => 1);
+  const alpha = Array.from({ length: n }, () => 0);
+  for (let i = 1; i < n - 1; i++) {
+    alpha[i] = 3 * (y[i + 1]! - y[i]!) - 3 * (y[i]! - y[i - 1]!);
+  }
+  const l = Array.from({ length: n }, () => 1);
+  const mu = Array.from({ length: n }, () => 0);
+  const z = Array.from({ length: n }, () => 0);
+  for (let i = 1; i < n - 1; i++) {
+    l[i] = 2 * (h[i]! + h[i - 1]!) - h[i - 1]! * mu[i - 1]!;
+    mu[i] = h[i]! / l[i]!;
+    z[i] = (alpha[i]! - h[i - 1]! * z[i - 1]!) / l[i]!;
+  }
+  const c = Array.from({ length: n }, () => 0);
+  const b = Array.from({ length: n - 1 }, () => 0);
+  const d = Array.from({ length: n - 1 }, () => 0);
+  for (let j = n - 2; j >= 0; j--) {
+    c[j] = z[j]! - mu[j]! * c[j + 1]!;
+    b[j] = y[j + 1]! - y[j]! - (c[j + 1]! + 2 * c[j]!) / 3;
+    d[j] = (c[j + 1]! - c[j]!) / 3;
+  }
+  const steps = 8;
+  const sampled: number[] = [];
+  for (let j = 0; j < n - 1; j++) {
+    for (let step = 0; step < steps; step++) {
+      const t = step / steps;
+      sampled.push(y[j]! + b[j]! * t + c[j]! * t * t + d[j]! * t * t * t);
+    }
+  }
+  sampled.push(y[n - 1]!);
+  return sampled;
+}
+
+export function trendOverlayValues(
+  values: number[],
+  mode: 'linear' | 'ma' | 'loess' | 'spline'
+): number[] {
+  if (mode === 'ma') return movingAverageValues(values);
+  if (mode === 'loess') return loessTrendValues(values);
+  if (mode === 'spline') return splineTrendValues(values);
+  return linearTrendValues(values);
 }
 
 type CategoryChart = Extract<

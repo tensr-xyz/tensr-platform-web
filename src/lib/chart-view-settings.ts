@@ -27,6 +27,8 @@ export type ChartViewSettings = {
 };
 
 const PREFIX = 'tensr-chart-view:';
+/** Project-wide chart style. A new chart with no saved view of its own uses this. */
+export const CHART_DEFAULT_KEY = 'default-style';
 
 function storageKey(id: string): string {
   return `${PREFIX}${id}`;
@@ -70,6 +72,14 @@ export function saveChartViewSettings(
   } catch {
     // Quota / private mode — styling still works for the session.
   }
+}
+
+export function loadDefaultChartStyle(): ChartViewSettings | null {
+  return loadChartViewSettings(CHART_DEFAULT_KEY);
+}
+
+export function saveDefaultChartStyle(settings: ChartViewSettings): void {
+  saveChartViewSettings(CHART_DEFAULT_KEY, settings);
 }
 
 /** Pure merge used by tests and the UI: stored values fill gaps, live overrides win. */

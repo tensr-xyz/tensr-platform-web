@@ -2650,4 +2650,61 @@ describe('TEN-146 live chart layout', () => {
     }
     unmount();
   });
+
+  it('hides one chart row and leaves the table series unchanged', () => {
+    const series = seriesFor(['Alpha', 'Beta', 'Gamma']);
+    const before = series.map(row => row.label);
+    const { container, unmount } = render(<TableBars series={series} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Hide a chart row' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Beta' }));
+    const labels = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(labels.some(text => text.includes('Beta'))).toBe(false);
+    expect(labels.some(text => text.includes('Alpha'))).toBe(true);
+    expect(series.map(row => row.label)).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Show hidden' }));
+    const restored = Array.from(container.querySelectorAll('text')).map(
+      node => node.textContent || ''
+    );
+    expect(restored.some(text => text.includes('Beta'))).toBe(true);
+    unmount();
+  });
+
+  it('draws one bean in each small multiple and keeps the region name on hover', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Monthly spend',
+        valueKind: 'mean',
+        values: [
+          { name: 'North', value: 33.7, sd: 12, n: 154 },
+          { name: 'Midlands', value: 31.6, sd: 11, n: 131 },
+          { name: 'Scotland and Wales', value: 34.3, sd: 10, n: 103 },
+        ],
+      },
+    ];
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Bean');
+    fireEvent.click(screen.getByRole('button', { name: 'Small multiples' }));
+    const panels = container.querySelectorAll('[data-chart-kind="bean"]');
+    expect(panels).toHaveLength(3);
+    for (const panel of panels) {
+      expect(panel.getAttribute('viewBox')).toMatch(/^0 0 /);
+      expect(panel.querySelectorAll('line').length).toBeGreaterThan(0);
+      expect(panel.querySelector('title')?.textContent).toBeTruthy();
+    }
+    unmount();
+  });
+
+  it('uses a saved default style on the next chart', () => {
+    window.localStorage.clear();
+    const first = render(<TableBars series={seriesFor(['Alpha', 'Beta'])} />);
+    pick('Horizontal');
+    fireEvent.click(screen.getByRole('button', { name: 'Save default' }));
+    first.unmount();
+    const second = render(<TableBars series={seriesFor(['Alpha', 'Beta'])} />);
+    expect(second.container.querySelector('[data-chart-kind="bar_horizontal"]')).toBeTruthy();
+    second.unmount();
+    window.localStorage.clear();
+  });
 });

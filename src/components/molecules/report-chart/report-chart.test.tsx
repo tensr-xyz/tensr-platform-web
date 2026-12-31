@@ -1156,8 +1156,8 @@ describe('ReportChart palette kinds', () => {
           y_label: 'Percent',
           categories: ['East', 'North'],
           series: [
-            { name: 'Yes', values: [60, 40], letters: ['B', ''] },
-            { name: 'No', values: [40, 60] },
+            { name: 'Yes', values: [60, 40], letters: ['B', ''], counts: [120, 80] },
+            { name: 'No', values: [40, 60], counts: [80, 120] },
           ],
           significance_note: 'Column proportions test at 95%',
         }}
@@ -1172,6 +1172,10 @@ describe('ReportChart palette kinds', () => {
     expect(container.querySelector('[data-chart-footnote]')?.textContent).toBe(
       'Column proportions test at 95%'
     );
+    const tips = Array.from(container.querySelectorAll('title')).map(
+      node => node.textContent || ''
+    );
+    expect(tips.some(tip => tip.includes('n 120'))).toBe(true);
   });
 
   it('draws column letters outside pie slices', () => {
