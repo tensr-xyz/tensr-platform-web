@@ -232,6 +232,7 @@ export function TableBars({
   const [legend, setLegend] = useState(true);
   const [multiples, setMultiples] = useState(false);
   const [pictographStyle, setPictographStyle] = useState<'single' | 'repeated' | 'bar'>('bar');
+  const [conditionalIcons, setConditionalIcons] = useState(false);
   const [errorBars, setErrorBars] = useState<BannerChartErrorBars>('none');
   const [trendLine, setTrendLine] = useState<BannerChartTrend>('none');
   const [secondaryY, setSecondaryY] = useState(false);
@@ -484,6 +485,7 @@ export function TableBars({
             axisLabel,
             focusLabel: activeMapFocus,
             pictographStyle: kind === 'pictograph' ? pictographStyle : undefined,
+            conditionalIcons: kind === 'pictograph' ? conditionalIcons : undefined,
           }),
       titleText === undefined ? chartStyle : { ...chartStyle, title: titleText },
       shown
@@ -503,6 +505,7 @@ export function TableBars({
     axisLabel,
     titleText,
     pictographStyle,
+    conditionalIcons,
     groupedLabels,
   ]);
   const showErrorBarsControl = chartSupportsErrorBars(chart);
@@ -899,6 +902,17 @@ export function TableBars({
               placeholder="Pictograph style"
             />
           </label>
+        ) : null}
+        {kind === 'pictograph' ? (
+          <Button
+            className="flow-btn"
+            type="button"
+            data-active={conditionalIcons}
+            aria-pressed={conditionalIcons}
+            onClick={() => setConditionalIcons(!conditionalIcons)}
+          >
+            Icons follow the value
+          </Button>
         ) : null}
         {showSecondaryYControl ? (
           <Button

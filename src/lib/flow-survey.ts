@@ -1094,6 +1094,8 @@ export function chartFromBannerSeries(
     axisLabel?: string;
     /** Pictograph layout: single icon, repeated icons, or pictograph bar. */
     pictographStyle?: 'single' | 'repeated' | 'bar';
+    /** Pictograph rows below the mean use a different icon. */
+    conditionalIcons?: boolean;
     /** Crosstab map: which stub answer shades the regions. */
     focusLabel?: string;
   }
@@ -1262,6 +1264,7 @@ export function chartFromBannerSeries(
       title,
       significanceNote: significance_note,
       pictographStyle: opts?.pictographStyle,
+      conditionalIcons: opts?.conditionalIcons,
     });
     return built ? withFormat(built) : null;
   }

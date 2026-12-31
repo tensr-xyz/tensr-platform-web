@@ -67,6 +67,19 @@ describe('TEN-146 C14 pictograph / dot / snake', () => {
     expect(chart && 'pictograph_style' in chart ? chart.pictograph_style : '').toBe('bar');
   });
 
+  it('uses a cup below the mean and a person at or above it', () => {
+    const series = CASES[0]!.series;
+    const chart = pictographFromBannerSeries(series, { title: 'Icons', conditionalIcons: true });
+    expect(chart?.kind).toBe('pictograph');
+    if (!chart || chart.kind !== 'pictograph') return;
+    const mean = chart.rows.reduce((sum, row) => sum + row.value, 0) / chart.rows.length;
+    expect(chart.rows.some(row => row.value < mean)).toBe(true);
+    expect(chart.rows.some(row => row.value >= mean)).toBe(true);
+    for (const row of chart.rows) {
+      expect(row.icon).toBe(row.value < mean ? 'cup' : 'person');
+    }
+  });
+
   it.each([
     { style: 'single' as const, total: 1 },
     { style: 'repeated' as const, total: 10 },

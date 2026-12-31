@@ -1979,6 +1979,22 @@ describe('TableBars TEN-146 C14 families', () => {
     unmount();
   });
 
+  it('draws a cup for pictograph rows below the mean', () => {
+    const series = single([
+      ['Low', 10],
+      ['High', 40],
+    ]);
+    const { container, unmount } = render(<TableBars series={series} />);
+    pick('Pictograph');
+    expect(container.querySelector('[data-pictograph-shape="cup"]')).toBeNull();
+    pick('Icons follow the value');
+    const low = container.querySelector('[data-pictograph-row="Low"]');
+    const high = container.querySelector('[data-pictograph-row="High"]');
+    expect(low?.querySelector('[data-pictograph-shape="cup"]')).toBeTruthy();
+    expect(high?.querySelector('[data-pictograph-shape="cup"]')).toBeNull();
+    unmount();
+  });
+
   it('splits a means histogram into one panel per group', () => {
     const series: BannerChartSeries[] = [
       {

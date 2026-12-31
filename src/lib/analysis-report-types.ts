@@ -348,6 +348,8 @@ export type AnalysisReportChart =
         total: number;
         letter?: string;
         n?: number;
+        /** Icon for this row when the pictograph changes image by value. */
+        icon?: 'person' | 'cup' | 'store';
       }[];
     } & ChartAxisHints)
   | ({
