@@ -2942,7 +2942,7 @@ describe('charts and tables draw something real (TEN-144)', () => {
           },
         ],
       },
-      labels: ['Aware', 'Unaware'],
+      labels: ['Aware · North', 'Aware · South', 'Unaware · North', 'Unaware · South'],
       first: 60,
     },
     {
@@ -2999,6 +2999,44 @@ describe('charts and tables draw something real (TEN-144)', () => {
     { name: 'nothing at all', book: null },
   ])('draws no bars for $name', ({ book }) => {
     expect(shareBarsFromBannerBook(book as Record<string, unknown> | null)).toEqual([]);
+  });
+
+  it('draws every group on a comparison chart', () => {
+    const book = {
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'east', label: 'East' },
+        { id: 'west', label: 'West' },
+      ],
+      rows: [
+        {
+          id: 'yes',
+          kind: 'value',
+          label: 'Yes',
+          cells: [
+            { banner_id: 'total', percent: 60 },
+            { banner_id: 'east', percent: 70 },
+            { banner_id: 'west', percent: 50 },
+          ],
+        },
+        {
+          id: 'no',
+          kind: 'value',
+          label: 'No',
+          cells: [
+            { banner_id: 'total', percent: 40 },
+            { banner_id: 'east', percent: 30 },
+            { banner_id: 'west', percent: 50 },
+          ],
+        },
+      ],
+    };
+    expect(shareBarsFromBannerBook(book).map(bar => [bar.label, bar.percent])).toEqual([
+      ['Yes · East', 70],
+      ['Yes · West', 50],
+      ['No · East', 30],
+      ['No · West', 50],
+    ]);
   });
 
   it('TEN-294 draws theme shares when the saved table has no banner columns', () => {
@@ -3097,7 +3135,7 @@ describe('table and chart content follows the zoom (TEN-144)', () => {
     const text = screen
       .getByText('Awareness is up')
       .closest('.report-editor-object') as HTMLElement;
-    expect(text.style.fontSize).toBe('33pt');
+    expect(text.style.fontSize).toBe(`${(22 * 820 * 1.5) / 13.333 / 72}px`);
     fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
     fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));
     fireEvent.click(within(zoomBar).getByRole('button', { name: 'Zoom out' }));

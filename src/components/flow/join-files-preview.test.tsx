@@ -87,6 +87,7 @@ describe('JoinMatchPreview (TEN-253 C9)', () => {
     const table = within(panel as HTMLElement).getByRole('table');
     expect(within(table).getByText('Rows in the result')).toBeInTheDocument();
     expect(within(table).getByText('200')).toBeInTheDocument();
+    expect(within(table).queryByText('Matched')).toBeNull();
     expect(within(table).getByText('Unmatched on this file')).toBeInTheDocument();
     expect(within(table).getAllByText('100')).toHaveLength(2);
 
@@ -97,6 +98,25 @@ describe('JoinMatchPreview (TEN-253 C9)', () => {
 
     expect(screen.getByText(/case_id matched pid/i)).toBeInTheDocument();
     expect(screen.getByText(/Only on the other file/i)).toBeInTheDocument();
+  });
+
+  it('shows how many rows matched once that count arrives', () => {
+    const { container } = render(
+      <JoinMatchPreview
+        report={{
+          how: 'left',
+          row_count: 200,
+          matched_count: 100,
+          unmatched_left_count: 100,
+          unmatched_right_count: 100,
+        }}
+      />
+    );
+    const table = within(container.querySelector('.sources-join-report') as HTMLElement).getByRole(
+      'table'
+    );
+    expect(within(table).getByText('Matched')).toBeInTheDocument();
+    expect(within(table).getAllByText('100')).toHaveLength(3);
   });
 
   it('keeps the summary inside the padded join body class', () => {

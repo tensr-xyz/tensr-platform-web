@@ -916,6 +916,14 @@ export function DetailsScreen({
                       >
                         {kind}
                       </span>
+                      <Button
+                        type="button"
+                        className="flow-btn details-q-wave"
+                        data-testid={`details-treat-as-wave-${question.key}`}
+                        onClick={() => setSettingsFor(question)}
+                      >
+                        {column?.treat_as_wave ? 'Wave in tests' : 'Treat as wave'}
+                      </Button>
                       {kind === 'open' ? (
                         <span className="flow-muted">Text</span>
                       ) : setOnly || !column ? (

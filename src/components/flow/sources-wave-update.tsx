@@ -19,6 +19,7 @@ import {
 import { getStytchBearerForTensrApi } from '@/utils/auth';
 import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { waveRefreshCanBuild } from '@/lib/wave-refresh-build';
+import { efficiencyPercent } from '@/lib/flow-survey';
 import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
 import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
@@ -248,7 +249,12 @@ export function SourcesWaveUpdateDialog({
               parentId: session.parentId,
               childId: childId || waveId || session.parentId,
             });
-            return { movers: nextMovers, reviewMoved: true };
+            const efficiency = efficiencyPercent(refreshed.weight?.efficiency);
+            return {
+              movers: nextMovers,
+              reviewMoved: true,
+              weightNote: efficiency ? `New weight efficiency ${efficiency}` : '',
+            };
           } catch (err) {
             const failed = err as Error & { jobId?: string };
             if (failed.jobId) resumeJobId.current = failed.jobId;

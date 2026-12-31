@@ -409,6 +409,11 @@ function chartsFromEnvelope(envelope: Record<string, unknown> | null): AnalysisR
   } else {
     pushChart(charts, envelope.chart);
   }
+  // A missing-data result can put the pattern chart on the report and the by-case
+  // chart on the envelope. Both stay; dedupe drops a copy of the same drawing.
+  if (Array.isArray(envelope.charts)) {
+    for (const chart of envelope.charts) pushChart(charts, chart);
+  }
   const nested = asRecord(envelope.result);
   if (nested) {
     const nestedReport = asRecord(nested.report);

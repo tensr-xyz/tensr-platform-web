@@ -205,6 +205,7 @@ import { bannerColumns } from '@/lib/flow-survey';
 import { provenanceInspectorFromCell, type ProvenanceInspector } from '@/lib/number-trace';
 import type { ReportDocument as ReportDocumentShape } from '@/lib/report-document';
 import { fitText, frameToPt } from '@/lib/text-fit';
+import { slideFontPx } from '@/lib/slide-paint';
 import { lineIndexesInRange } from '@/lib/report-text-paragraphs';
 import {
   HOUSE_STYLE_OPTIONS,
@@ -617,7 +618,7 @@ function RunTableGrid({
     <table
       style={{
         fontFamily: cssFontStack(style.fontFamily),
-        fontSize: `${Math.max(8, style.fontSizePt - 1)}pt`,
+        fontSize: `${slideFontPx(Math.max(8, style.fontSizePt - 1))}px`,
         color: style.bodyColor,
         borderColor: style.borderColor,
         borderWidth: minimal ? 0 : style.borderWidthPt,
@@ -823,7 +824,7 @@ function LiveTableGrid({
         data-testid="report-table-grid"
         style={{
           fontFamily: cssFontStack(style.fontFamily),
-          fontSize: `${Math.max(8, style.fontSizePt - 1)}pt`,
+          fontSize: `${slideFontPx(Math.max(8, style.fontSizePt - 1))}px`,
           color: style.bodyColor,
           borderColor: style.borderColor,
           borderWidth,
@@ -1173,7 +1174,42 @@ export function shareBarsFromBannerBook(
   }
   const banners = (Array.isArray(book.banner_columns) ? book.banner_columns : []).filter(
     col => col && typeof col === 'object'
-  ) as Array<{ id?: string }>;
+  ) as Array<{ id?: string; label?: string }>;
+  const groupCols = banners.filter(col => {
+    const id = String(col.id || '').trim();
+    return id && id !== 'total';
+  });
+  const rowsForGroups = preferAffirmativeRowFirst(
+    (Array.isArray(book.rows) ? book.rows : []).filter(
+      row => row && typeof row === 'object'
+    ) as Array<{
+      label?: string;
+      kind?: string;
+      cells?: Array<{ banner_id?: string; percent?: number | null }>;
+    }>
+  );
+  // A comparison chart draws every group, not only the total.
+  if (groupCols.length >= 2) {
+    const grouped: Array<{ label: string; percent: number }> = [];
+    for (const row of rowsForGroups) {
+      const kind = String(row.kind || 'value');
+      if (['header', 'base', 'mean', 'net', 'sd'].includes(kind)) continue;
+      const label = String(row.label || '').trim();
+      if (!label) continue;
+      for (const col of groupCols) {
+        const cell = (Array.isArray(row.cells) ? row.cells : []).find(
+          item => String(item.banner_id || '') === String(col.id || '')
+        );
+        const percent = Number(cell?.percent);
+        if (!Number.isFinite(percent)) continue;
+        grouped.push({
+          label: `${label} · ${String(col.label || col.id || '').trim()}`,
+          percent,
+        });
+      }
+    }
+    if (grouped.length) return grouped;
+  }
   // Total when there is one; otherwise the first column, so a crosstab with no Total
   // column still draws instead of leaving an empty chart frame.
   const totalId =
@@ -1262,8 +1298,17 @@ function ChartObjectPreview({
     [obj.chartType, tableQuery.data]
   );
   // Under a report filter, never paint the pin's frozen bars — wait for the live book.
+  // A pin that stored only totals must not hide the comparison groups on the live book.
   const filterOn = Boolean(reportFilterParam);
-  let bars = filterOn ? liveBars : pinBars.length ? pinBars : liveBars;
+  const liveHasGroups = liveBars.some(bar => String(bar.label || '').includes(' · '));
+  let bars =
+    filterOn || liveHasGroups
+      ? liveBars.length
+        ? liveBars
+        : pinBars
+      : pinBars.length
+        ? pinBars
+        : liveBars;
   if (obj.chartType === 'sorted_bar' || obj.chartType === 'mean_bar') {
     bars = [...bars].sort((a, b) => (Number(b.percent) || 0) - (Number(a.percent) || 0));
   }
@@ -1734,7 +1779,7 @@ function FitToFrame({
       pagePx: BASE_PAGE_PX,
       // Fit estimates use the widescreen height; 4:3 pages keep the same height in inches.
       pageHeightPx: BASE_PAGE_PX * (7.5 / 13.333),
-      fontPx: (Math.max(8, fontSizePt - 1) * 4) / 3,
+      fontPx: slideFontPx(Math.max(8, fontSizePt - 1)),
       title,
       caption,
       hasMoreNote,
@@ -1883,7 +1928,7 @@ function InlineTextEditor({
         width: `${frame.w * 100}%`,
         height: `${frame.h * 100}%`,
         fontFamily: cssFontStack(style.fontFamily),
-        fontSize: `${style.fontSizePt * scale}pt`,
+        fontSize: `${slideFontPx(style.fontSizePt, scale)}px`,
         color: style.color,
         fontWeight: style.bold ? 700 : 400,
         fontStyle: style.italic ? 'italic' : 'normal',
@@ -2092,7 +2137,7 @@ function CanvasObjectView({
         height: `${box.h * 100}%`,
         zIndex: obj.zIndex,
         fontFamily: isText ? cssFontStack(style.fontFamily) : undefined,
-        fontSize: isText ? `${paintSizePt * scale}pt` : undefined,
+        fontSize: isText ? `${slideFontPx(paintSizePt, scale)}px` : undefined,
         color: isText && !binding ? style.color : undefined,
         fontWeight: isText ? (style.bold ? 700 : 400) : undefined,
         fontStyle: isText ? (style.italic ? 'italic' : 'normal') : undefined,

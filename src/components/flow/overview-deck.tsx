@@ -18,6 +18,7 @@ import { valueLabel, type ColumnValues } from '@/components/flow/filters-panel-l
 import { flowJson } from '@/lib/flow-api';
 import { fetchDatasetMetadata, useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { columnKind } from '@/lib/column-kind';
+import { setWaveSwapInProgress } from '@/lib/wave-swap-live';
 import { isInternalColumn } from '@/lib/flow-columns';
 import type { OverviewBuildOutcome, OverviewDeckProgress } from '@/lib/office-deck-job';
 import {
@@ -1593,6 +1594,7 @@ export type WaveRefreshBuildRequest = {
 export type WaveRefreshBuildResult = {
   movers?: WaveMover[];
   reviewMoved?: boolean;
+  weightNote?: string;
 };
 
 /** A new wave matched onto a saved deck. The original deck and file stay as they are. */
@@ -1652,6 +1654,7 @@ export function WaveRefresh({
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [finishedMovers, setFinishedMovers] = useState<WaveMover[] | null>(null);
+  const [weightNote, setWeightNote] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const shownMovers = finishedMovers ?? movers;
 
@@ -1744,6 +1747,7 @@ export function WaveRefresh({
     setBusy(true);
     setError('');
     setProgress('');
+    setWaveSwapInProgress(true);
     try {
       const result = await onBuild(
         {
@@ -1761,6 +1765,7 @@ export function WaveRefresh({
       if (result?.movers && Array.isArray(result.movers)) {
         setFinishedMovers(result.movers);
       }
+      if (result?.weightNote) setWeightNote(result.weightNote);
       if (result?.reviewMoved) {
         setStep('moved');
         setProgress('');
@@ -1771,6 +1776,7 @@ export function WaveRefresh({
       const failed = err as Error & { jobId?: string };
       setError(failed instanceof Error ? failed.message : 'Could not build the new version.');
     } finally {
+      setWaveSwapInProgress(false);
       setBusy(false);
     }
   };
@@ -2113,6 +2119,11 @@ export function WaveRefresh({
               <p className="flow-muted">No figure moved yet, or bases are still loading.</p>
             )}
             <p className="flow-muted">{waveReviewFooter(fromSources ? 'sources' : 'report')}</p>
+            {weightNote ? (
+              <p className="flow-muted" data-testid="wave-weight-efficiency">
+                {weightNote}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {progress ? <p className="flow-muted wave-refresh-progress">{progress}</p> : null}

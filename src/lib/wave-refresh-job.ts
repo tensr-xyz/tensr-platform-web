@@ -18,6 +18,7 @@ export type WaveRefreshResult = {
   n_tables?: number;
   filename?: string;
   movers_summary?: string;
+  weight?: { efficiency?: number | null } | null;
   job_id?: string;
   status?: string;
   message?: string;

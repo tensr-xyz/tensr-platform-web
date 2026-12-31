@@ -53,6 +53,8 @@ import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
+import { efficiencyPercent } from '@/lib/flow-survey';
+import { ResponsesColumnPrompt } from '@/components/flow/responses-column-prompt';
 import { OutdatedOutputBadge } from '@/components/flow/outdated-output-badge';
 import {
   reportTableCountLabel,
@@ -4599,6 +4601,13 @@ function ResponsesScreen({
   } | null>(null);
   const [dataChecksOpen, setDataChecksOpen] = useState(false);
   const [missingDataOpen, setMissingDataOpen] = useState(false);
+  const [columnPrompt, setColumnPrompt] = useState<null | {
+    title: string;
+    submitLabel: string;
+    fields: { id: string; label: string; placeholder?: string }[];
+    run: (values: Record<string, string>) => void;
+  }>(null);
+  const metaColumnsRef = useRef<FlowColumn[]>([]);
   const [newVariableOpen, setNewVariableOpen] = useState(false);
   const [columnCounts, setColumnCounts] = useState<Record<string, FileWideColumnPage>>({});
   const fileWideLoadedKeys = useRef(new Set<string>());
@@ -4637,7 +4646,24 @@ function ResponsesScreen({
     }
     if (sheetQuery.data) {
       const next = sheetQuery.data;
-      setColumns(next.columns as FlowColumn[]);
+      const sheetColumns = next.columns as FlowColumn[];
+      const byName = new Map(metaColumnsRef.current.map(column => [column.name, column]));
+      const merged = sheetColumns.map(column => {
+        const meta = byName.get(column.name);
+        if (!meta) return column;
+        return {
+          ...column,
+          user_hidden: column.user_hidden ?? meta.user_hidden,
+          column_kind: column.column_kind || meta.column_kind,
+          role: column.role || meta.role,
+        };
+      });
+      for (const meta of metaColumnsRef.current) {
+        if (meta.user_hidden && !merged.some(column => column.name === meta.name)) {
+          merged.push(meta);
+        }
+      }
+      setColumns(merged);
       setHeaders(next.headers);
       setVariableNames(next.variableNames);
       setPreview(next.rows);
@@ -4673,12 +4699,43 @@ function ResponsesScreen({
         role?: string | null;
         column_kind?: string | null;
         producing_operation?: string | null;
+        user_hidden?: boolean | null;
       }[];
       weight_columns?: string[];
       active_weight_column?: string | null;
     }>(queryClient, datasetId)
       .then(meta => {
         if (cancelled) return;
+        metaColumnsRef.current = (meta.columns || [])
+          .filter(column => column.name)
+          .map(column => ({
+            name: String(column.name),
+            label: column.label,
+            role: column.role,
+            column_kind: column.column_kind,
+            producing_operation: column.producing_operation,
+            user_hidden: column.user_hidden,
+          }));
+        setColumns(current => {
+          if (!current.length) return current;
+          const byName = new Map(metaColumnsRef.current.map(column => [column.name, column]));
+          const merged = current.map(column => {
+            const found = byName.get(column.name);
+            if (!found) return column;
+            return {
+              ...column,
+              user_hidden: column.user_hidden ?? found.user_hidden,
+              column_kind: column.column_kind || found.column_kind,
+              role: column.role || found.role,
+            };
+          });
+          for (const found of metaColumnsRef.current) {
+            if (found.user_hidden && !merged.some(column => column.name === found.name)) {
+              merged.push(found);
+            }
+          }
+          return merged;
+        });
         const listed = tableWeightChoices(meta.weight_columns, meta.active_weight_column || '');
         const fromRole = (meta.columns || [])
           .filter(
@@ -4764,7 +4821,6 @@ function ResponsesScreen({
     const meta = columns.find(item => item.name === column.name || item.label === column.name);
     return !isUserHiddenColumn(meta || { name: column.name });
   });
-  const hasUserHiddenQuestions = columns.some(column => isUserHiddenColumn(column));
   const adoptVersion = (previousId: string, nextId: string, note: string) => {
     if (!nextId || !project?.id) return;
     setChosenId(nextId);
@@ -6011,73 +6067,131 @@ function ResponsesScreen({
                             return;
                           }
                         }
-                        if (op.promptAnswers) {
-                          const typed =
-                            window.prompt(
-                              'Answers to keep in the filter (comma-separated labels)'
-                            ) || '';
-                          answers = parseFilterAnswerLabels(typed);
-                          if (!answers.length) {
-                            setColMenu(null);
-                            setSheetNote('Say which answer labels the filter should keep.');
-                            return;
-                          }
-                        }
-                        if (op.promptLabel) {
-                          const typed =
-                            window.prompt(
-                              op.id === 'add_empty'
-                                ? 'Label for the empty category'
-                                : 'Answer to count again (label or code)'
-                            ) || '';
-                          answers = typed.trim() ? [typed.trim()] : [];
-                          if (!answers.length) {
-                            setColMenu(null);
-                            setSheetNote('Say the answer label.');
-                            return;
-                          }
-                        }
-                        if (op.promptCombine) {
-                          const typed =
-                            window.prompt('Answers to combine (comma-separated labels or codes)') ||
-                            '';
-                          answers = parseFilterAnswerLabels(typed);
-                          if (answers.length < 2) {
-                            setColMenu(null);
-                            setSheetNote('Name at least two answers to combine.');
-                            return;
-                          }
+                        const needsFields =
+                          op.promptAnswers ||
+                          op.promptLabel ||
+                          op.promptCombine ||
+                          op.promptGeography ||
+                          op.promptSubset;
+                        if (needsFields) {
+                          const fields = op.promptSubset
+                            ? [
+                                {
+                                  id: 'subset',
+                                  label: 'How many respondents to keep',
+                                  placeholder: '200 seed=42',
+                                },
+                              ]
+                            : op.promptGeography
+                              ? [
+                                  {
+                                    id: 'geography',
+                                    label: 'Regions and countries',
+                                    placeholder:
+                                      'North America: United States, Canada; Europe: United Kingdom, France',
+                                  },
+                                ]
+                              : op.promptCombine
+                                ? [
+                                    {
+                                      id: 'answers',
+                                      label: 'Answers to combine',
+                                      placeholder: 'Comma-separated labels or codes',
+                                    },
+                                  ]
+                                : op.promptLabel
+                                  ? [
+                                      {
+                                        id: 'answers',
+                                        label:
+                                          op.id === 'add_empty'
+                                            ? 'Label for the empty category'
+                                            : 'Answer to count again',
+                                      },
+                                    ]
+                                  : [
+                                      {
+                                        id: 'answers',
+                                        label: 'Answers to keep',
+                                        placeholder: 'Comma-separated labels',
+                                      },
+                                    ];
+                          setColMenu(null);
+                          setColumnPrompt({
+                            title: op.label,
+                            submitLabel: 'Apply',
+                            fields,
+                            run: values => {
+                              let nextAnswers: string[] | undefined;
+                              let nextGroups: { label: string; values: string[] }[] | undefined;
+                              if (op.promptAnswers || op.promptCombine || op.promptLabel) {
+                                nextAnswers = op.promptLabel
+                                  ? values.answers?.trim()
+                                    ? [values.answers.trim()]
+                                    : []
+                                  : parseFilterAnswerLabels(values.answers || '');
+                                if (op.promptCombine && nextAnswers.length < 2) {
+                                  setSheetNote('Name at least two answers to combine.');
+                                  return;
+                                }
+                                if (!nextAnswers.length) {
+                                  setSheetNote('Say which answer labels to use.');
+                                  return;
+                                }
+                              }
+                              if (op.promptGeography) {
+                                nextGroups = parseGeographyGroups(values.geography || '');
+                                if (!nextGroups.length) {
+                                  setSheetNote('Name each region and the countries in it.');
+                                  return;
+                                }
+                              }
+                              let nextBody = responsesPrepOpBody(
+                                op,
+                                field,
+                                nextAnswers,
+                                by,
+                                nextGroups
+                              );
+                              if (op.promptSubset) {
+                                const parsed = parseRandomSubset(values.subset || '');
+                                if (!parsed) {
+                                  setSheetNote('Say how many respondents to keep.');
+                                  return;
+                                }
+                                nextBody =
+                                  parsed.seed == null
+                                    ? { n: parsed.n }
+                                    : { n: parsed.n, seed: parsed.seed };
+                              }
+                              if (!nextBody || !datasetId) return;
+                              const previousId = datasetId;
+                              setColumnPrompt(null);
+                              void flowJson<{ dataset_id?: string; summary?: string }>(
+                                responsesPrepOpPath(previousId, op),
+                                { method: 'POST', body: JSON.stringify(nextBody) }
+                              )
+                                .then(saved => {
+                                  const next = String(saved.dataset_id || '');
+                                  adoptVersion(
+                                    previousId,
+                                    next,
+                                    responsesPrepOpNote(op, saved.summary)
+                                  );
+                                })
+                                .catch(err =>
+                                  setSheetNote(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'That change was not saved.'
+                                  )
+                                );
+                            },
+                          });
+                          return;
                         }
                         let groups: { label: string; values: string[] }[] | undefined;
-                        if (op.promptGeography) {
-                          const typed =
-                            window.prompt(
-                              'Regions and countries (for example North America: United States, Canada; Europe: United Kingdom, France)'
-                            ) || '';
-                          groups = parseGeographyGroups(typed);
-                          if (!groups.length) {
-                            setColMenu(null);
-                            setSheetNote('Name each region and the countries in it.');
-                            return;
-                          }
-                        }
                         let body = responsesPrepOpBody(op, field, answers, by, groups);
-                        if (op.promptSubset) {
-                          const typed =
-                            window.prompt(
-                              'How many respondents to keep (for example 200 seed=42)'
-                            ) || '';
-                          const parsed = parseRandomSubset(typed);
-                          if (!parsed) {
-                            setColMenu(null);
-                            setSheetNote('Say how many respondents to keep.');
-                            return;
-                          }
-                          body =
-                            parsed.seed == null
-                              ? { n: parsed.n }
-                              : { n: parsed.n, seed: parsed.seed };
-                        }
                         if (!body) {
                           setColMenu(null);
                           return;
@@ -6171,19 +6285,35 @@ function ResponsesScreen({
                   <Button
                     type="button"
                     onClick={() => {
-                      const from = window.prompt('Value to recode') || '';
-                      const to = window.prompt('New value') || '';
-                      if (!from) return;
-                      reviseColumn(
-                        'recode',
-                        {
-                          source_column: colMenu.field,
-                          mappings: [{ from_value: from, to_value: to }],
-                          replace_existing: true,
-                          unmapped_policy: 'copy',
+                      const field = colMenu.field;
+                      setColMenu(null);
+                      setColumnPrompt({
+                        title: 'Recode',
+                        submitLabel: 'Save recode',
+                        fields: [
+                          { id: 'from', label: 'Value to recode' },
+                          { id: 'to', label: 'New value' },
+                        ],
+                        run: values => {
+                          const from = String(values.from || '').trim();
+                          const to = String(values.to || '').trim();
+                          if (!from) {
+                            setSheetNote('Say the value to recode.');
+                            return;
+                          }
+                          setColumnPrompt(null);
+                          reviseColumn(
+                            'recode',
+                            {
+                              source_column: field,
+                              mappings: [{ from_value: from, to_value: to }],
+                              replace_existing: true,
+                              unmapped_policy: 'copy',
+                            },
+                            'Recode saved as a new version.'
+                          );
                         },
-                        'Recode saved as a new version.'
-                      );
+                      });
                     }}
                   >
                     Recode
@@ -6227,14 +6357,33 @@ function ResponsesScreen({
                   <Button
                     type="button"
                     onClick={() => {
-                      const target = window.prompt('New column name') || '';
-                      const expr = window.prompt('Expression, such as this column >= 1') || '';
-                      if (!target || !expr) return;
-                      reviseColumn(
-                        'compute',
-                        { transforms: [{ kind: 'formula', target, expr }] },
-                        'Computed column saved as a new version.'
-                      );
+                      setColMenu(null);
+                      setColumnPrompt({
+                        title: 'Compute from this column',
+                        submitLabel: 'Save column',
+                        fields: [
+                          { id: 'target', label: 'New column name' },
+                          {
+                            id: 'expr',
+                            label: 'Expression',
+                            placeholder: 'this column >= 1',
+                          },
+                        ],
+                        run: values => {
+                          const target = String(values.target || '').trim();
+                          const expr = String(values.expr || '').trim();
+                          if (!target || !expr) {
+                            setSheetNote('Say the new column name and the expression.');
+                            return;
+                          }
+                          setColumnPrompt(null);
+                          reviseColumn(
+                            'compute',
+                            { transforms: [{ kind: 'formula', target, expr }] },
+                            'Computed column saved as a new version.'
+                          );
+                        },
+                      });
                     }}
                   >
                     Compute from this column
@@ -6242,23 +6391,40 @@ function ResponsesScreen({
                   <Button
                     type="button"
                     onClick={() => {
-                      const measure =
-                        window.prompt('Measure level: nominal, ordinal, or scale') || '';
-                      if (!measure || !datasetId) return;
+                      const field = colMenu.field;
                       setColMenu(null);
-                      void flowJson(`/datasets/${datasetId}/metadata`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ columns: { [colMenu.field]: { measure } } }),
-                      })
-                        .then(() => {
-                          void invalidateDatasetColumnReads(queryClient, datasetId);
-                          setSheetNote('Measure level saved.');
-                        })
-                        .catch(err =>
-                          setSheetNote(
-                            err instanceof Error ? err.message : 'The measure was not saved.'
-                          )
-                        );
+                      setColumnPrompt({
+                        title: 'Change measure level',
+                        submitLabel: 'Save measure',
+                        fields: [
+                          {
+                            id: 'measure',
+                            label: 'Measure level',
+                            placeholder: 'nominal, ordinal, or scale',
+                          },
+                        ],
+                        run: values => {
+                          const measure = String(values.measure || '').trim();
+                          if (!measure || !datasetId) {
+                            setSheetNote('Say nominal, ordinal, or scale.');
+                            return;
+                          }
+                          setColumnPrompt(null);
+                          void flowJson(`/datasets/${datasetId}/metadata`, {
+                            method: 'PUT',
+                            body: JSON.stringify({ columns: { [field]: { measure } } }),
+                          })
+                            .then(() => {
+                              void invalidateDatasetColumnReads(queryClient, datasetId);
+                              setSheetNote('Measure level saved.');
+                            })
+                            .catch(err =>
+                              setSheetNote(
+                                err instanceof Error ? err.message : 'The measure was not saved.'
+                              )
+                            );
+                        },
+                      });
                     }}
                   >
                     Change measure level
@@ -6266,22 +6432,34 @@ function ResponsesScreen({
                   <Button
                     type="button"
                     onClick={() => {
-                      const label = window.prompt('Column label') || '';
-                      if (!label || !datasetId) return;
+                      const field = colMenu.field;
                       setColMenu(null);
-                      void flowJson(`/datasets/${datasetId}/metadata`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ columns: { [colMenu.field]: { label } } }),
-                      })
-                        .then(() => {
-                          void invalidateDatasetColumnReads(queryClient, datasetId);
-                          setSheetNote('Label saved.');
-                        })
-                        .catch(err =>
-                          setSheetNote(
-                            err instanceof Error ? err.message : 'The label was not saved.'
-                          )
-                        );
+                      setColumnPrompt({
+                        title: 'Edit label',
+                        submitLabel: 'Save label',
+                        fields: [{ id: 'label', label: 'Column label' }],
+                        run: values => {
+                          const label = String(values.label || '').trim();
+                          if (!label || !datasetId) {
+                            setSheetNote('Say the column label.');
+                            return;
+                          }
+                          setColumnPrompt(null);
+                          void flowJson(`/datasets/${datasetId}/metadata`, {
+                            method: 'PUT',
+                            body: JSON.stringify({ columns: { [field]: { label } } }),
+                          })
+                            .then(() => {
+                              void invalidateDatasetColumnReads(queryClient, datasetId);
+                              setSheetNote('Label saved.');
+                            })
+                            .catch(err =>
+                              setSheetNote(
+                                err instanceof Error ? err.message : 'The label was not saved.'
+                              )
+                            );
+                        },
+                      });
                     }}
                   >
                     Edit label
@@ -6346,44 +6524,42 @@ function ResponsesScreen({
                   >
                     Hide
                   </Button>
-                  {hasUserHiddenQuestions ? (
-                    <Button
-                      type="button"
-                      data-testid="column-menu-unhide-all"
-                      onClick={() => {
-                        if (!datasetId) return;
-                        setColMenu(null);
-                        void flowJson<{ summary?: string }>(hideQuestionsPath(datasetId), {
-                          method: 'POST',
-                          body: JSON.stringify(unhideAllBody()),
-                        })
-                          .then(result => {
-                            setHiddenCols([]);
-                            setColumns(current =>
-                              current.map(column =>
-                                isUserHiddenColumn(column)
-                                  ? { ...column, role: null, user_hidden: false }
-                                  : column
-                              )
-                            );
-                            void invalidateDatasetColumnReads(queryClient, datasetId);
-                            void invalidateDatasetSheetPages(queryClient, datasetId);
-                            setSheetNote(
-                              String(result.summary || 'Hidden questions are back in the list.')
-                            );
-                          })
-                          .catch(err =>
-                            setSheetNote(
-                              err instanceof Error
-                                ? err.message
-                                : 'Hidden questions were not restored.'
+                  <Button
+                    type="button"
+                    data-testid="column-menu-unhide-all"
+                    onClick={() => {
+                      if (!datasetId) return;
+                      setColMenu(null);
+                      void flowJson<{ summary?: string }>(hideQuestionsPath(datasetId), {
+                        method: 'POST',
+                        body: JSON.stringify(unhideAllBody()),
+                      })
+                        .then(result => {
+                          setHiddenCols([]);
+                          setColumns(current =>
+                            current.map(column =>
+                              isUserHiddenColumn(column)
+                                ? { ...column, role: null, user_hidden: false }
+                                : column
                             )
                           );
-                      }}
-                    >
-                      Unhide all
-                    </Button>
-                  ) : null}
+                          void invalidateDatasetColumnReads(queryClient, datasetId);
+                          void invalidateDatasetSheetPages(queryClient, datasetId);
+                          setSheetNote(
+                            String(result.summary || 'Hidden questions are back in the list.')
+                          );
+                        })
+                        .catch(err =>
+                          setSheetNote(
+                            err instanceof Error
+                              ? err.message
+                              : 'Hidden questions were not restored.'
+                          )
+                        );
+                    }}
+                  >
+                    Unhide all
+                  </Button>
                   <Button
                     type="button"
                     onClick={() =>
@@ -6397,6 +6573,15 @@ function ResponsesScreen({
                     Delete
                   </Button>
                 </div>
+              ) : null}
+              {columnPrompt ? (
+                <ResponsesColumnPrompt
+                  title={columnPrompt.title}
+                  fields={columnPrompt.fields}
+                  submitLabel={columnPrompt.submitLabel}
+                  onCancel={() => setColumnPrompt(null)}
+                  onSubmit={columnPrompt.run}
+                />
               ) : null}
               <div className="sheet-foot">
                 <span>
@@ -8243,7 +8428,12 @@ function ReportScreen({
                   .join(' ')
               );
               setDecksTick(value => value + 1);
-              return { reviewMoved: true, movers: nextMovers };
+              const efficiency = efficiencyPercent(refreshed.weight?.efficiency);
+              return {
+                reviewMoved: true,
+                movers: nextMovers,
+                weightNote: efficiency ? `New weight efficiency ${efficiency}` : '',
+              };
             }}
             onClose={() => {
               setWaveOpen(false);

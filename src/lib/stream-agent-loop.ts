@@ -611,6 +611,25 @@ export async function streamAgentLoop(
     if (landed) return withVisibleAnswer(landed);
   }
 
+  // A finished turn can still carry the model's working note. The saved reply is the answer.
+  if (
+    handlers.recover &&
+    acc.result.status !== 'continuing' &&
+    acc.result.status !== 'awaiting_approval' &&
+    hasFinishedAnalysisResult(acc.result)
+  ) {
+    const saved = await settledSavedTurn(handlers, 1);
+    const savedAnswer = String(saved?.answer_markdown || '').trim();
+    if (saved && savedAnswer) {
+      return withVisibleAnswer({
+        ...acc.result,
+        answer_markdown: savedAnswer,
+        tool_results: saved.tool_results?.length ? saved.tool_results : acc.result.tool_results,
+        status: saved.status || acc.result.status,
+      });
+    }
+  }
+
   return withVisibleAnswer(acc.result);
 }
 

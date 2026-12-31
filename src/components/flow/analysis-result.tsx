@@ -189,12 +189,8 @@ export function AnalysisResult({
       : typeof loadedProjectPlaces === 'number' && Number.isFinite(loadedProjectPlaces)
         ? Math.max(0, Math.min(6, Math.round(loadedProjectPlaces)))
         : resolvedDecimalPlaces({ decimalPlaces: null }, styleId);
-  // QA 24 Dec: shares follow the lead at 1 decimal until the project sets places.
-  const sharePlaces =
-    typeof decimalOverride === 'number' ||
-    (typeof loadedProjectPlaces === 'number' && Number.isFinite(loadedProjectPlaces))
-      ? places
-      : 1;
+  // Chat shares stay at 1 decimal (53.6%) unless the card decimal control is changed.
+  const sharePlaces = typeof decimalOverride === 'number' ? places : 1;
   const [checksOpen, setChecksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportNote, setExportNote] = useState('');
