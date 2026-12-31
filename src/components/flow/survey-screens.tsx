@@ -3471,8 +3471,6 @@ export function TablesBuilder({
     setMeanOn(next.statistics.includes('column_mean') || meanOn);
     setSummaryColumns(next.summaryColumns);
     if (next.scope === 'this') {
-      // Save this table only. The options effect would otherwise preview without saving,
-      // and a reload would put the previous checklist back.
       statsSave.current = true;
       void runTable(true, next.statistics).finally(() => {
         statsSave.current = false;

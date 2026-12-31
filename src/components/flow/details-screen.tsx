@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Loader } from '@/components/molecules/loading';
 import { Skeleton } from '@/components/ui/rest';
 import { Textarea } from '@/components/ui/textarea';
 import { AudiencePanel } from '@/components/flow/audience-panel';
@@ -293,8 +294,6 @@ export function DetailsScreen({
   const orgDetailQuery = useOrganizationDetail(orgId || null);
   const datasetId = active ? datasetRowId(active) : '';
   const columnsQuery = useDatasetColumns(datasetId || null);
-  // Preview reads the file. Start it after the column list, so the first paint is not
-  // waiting behind a second read of the same file.
   const columnsReady =
     columnsQuery.isSuccess || columnsQuery.isError || Boolean(columnsQuery.data) || !datasetId;
   const previewQuery = useDatasetPreview(columnsReady && datasetId ? datasetId : null);
@@ -394,11 +393,8 @@ export function DetailsScreen({
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
   const briefText = savedText ?? brief?.text ?? brief?.excerpt ?? '';
   const parts = splitBrief(briefText);
-  // Cached data paints immediately on revisit. The brief and the people do not wait
-  // for the column list: that read is what left Details on its skeleton.
   const ready =
     (docsQuery.isSuccess || docs !== null) && (membersQuery.isSuccess || members !== null);
-  const outlineReady = columnsReady;
   const outline = questionnaireOutline(columns || [], variableSets, { weightName, kinds });
 
   const save = () => {
@@ -754,7 +750,7 @@ export function DetailsScreen({
               )}
             </div>
           </div>
-          {active && outlineReady ? (
+          {active && columnsReady ? (
             <AudiencePanel
               datasetId={datasetRowId(active)}
               columns={columns || []}
@@ -790,9 +786,9 @@ export function DetailsScreen({
             <div className="details-q-head">
               <div className="flow-muted details-label">
                 Questionnaire outline
-                {outlineReady && outline.length ? ` · ${outline.length} questions` : ''}
+                {columnsReady && outline.length ? ` · ${outline.length} questions` : ''}
               </div>
-              {!outlineReady ? <p className="flow-muted">Loading questions.</p> : null}
+              {!columnsReady ? <Loader size="sm" message="Loading questions" /> : null}
               <div className="details-q-head-actions">
                 {active && datasetId ? (
                   <>

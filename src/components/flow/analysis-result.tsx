@@ -458,7 +458,6 @@ export function AnalysisResult({
   const reported = shownTables.length
     ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: places })
     : '';
-  // The structured table is the table. A markdown table in the lead would print it twice.
   const shownLead = shownTables.length ? answerWithoutTables(bodyLead || '') : bodyLead || '';
   return (
     <div className="analysis-result" ref={card}>

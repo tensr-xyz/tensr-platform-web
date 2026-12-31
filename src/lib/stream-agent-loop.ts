@@ -612,8 +612,7 @@ export async function streamAgentLoop(
   }
 
   // A finished turn can still carry the model's working note. The saved reply is the answer
-  // only once that saved turn itself carries the finished result. A saved working note
-  // must not replace the lead the stream already returned (TEN-242 C6).
+  // only once that saved turn itself carries the finished result.
   if (
     handlers.recover &&
     acc.result.status !== 'continuing' &&
