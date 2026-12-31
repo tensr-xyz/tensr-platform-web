@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -662,10 +663,10 @@ export function TableBars({
             <div className="table-chart-highlight" role="group" aria-label="Group regions">
               {chart.regions.map(region => (
                 <label key={region.label}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={region.label}
                     checked={pickedRegions.includes(region.label)}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       setPickedRegions(current =>
                         current.includes(region.label)
                           ? current.filter(label => label !== region.label)
