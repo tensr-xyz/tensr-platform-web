@@ -5,7 +5,7 @@
  */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { parseScaleValue } from '@/lib/chart-banner-special';
+import { massQuantile, parseScaleValue } from '@/lib/chart-banner-special';
 import {
   currencyUnitFromLabel,
   distributionsForSeries,
@@ -13,8 +13,6 @@ import {
   seriesIsMeansMetric,
 } from '@/lib/chart-banner-means';
 import type { BannerChartSeries } from '@/lib/flow-survey';
-
-export { distributionsForSeries, meansDistributionMissing };
 
 export type BannerDistributionKind = 'histogram' | 'box';
 
@@ -83,18 +81,6 @@ function boxFromDistributions(
     value_format: 'plain',
     ...(opts?.significanceNote ? { significance_note: opts.significanceNote } : {}),
   };
-}
-
-function quantileFromMass(items: { x: number; mass: number }[], quantile: number): number {
-  const sorted = [...items].sort((a, b) => a.x - b.x);
-  const total = sorted.reduce((sum, item) => sum + item.mass, 0);
-  const cutoff = total * quantile;
-  let seen = 0;
-  for (const item of sorted) {
-    seen += item.mass;
-    if (seen >= cutoff) return item.x;
-  }
-  return sorted[sorted.length - 1]?.x ?? 0;
 }
 
 /** Histogram from discrete answer masses (numeric scale labels). */
@@ -169,9 +155,9 @@ export function distributionFromBannerSeries(
       return {
         label: name,
         min: ordered[0]!.x,
-        q1: quantileFromMass(xs, 0.25),
-        median: quantileFromMass(xs, 0.5),
-        q3: quantileFromMass(xs, 0.75),
+        q1: massQuantile(xs, 0.25),
+        median: massQuantile(xs, 0.5),
+        q3: massQuantile(xs, 0.75),
         max: ordered[ordered.length - 1]!.x,
         outliers: [] as number[],
         ...(n !== undefined ? { n } : {}),

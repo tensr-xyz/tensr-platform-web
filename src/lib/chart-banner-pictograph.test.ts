@@ -6,7 +6,7 @@ import {
   snakeFromBannerSeries,
 } from './chart-banner-pictograph';
 import { distributionFromBannerSeries } from './chart-banner-distribution';
-import { withRecordedDistributions } from './recorded-distribution';
+import { withRecordedDistributions } from './recorded-distribution.test';
 
 const CASES: { name: string; series: BannerChartSeries[] }[] = [
   {

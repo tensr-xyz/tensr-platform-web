@@ -161,27 +161,14 @@ export function seriesIsMeansMetric(series: BannerChartSeries[]): boolean {
   return series.every(row => (row as BannerChartSeriesWithKind).valueKind === 'mean');
 }
 
-/** Distributions for the banner columns still on this series. */
-export function distributionsForSeries(
-  series: BannerChartSeries[]
-): NonNullable<BannerChartSeries['distributions']> {
-  const names: string[] = [];
-  for (const row of series) {
-    for (const item of row.values) if (!names.includes(item.name)) names.push(item.name);
-  }
-  const found = new Map<string, NonNullable<BannerChartSeries['distributions']>[number]>();
-  for (const row of series) {
-    for (const item of row.distributions || []) {
-      if (!found.has(item.name)) found.set(item.name, item);
-    }
-  }
-  return names.flatMap(name => {
-    const hit = found.get(name);
-    return hit ? [hit] : [];
-  });
+export function distributionsForSeries(series: BannerChartSeries[]) {
+  const names = [...new Set(series.flatMap(row => row.values.map(item => item.name)))];
+  const found = new Map(
+    series.flatMap(row => (row.distributions || []).map(item => [item.name, item]))
+  );
+  return names.flatMap(name => (found.get(name) ? [found.get(name)!] : []));
 }
 
-/** Means charts stay off until the book carries the answers. */
 export function meansDistributionMissing(series: BannerChartSeries[]): boolean {
   return seriesIsMeansMetric(series) && distributionsForSeries(series).length === 0;
 }

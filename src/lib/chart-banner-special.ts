@@ -201,6 +201,18 @@ function massForColumn(
   });
 }
 
+/** Weighted quantile of answer masses. */
+export function massQuantile(masses: { x: number; mass: number }[], quantile: number): number {
+  const sorted = masses.filter(item => item.mass > 0).sort((a, b) => a.x - b.x);
+  const total = sorted.reduce((sum, item) => sum + item.mass, 0);
+  let seen = 0;
+  for (const item of sorted) {
+    seen += item.mass;
+    if (seen >= total * quantile) return item.x;
+  }
+  return sorted[sorted.length - 1]?.x ?? 0;
+}
+
 function violinGroupFromMass(
   label: string,
   masses: { x: number; mass: number }[]
@@ -214,22 +226,16 @@ function violinGroupFromMass(
   density: { y: number; width: number }[];
 } | null {
   const curve = densityFromMass(masses);
-  if (!curve.length) return null;
   const xs = masses.filter(item => item.mass > 0).map(item => item.x);
-  if (!xs.length) return null;
-  const sorted = [...xs].sort((a, b) => a - b);
+  if (!curve.length || !xs.length) return null;
   const maxDensity = Math.max(...curve.map(point => point.y), 1);
-  const pick = (p: number) => {
-    const i = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * p)));
-    return sorted[i]!;
-  };
   return {
     label,
-    min: sorted[0]!,
-    q1: pick(0.25),
-    median: pick(0.5),
-    q3: pick(0.75),
-    max: sorted[sorted.length - 1]!,
+    min: Math.min(...xs),
+    q1: massQuantile(masses, 0.25),
+    median: massQuantile(masses, 0.5),
+    q3: massQuantile(masses, 0.75),
+    max: Math.max(...xs),
     density: curve.map(point => ({ y: point.x, width: point.y / maxDensity })),
   };
 }

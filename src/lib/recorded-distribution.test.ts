@@ -57,3 +57,10 @@ export function withRecordedDistributions(series: BannerChartSeries[]): BannerCh
     };
   });
 }
+
+it('bins a recorded answer list from the values', () => {
+  const dist = recordedDistribution('Total', [2, 4, 4, 10], 'total');
+  expect(dist.n).toBe(4);
+  expect(dist.box.median).toBe(4);
+  expect(dist.bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(4);
+});

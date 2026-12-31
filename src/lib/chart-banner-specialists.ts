@@ -7,6 +7,7 @@
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
 import {
   densityFromMass,
+  massQuantile,
   parseScaleValue,
   seriesLooksNumericScale,
 } from '@/lib/chart-banner-special';
@@ -787,25 +788,25 @@ export function barRaceFromBannerSeries(
   };
 }
 
-function skewFromValues(values: number[]): number {
-  if (values.length < 3) return 0;
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+function skewFromMasses(points: { x: number; mass: number }[]): number {
+  const total = points.reduce((sum, item) => sum + item.mass, 0);
+  if (!(total > 2)) return 0;
+  const mean = points.reduce((sum, item) => sum + item.x * item.mass, 0) / total;
   const variance =
-    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
+    points.reduce((sum, item) => sum + item.mass * (item.x - mean) ** 2, 0) / (total - 1);
   const sd = Math.sqrt(variance);
   if (!(sd > 0)) return 0;
-  const third = values.reduce((sum, value) => sum + ((value - mean) / sd) ** 3, 0);
-  return third / values.length;
+  const third = points.reduce((sum, item) => sum + item.mass * ((item.x - mean) / sd) ** 3, 0);
+  return third / total;
 }
 
 function skewFromMass(series: BannerChartSeries[], column: string): number {
-  const values: number[] = [];
-  series.forEach((row, index) => {
-    const mass = Math.max(0, Math.round(massOf(cellAt(row, column))));
-    const x = parseScaleValue(row.label, index);
-    for (let i = 0; i < mass; i += 1) values.push(x);
-  });
-  return skewFromValues(values);
+  return skewFromMasses(
+    series.map((row, index) => ({
+      x: parseScaleValue(row.label, index),
+      mass: Math.max(0, massOf(cellAt(row, column))),
+    }))
+  );
 }
 
 export function barSkewsFromBannerSeries(
@@ -818,7 +819,9 @@ export function barSkewsFromBannerSeries(
     const cell = cellAt(row, col);
     const value = cell?.value ?? 0;
     const distribution = (row.distributions || []).find(item => item.name === col);
-    const skew = distribution ? skewFromValues(distribution.values) : skewFromMass(series, col);
+    const skew = distribution
+      ? skewFromMasses(distribution.values.map(x => ({ x, mass: 1 })))
+      : skewFromMass(series, col);
     return { label: row.label, value, skew };
   });
   return {
@@ -872,17 +875,7 @@ export function beanFromBannerSeries(
     const curve = densityFromMass(masses.map(m => ({ x: m.x, mass: m.mass })));
     const peak = Math.max(...curve.map(p => p.y), 0);
     const maxW = peak > 0 ? peak : 1;
-    const ordered = masses.filter(item => item.mass > 0).sort((a, b) => a.x - b.x);
-    const totalMass = ordered.reduce((sum, item) => sum + item.mass, 0);
-    let seen = 0;
-    let median = ordered[0]?.x ?? 0;
-    for (const item of ordered) {
-      seen += item.mass;
-      if (seen >= totalMass / 2) {
-        median = item.x;
-        break;
-      }
-    }
+    const median = massQuantile(masses, 0.5);
     const hasN = series.some(row => {
       const n = cellAt(row, name)?.n;
       return typeof n === 'number' && Number.isFinite(n);

@@ -2505,7 +2505,6 @@ export function TablesBuilder({
       })
       .catch(() => {});
     // A table picked on another file opens once that file is the one showing.
-    // Leave the id until that table opens. A remount must not fall back to the first table.
     const pendingOpen = pendingTableToOpen(datasetId);
     // Metadata only — never open_first (that tabulated on the list and hit the 29s gateway).
     const firstPage = pendingOpen

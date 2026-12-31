@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TableBars } from '@/components/flow/table-bars';
 import { chartSeriesFromBook, type BannerChartSeries } from '@/lib/flow-survey';
-import { withRecordedDistributions } from '@/lib/recorded-distribution';
+import { withRecordedDistributions } from '@/lib/recorded-distribution.test';
 import { measureTextWidth } from '@/lib/text-fit';
 
 jest.mock('@/components/flow/table-chart-panel', () => ({
