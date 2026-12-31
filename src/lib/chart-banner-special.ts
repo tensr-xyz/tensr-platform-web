@@ -299,6 +299,34 @@ export function bubbleFromBannerSeries(
 
   const xName = columns[0] || '';
   const yName = columns[1];
+  if (columns.length > 2) {
+    const points = series.flatMap(row =>
+      columns.map((name, columnIndex) => {
+        const cell = cellAt(row, name);
+        return {
+          x: columnIndex + 1,
+          y: cell?.value ?? 0,
+          label: row.label,
+          group: name,
+          always_label: true as const,
+          weight: finiteN(cell) ?? Math.max(0.1, Math.abs(cell?.value ?? 0)),
+        };
+      })
+    );
+    return {
+      kind: 'scatter',
+      title,
+      x_label: '',
+      y_label: seriesIsMeansMetric(series)
+        ? meansAxisTitle(series, { unitHint: opts?.axisLabel })
+        : 'Percent',
+      points,
+      point_size: 'weight',
+      label_points: true,
+      value_format: seriesIsMeansMetric(series) ? 'plain' : 'percent',
+      ...(significance_note ? { significance_note } : {}),
+    };
+  }
   const points = series.map((row, index) => {
     const xCell = cellAt(row, xName);
     const yCell = yName ? cellAt(row, yName) : undefined;

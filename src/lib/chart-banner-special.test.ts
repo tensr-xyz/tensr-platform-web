@@ -246,10 +246,16 @@ describe('banner special chart payloads', () => {
     if (!chart || chart.kind !== 'scatter') return;
     expect(chart.point_size).toBe('weight');
     expect(chart.label_points).toBe(true);
-    expect(chart.points.map(point => point.label)).toEqual(series.map(row => row.label));
+    expect([...new Set(chart.points.map(point => point.label))]).toEqual(
+      series.map(row => row.label)
+    );
     expect(chart.points.every(point => (point.weight ?? 0) > 0)).toBe(true);
-    // Two columns → x/y from first two groups; one column → y is the %.
-    if (series[0]!.values.length >= 2) {
+    // Three or more columns keep every group. Two columns stay an x/y pair.
+    if (series[0]!.values.length > 2) {
+      const groups = new Set(chart.points.map(point => point.group));
+      expect([...groups]).toEqual(series[0]!.values.map(item => item.name));
+      expect(chart.points).toHaveLength(series.length * series[0]!.values.length);
+    } else if (series[0]!.values.length === 2) {
       series.forEach((row, index) => {
         expect(chart.points[index]!.x).toBe(row.values[0]!.value);
         expect(chart.points[index]!.y).toBe(row.values[1]!.value);

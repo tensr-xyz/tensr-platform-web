@@ -163,7 +163,7 @@ export function renderRadarChart(
         // Keep every spoke label (especially the top one) inside the viewBox.
         const ly = Math.min(
           layout.height - legendH - 4,
-          Math.max(layout.fontSize + 2, cy + labelR * Math.sin(angle))
+          Math.max(titleClearance + layout.fontSize, cy + labelR * Math.sin(angle))
         );
         const anchor =
           Math.abs(Math.cos(angle)) < 0.25 ? 'middle' : Math.cos(angle) > 0 ? 'start' : 'end';
