@@ -1692,6 +1692,11 @@ export function useAgentThread({
     const next = readableTurnAnswer(turn?.status || 'ok', answer, toolResults);
     if (!next || next === answer) return;
     const blank = !String(answer || '').trim();
+    const stamped = displayLead('', toolResults).trim();
+    if (stamped && next === stamped) {
+      setAnswer(next);
+      return;
+    }
     if (
       !blank &&
       !isDeferredResultProse(answer) &&

@@ -3471,7 +3471,10 @@ export function TablesBuilder({
     setMeanOn(next.statistics.includes('column_mean') || meanOn);
     setSummaryColumns(next.summaryColumns);
     if (next.scope === 'this') {
-      setDirty(true);
+      statsSave.current = true;
+      void runTable(true, next.statistics).finally(() => {
+        statsSave.current = false;
+      });
       return;
     }
     const targets =
@@ -3579,7 +3582,8 @@ export function TablesBuilder({
   }
 
   const tableRequest = useRef(0);
-  async function runTable(save: boolean) {
+  const statsSave = useRef(false);
+  async function runTable(save: boolean, chosen?: string[]) {
     const token = ++tableRequest.current;
     if (!datasetId || !stub) return;
     if (!save) {
@@ -3613,7 +3617,7 @@ export function TablesBuilder({
     nets.push(...customNets);
     setError('');
     const selectedStats = tableStatisticsForWeight(
-      shownStatistics(statistics, meanOn),
+      chosen ?? shownStatistics(statistics, meanOn),
       Boolean(weight),
       bookIsProjection(book)
     );
@@ -3622,7 +3626,7 @@ export function TablesBuilder({
       openSpecIdRef.current
     );
     const bannerKeys = tableBannerKeys(banners);
-    void flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
+    return flowJson<Record<string, unknown>>(`/datasets/${datasetId}/tables`, {
       method: 'POST',
       body: JSON.stringify({
         stubs: stubsForRun(stub, nets),
@@ -3729,6 +3733,10 @@ export function TablesBuilder({
       hasBook: Boolean(book),
     });
     if (plan.advanceLastOptions) lastOptions.current = optionsKey;
+    if (statsSave.current) {
+      lastOptions.current = optionsKey;
+      return;
+    }
     if (!plan.rebuild) return;
     setDirty(true);
     void runTable(false);

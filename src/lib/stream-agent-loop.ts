@@ -611,7 +611,8 @@ export async function streamAgentLoop(
     if (landed) return withVisibleAnswer(landed);
   }
 
-  // A finished turn can still carry the model's working note. The saved reply is the answer.
+  // A finished turn can still carry the model's working note. The saved reply is the answer
+  // only once that saved turn itself carries the finished result.
   if (
     handlers.recover &&
     acc.result.status !== 'continuing' &&
@@ -620,7 +621,7 @@ export async function streamAgentLoop(
   ) {
     const saved = await settledSavedTurn(handlers, 1);
     const savedAnswer = String(saved?.answer_markdown || '').trim();
-    if (saved && savedAnswer) {
+    if (saved && savedAnswer && hasFinishedAnalysisResult(saved)) {
       return withVisibleAnswer({
         ...acc.result,
         answer_markdown: savedAnswer,

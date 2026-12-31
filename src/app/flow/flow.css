@@ -17703,7 +17703,8 @@ button.audience-op {
 }
 
 .audience-group-add {
-  flex: none;
+  flex: 0 0 auto;
+  width: auto;
   white-space: nowrap;
   padding-inline: 14px;
 }

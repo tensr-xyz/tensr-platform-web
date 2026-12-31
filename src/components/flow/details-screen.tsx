@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ChoiceSelect } from '@/components/ui/select';
+import { Loader } from '@/components/molecules/loading';
 import { Skeleton } from '@/components/ui/rest';
 import { Textarea } from '@/components/ui/textarea';
 import { AudiencePanel } from '@/components/flow/audience-panel';
@@ -293,7 +294,9 @@ export function DetailsScreen({
   const orgDetailQuery = useOrganizationDetail(orgId || null);
   const datasetId = active ? datasetRowId(active) : '';
   const columnsQuery = useDatasetColumns(datasetId || null);
-  const previewQuery = useDatasetPreview(datasetId || null);
+  const columnsReady =
+    columnsQuery.isSuccess || columnsQuery.isError || Boolean(columnsQuery.data) || !datasetId;
+  const previewQuery = useDatasetPreview(columnsReady && datasetId ? datasetId : null);
 
   const docs = (docsQuery.data || null) as BriefDoc[] | null;
   const members = (membersQuery.data || null) as Member[] | null;
@@ -390,11 +393,8 @@ export function DetailsScreen({
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
   const briefText = savedText ?? brief?.text ?? brief?.excerpt ?? '';
   const parts = splitBrief(briefText);
-  // Cached data paints immediately on revisit — only the first load shows a skeleton.
   const ready =
-    (docsQuery.isSuccess || docs !== null) &&
-    (membersQuery.isSuccess || members !== null) &&
-    (columnsQuery.isSuccess || columns !== null || !datasetId);
+    (docsQuery.isSuccess || docs !== null) && (membersQuery.isSuccess || members !== null);
   const outline = questionnaireOutline(columns || [], variableSets, { weightName, kinds });
 
   const save = () => {
@@ -750,7 +750,7 @@ export function DetailsScreen({
               )}
             </div>
           </div>
-          {active ? (
+          {active && columnsReady ? (
             <AudiencePanel
               datasetId={datasetRowId(active)}
               columns={columns || []}
@@ -786,8 +786,9 @@ export function DetailsScreen({
             <div className="details-q-head">
               <div className="flow-muted details-label">
                 Questionnaire outline
-                {outline.length ? ` · ${outline.length} questions` : ''}
+                {columnsReady && outline.length ? ` · ${outline.length} questions` : ''}
               </div>
+              {!columnsReady ? <Loader size="sm" message="Loading questions" /> : null}
               <div className="details-q-head-actions">
                 {active && datasetId ? (
                   <>

@@ -985,8 +985,12 @@ describe('the deck and refresh screens', () => {
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('3 · Review what moved').className).toMatch(/active/);
+    expect(screen.getByText('The update has finished.')).toBeTruthy();
     expect(screen.getByText('Very satisfied')).toBeTruthy();
     expect(screen.getByText(/Saved tables, report pages/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Update and re-run/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('picks a question for an unmatched one and sends it in the build plan', async () => {

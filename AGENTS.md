@@ -43,8 +43,9 @@ The base branch is `development` (the Vercel preview branch). `main` is producti
 
 - Never run `git stash pop` or `git stash apply` on a stash you did not create.
 - Never touch another worktree, another agent's branch, or someone else's dev server. Check a port with `lsof -nP -iTCP:<port> -sTCP:LISTEN` and use a free one (`pnpm dev -- --port <port>`).
-- localhost:3000 always talks to the deployed dev API (`NEXT_PUBLIC_TENSR_API_URL=https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com`). Never point it at a local API (uvicorn :8000) or change its API URL; a local API has no Stytch keys and sign-in breaks. Running the whole stack locally is paused until Ollie says otherwise.
-- `playwright.config.ts` serves on 3000 and `playwright.auth.config.ts` on 3001, and both reuse a server that is already listening. If another agent holds the port, do not stop it and do not test against it; leave Playwright to CI or point a throwaway config at a free port.
+- Use port 3000 only while Oliver has allowed it. He has allowed it now, until he says he needs it back. When he says "I need 3000 back", stop the server, check with `lsof -nP -iTCP:3000 -sTCP:LISTEN` that nothing is listening, and say it is free. Do not start 3000 again until he says it can be used. Startup and environment scripts must not start port 3000 unless he has allowed it.
+- localhost:3000 always talks to the deployed dev API (`NEXT_PUBLIC_TENSR_API_URL=https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com`). Never point it at a local API (uvicorn :8000) or change its API URL; a local API has no Stytch keys and sign-in breaks. Running the whole stack locally is paused until Ollie says otherwise. QA is localhost:3000 against that deployed dev API.
+- `playwright.config.ts` serves on 3000 and `playwright.auth.config.ts` on 3001, and both reuse a server that is already listening. If another agent holds the port, do not stop it and do not test against it; leave Playwright to CI or point a throwaway config at a free port. While Oliver has not allowed 3000, do not start the Playwright server on 3000.
 - Never dispatch `deploy-prod` in `tensr-api`.
 
 ## Slow work
@@ -53,7 +54,7 @@ Never raise a timeout to fix a failure. Measure which step is slow. If the work 
 
 ## Ticket checks
 
-Only numbered criteria count. Do not trust an Agent recheck. Recheck the criterion against current `development`. Last QA is the trusted result. A ticked box means a live QA pass. Check what is already built before building anything. Never move a ticket to Done. Live QA is Oliver's. Live QA uses localhost:3000 against the deployed dev API. Agents do not bind port 3000, and they never point the UI at a local API.
+Only numbered criteria count. Do not trust an Agent recheck. Recheck the criterion against current `development`. Last QA is the trusted result. A ticked box means a live QA pass. Check what is already built before building anything. Never move a ticket to Done. Live QA is Oliver's. Live QA uses localhost:3000 against the deployed dev API `https://5qv9lg3s55.execute-api.us-east-1.amazonaws.com`. Use port 3000 only while Oliver has allowed it. Agents never point the UI at a local API.
 
 ## In Review
 

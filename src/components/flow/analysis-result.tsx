@@ -9,7 +9,7 @@ import { Table } from '@/components/ui/table';
 import type { RunTable } from '@/components/flow/run-document';
 import { FlowMarkdown } from '@/components/flow/flow-markdown';
 import { formatDecimalText } from '@/components/flow/result-tables';
-import { guardUserText } from '@/components/flow/chat-output';
+import { answerWithoutTables, guardUserText } from '@/components/flow/chat-output';
 import { fetchAnalysisRun, R_CHECK_POLL_MS, rCheckPhase } from '@/lib/analysis-runs';
 import { ChoiceSelect } from '@/components/ui/select';
 import {
@@ -458,7 +458,7 @@ export function AnalysisResult({
   const reported = shownTables.length
     ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: places })
     : '';
-  const shownLead = bodyLead || '';
+  const shownLead = shownTables.length ? answerWithoutTables(bodyLead || '') : bodyLead || '';
   return (
     <div className="analysis-result" ref={card}>
       <ExplainThisPanel
