@@ -134,7 +134,7 @@ export function DataQualityReportDialog({ children }: { children: ReactNode }) {
             ) : null}
             {report.columns.map(col => (
               <div key={col.name} className="rounded-md border p-2">
-                <p className="font-medium">{col.name}</p>
+                <p className="font-medium">{col.label || col.name}</p>
                 <p className="text-muted-foreground text-xs">
                   {col.inferred_type} · {col.pct_complete}% complete · {col.unique_count} unique
                 </p>

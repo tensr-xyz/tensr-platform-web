@@ -441,6 +441,7 @@ export type DataQualityReport = {
   summary: string;
   columns: Array<{
     name: string;
+    label?: string;
     inferred_type: string;
     missing_count: number;
     pct_complete: number;
