@@ -183,6 +183,7 @@ import { BackCodeDialog } from '@/components/flow/back-code-dialog';
 import { TranslateOpenEndDialog } from '@/components/flow/translate-open-end-dialog';
 import {
   columnOrderAfterDrag,
+  filterByQuestionOptions,
   hideQuestionsBody,
   hideQuestionsPath,
   isUserHiddenColumn,
@@ -6039,12 +6040,7 @@ function ResponsesScreen({
                       value={filterByQuestion}
                       onValueChange={setFilterByQuestion}
                       placeholder="Choose a question"
-                      options={columns
-                        .filter(column => column.name && column.name !== colMenu.field)
-                        .map(column => ({
-                          value: column.name,
-                          label: column.label || column.name,
-                        }))}
+                      options={filterByQuestionOptions(columns, colMenu.field)}
                     />
                   </label>
                   {RESPONSES_PREP_OPS.map(op => (

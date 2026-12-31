@@ -22,6 +22,19 @@ export function sheetColumnsWithoutUserHidden<T extends ResponsesVisibilityColum
   return columns.filter(column => !isUserHiddenColumn(column));
 }
 
+/** Questions the Filter by question picker may offer. A hidden question stays out. */
+export function filterByQuestionOptions(
+  columns: ResponsesVisibilityColumn[],
+  currentName: string
+): { value: string; label: string }[] {
+  return columns
+    .filter(column => column.name && column.name !== currentName && !isUserHiddenColumn(column))
+    .map(column => ({
+      value: column.name,
+      label: String(column.label || column.name),
+    }));
+}
+
 /** Labels that should leave stub/banner pickers after a hide. */
 export function pickerExcludesUserHidden(
   columns: ResponsesVisibilityColumn[],

@@ -1,5 +1,6 @@
 import {
   columnOrderAfterDrag,
+  filterByQuestionOptions,
   hideQuestionsBody,
   hideQuestionsPath,
   isUserHiddenColumn,
@@ -40,6 +41,18 @@ describe('responses hide / reorder (TEN-161 C2)', () => {
     ).toEqual(['Region', 'Brand']);
     expect(pickerExcludesUserHidden(columns, ['q_visit', 'region', 'shop'])).toEqual(['region']);
     expect(pickerExcludesUserHidden([], ['Region'])).toEqual(['Region']);
+  });
+
+  it('keeps a hidden question out of Filter by question', () => {
+    const columns = [
+      { name: 'town', label: 'Town' },
+      { name: 'note', label: 'Note', user_hidden: true, role: 'helper' },
+      { name: 'age', label: 'Age band' },
+      { name: 'shop', label: 'Main supermarket', user_hidden: true, role: 'helper' },
+    ];
+    expect(filterByQuestionOptions(columns, 'town')).toEqual([{ value: 'age', label: 'Age band' }]);
+    expect(filterByQuestionOptions(columns, 'age').map(option => option.value)).toEqual(['town']);
+    expect(filterByQuestionOptions([{ name: 'region', label: 'Region' }], 'region')).toEqual([]);
   });
 
   it('computes drag order for three varied column sets', () => {
