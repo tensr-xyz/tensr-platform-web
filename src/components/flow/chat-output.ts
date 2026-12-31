@@ -6,6 +6,7 @@
 
 import { displayFooter, displayLead, displayTitle } from '@/lib/api-result-copy';
 import { analysisDisplayName } from '@/lib/analysis-definitions';
+import { exclusionCopy } from '@/lib/format-agent-analysis-report';
 
 type ToolResult = {
   name?: string;
@@ -469,16 +470,24 @@ function exclusionLabels(item: ToolResult): string[] {
     const value = exclusion[key];
     return typeof value === 'number' && value > 0 ? value : 0;
   };
-  const lines: string[] = [];
   const missing = count('missing_selected');
   const weight = count('zero_or_missing_weight');
   const filtered = count('filtered_out');
   const other = count('other');
-  if (missing) lines.push(`${missing} rows excluded because a selected column was missing`);
-  if (weight) lines.push(`${weight} rows excluded because the weight was zero or missing`);
-  if (filtered) lines.push(`${filtered} rows excluded because they were filtered out`);
-  if (other) lines.push(`${other} rows excluded for another counted reason`);
-  return lines;
+  const rowsExcluded = count('rows_excluded') || missing + weight + filtered + other;
+  if (!rowsExcluded) return [];
+  return exclusionCopy({
+    rows_total: count('rows_total'),
+    rows_used: count('rows_used'),
+    rows_excluded: rowsExcluded,
+    missing_selected: missing,
+    not_asked_selected: count('not_asked_selected'),
+    not_asked_sentence:
+      typeof exclusion.not_asked_sentence === 'string' ? exclusion.not_asked_sentence : undefined,
+    zero_or_missing_weight: weight,
+    filtered_out: filtered,
+    other,
+  }).filter(line => !line.startsWith('Used '));
 }
 
 export function outputTableTabLabel(title: string, number?: number | null): string {

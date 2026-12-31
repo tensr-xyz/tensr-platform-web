@@ -2,6 +2,7 @@ import { displayFooter, displayLead, displayTitle } from '@/lib/api-result-copy'
 import {
   analysisFailureMessage,
   guardUserText,
+  outputChecks,
   outputTakeaway,
   outputTitle,
   resultLead,
@@ -49,5 +50,31 @@ describe('chat output displays the API fields', () => {
     expect(guardUserText(answer)).toBe(answer);
     expect(outputTakeaway(answer)).toBe(answer);
     expect(resultLead(answer, [])).toBe(answer);
+  });
+
+  it('does not call routed blanks missing on the output checks', () => {
+    const checks = outputChecks([
+      {
+        procedure: 'chi_square',
+        result: {
+          report: {
+            exclusion_summary: {
+              rows_total: 640,
+              rows_used: 410,
+              rows_excluded: 230,
+              missing_selected: 230,
+              not_asked_selected: 230,
+              not_asked_sentence:
+                "410 of 640 were asked (230 weren't asked because they were routed past it).",
+            },
+          },
+        },
+      },
+    ]);
+    const labels = checks.map(check => check.label).join('\n');
+    expect(labels).toContain(
+      "410 of 640 were asked (230 weren't asked because they were routed past it)."
+    );
+    expect(labels).not.toMatch(/missing/i);
   });
 });

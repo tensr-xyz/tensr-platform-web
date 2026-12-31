@@ -6,9 +6,20 @@ export function exclusionCopy(summary: AnalysisReport['exclusion_summary']): str
   const lines = [
     `Used ${summary.rows_used.toLocaleString()} of ${summary.rows_total.toLocaleString()} rows (${summary.rows_excluded.toLocaleString()} excluded).`,
   ];
-  if (summary.missing_selected) {
+  const missing = summary.missing_selected || 0;
+  const notAsked = Math.min(missing, summary.not_asked_selected || 0);
+  const trueMissing = Math.max(0, missing - notAsked);
+  if (notAsked) {
+    const sentence = String(summary.not_asked_sentence || '').trim();
+    if (sentence) lines.push(sentence);
+    else {
+      const verb = notAsked === 1 ? "wasn't" : "weren't";
+      lines.push(`${notAsked.toLocaleString()} rows ${verb} asked the selected question.`);
+    }
+  }
+  if (trueMissing) {
     lines.push(
-      `${summary.missing_selected.toLocaleString()} rows were excluded because a selected column was missing.`
+      `${trueMissing.toLocaleString()} rows were excluded because a selected column was missing.`
     );
   }
   if (summary.zero_or_missing_weight) {
