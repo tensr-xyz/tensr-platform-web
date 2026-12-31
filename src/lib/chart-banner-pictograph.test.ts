@@ -1,3 +1,4 @@
+import { beanFromBannerSeries } from './chart-banner-specialists';
 import { chartFromBannerSeries, type BannerChartSeries } from './flow-survey';
 import {
   dotFromBannerSeries,
@@ -127,6 +128,35 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
     },
   ];
 
+  it('keeps every banner column on a pictograph', () => {
+    const series: BannerChartSeries[] = [
+      {
+        label: 'Satisfied',
+        values: [
+          { name: 'Total', value: 45 },
+          { name: 'North', value: 45 },
+          { name: 'London', value: 52 },
+        ],
+      },
+      {
+        label: 'Neither',
+        values: [
+          { name: 'Total', value: 22 },
+          { name: 'North', value: 18 },
+          { name: 'London', value: 20 },
+        ],
+      },
+    ];
+    const chart = pictographFromBannerSeries(series, { title: 'Icons' });
+    const labels = chart && 'rows' in chart ? chart.rows.map(row => row.label) : [];
+    expect(labels).toEqual([
+      'Satisfied · North',
+      'Satisfied · London',
+      'Neither · North',
+      'Neither · London',
+    ]);
+  });
+
   it('keeps plain units on pictograph and dot, and keeps Total on the dot', () => {
     const icons = chartFromBannerSeries(spendByShift, 'pictograph');
     const dots = chartFromBannerSeries(spendByShift, 'dot');
@@ -139,6 +169,16 @@ describe('TEN-146 C14/C15 means units and histogram panels', () => {
       'Night',
     ]);
     expect(dots && dots.kind === 'dot' ? dots.series[0]?.counts : []).toEqual([90]);
+  });
+
+  it('draws a bean wide enough to see on a means table', () => {
+    const chart = beanFromBannerSeries(spendByShift, { title: 'Beans' });
+    expect(chart?.kind).toBe('bean');
+    const widths =
+      chart && chart.kind === 'bean'
+        ? chart.groups.flatMap(group => group.density.map(point => point.width))
+        : [];
+    expect(Math.max(...widths)).toBeGreaterThan(0.9);
   });
 
   it('builds one histogram per group when the series is split', () => {

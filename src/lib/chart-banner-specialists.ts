@@ -841,7 +841,8 @@ export function beanFromBannerSeries(
       );
       const masses = points.map(x => ({ x, mass: 1 }));
       const curve = densityFromMass(masses);
-      const maxW = Math.max(...curve.map(p => p.y), 1);
+      const peak = Math.max(...curve.map(p => p.y), 0);
+      const maxW = peak > 0 ? peak : 1;
       const sorted = [...points].sort((a, b) => a - b);
       return {
         label: name,
@@ -863,7 +864,8 @@ export function beanFromBannerSeries(
       for (let i = 0; i < copies; i += 1) points.push(item.x);
     }
     const curve = densityFromMass(masses.map(m => ({ x: m.x, mass: m.mass })));
-    const maxW = Math.max(...curve.map(p => p.y), 1);
+    const peak = Math.max(...curve.map(p => p.y), 0);
+    const maxW = peak > 0 ? peak : 1;
     const sorted = [...points].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
     const hasN = series.some(row => {

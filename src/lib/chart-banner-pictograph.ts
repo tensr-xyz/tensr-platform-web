@@ -28,9 +28,9 @@ export function pictographFromBannerSeries(
 ): AnalysisReportChart | null {
   if (!series.length) return null;
   const columns = columnNames(series);
-  const column = columns.length === 1 ? columns[0]! : columns.find(name => !/^total$/i.test(name));
-  if (!column && series.length !== 1) return null;
-
+  const banner = columns.filter(name => !/^total$/i.test(name));
+  const shown = banner.length ? banner : columns;
+  if (!shown.length && series.length !== 1) return null;
   const rows =
     series.length === 1
       ? series[0]!.values.map(cell => ({
@@ -39,15 +39,17 @@ export function pictographFromBannerSeries(
           letter: cell.letter,
           n: cell.n,
         }))
-      : series.map(row => {
-          const cell = column ? cellAt(row, column) : row.values[0];
-          return {
-            label: row.label,
-            value: cell?.value ?? 0,
-            letter: cell?.letter,
-            n: cell?.n,
-          };
-        });
+      : series.flatMap(row =>
+          shown.map(name => {
+            const cell = cellAt(row, name);
+            return {
+              label: shown.length === 1 ? row.label : `${row.label} · ${name}`,
+              value: cell?.value ?? 0,
+              letter: cell?.letter,
+              n: cell?.n,
+            };
+          })
+        );
 
   if (!rows.length) return null;
   const max = Math.max(...rows.map(row => Math.abs(row.value)), 1);
