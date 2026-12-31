@@ -1098,6 +1098,8 @@ export function chartFromBannerSeries(
     conditionalIcons?: boolean;
     /** Crosstab map: which stub answer shades the regions. */
     focusLabel?: string;
+    /** Map small multiples keep the whole UK, not only the panel's matched region. */
+    keepOutline?: boolean;
   }
 ): AnalysisReportChart | null {
   if (!series.length) return null;
@@ -1128,6 +1130,7 @@ export function chartFromBannerSeries(
       };
     }
     rows.sort((a, b) => b.value - a.value);
+    const counts = seriesCounts(rows);
     const categories = rows.map(row => row.label);
     const highlight = pickHighlightLabel(categories, opts?.highlightAnswer);
     const accent = opts?.accent || CHART_HIGHLIGHT_ACCENT;
@@ -1144,6 +1147,7 @@ export function chartFromBannerSeries(
           name: seriesName,
           values: rows.map(row => row.value),
           ...(letters.some(Boolean) ? { letters } : {}),
+          ...(counts ? { counts } : {}),
         },
       ],
       category_fills: categories.map(label => (label === highlight ? accent : muted)),
@@ -1282,6 +1286,7 @@ export function chartFromBannerSeries(
       significanceNote: significance_note,
       focusLabel: opts?.focusLabel,
       axisLabel: opts?.axisLabel,
+      keepOutline: opts?.keepOutline,
     });
   }
 

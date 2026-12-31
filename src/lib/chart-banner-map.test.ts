@@ -509,4 +509,23 @@ describe('TEN-146 C11 live Region map on development 706c3d54', () => {
     );
     expect(chart.outline.every(path => path.matched)).toBe(true);
   });
+
+  it.each([['London'], ['North West'], ['Scotland'], ['South East']])(
+    'keeps the whole UK outline when a map panel shows %s',
+    place => {
+      const series = make(
+        ['Satisfied', 'Dissatisfied'],
+        [place],
+        (r, c) => 40 - r * 8 + c,
+        () => 80
+      );
+      const chart = mapFromBannerSeries(series, { title: place, keepOutline: true });
+      expect(chart?.kind).toBe('map');
+      if (!chart || chart.kind !== 'map') return;
+      expect(chart.regions.map(region => region.label)).toEqual([place]);
+      expect(chart.outline.length).toBe(UK_REGION_PATHS.length);
+      expect(chart.outline.some(path => !path.matched)).toBe(true);
+      expect(chart.outline.some(path => path.matched && path.label === place)).toBe(true);
+    }
+  );
 });

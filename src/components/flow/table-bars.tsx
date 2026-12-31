@@ -538,6 +538,7 @@ export function TableBars({
                 significanceNote,
                 highlightAnswer: activeHighlight,
                 axisLabel,
+                keepOutline: kind === 'map',
               }),
               { ...chartStyle, legend: false },
               panel.series
@@ -1077,8 +1078,10 @@ export function TableBars({
             aria-label="Bar to pin a note to"
             value={pinLabel}
             onValueChange={setPinLabel}
-            options={series
-              .map(row => row.label)
+            options={(chart && 'categories' in chart && chart.categories.length
+              ? chart.categories
+              : series.map(row => row.label)
+            )
               .filter(Boolean)
               .map(label => ({ value: label, label }))}
             placeholder="Bar"
