@@ -117,4 +117,93 @@ describe('ReportChart text fit (TEN-294)', () => {
     const svg = container.querySelector('[data-chart-kind="scatter"]');
     expect(svg).toBeTruthy();
   });
+
+  it('keeps a bar plot open when category labels are longer than the chart', () => {
+    const labels = Array.from(
+      { length: 6 },
+      (_, i) =>
+        `Attribute ${i + 1}: weekday morning drink satisfaction among urban adults aged 18-34`
+    );
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'bar',
+          title: 'Penalty by attribute',
+          x_label: 'Attribute',
+          y_label: 'Penalty',
+          categories: labels,
+          series: [{ name: 'Penalty', values: labels.map((_, i) => 0.2 + i * 0.1) }],
+        }}
+        density="inline"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="bar"]');
+    const box = (svg?.getAttribute('viewBox') || '').split(' ').map(Number);
+    expect(box[3]).toBeGreaterThan(200);
+    const bars = container.querySelectorAll('[data-chart-kind="bar"] rect');
+    const heights = Array.from(bars).map(bar => Number(bar.getAttribute('height') || 0));
+    expect(Math.max(...heights)).toBeGreaterThan(20);
+  });
+
+  it('fits long Sankey question headings inside the drawing', () => {
+    const source = 'Which of these weekday morning drinks did you choose on most days last month';
+    const target = 'How satisfied were you with that drink compared with the one you chose before';
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'sankey',
+          title: 'Drink → Satisfaction',
+          source_label: source,
+          target_label: target,
+          nodes: [
+            { id: 's:Daily', name: 'Daily' },
+            { id: 't:Very satisfied', name: 'Very satisfied' },
+          ],
+          links: [{ source: 's:Daily', target: 't:Very satisfied', value: 12 }],
+        }}
+        density="inline"
+      />
+    );
+    const svg = container.querySelector('[data-chart-kind="sankey"]');
+    const width = Number((svg?.getAttribute('viewBox') || '').split(' ')[2]);
+    for (const stage of ['asked', 'answered'] as const) {
+      const node = container.querySelector(`[data-sankey-stage="${stage}"]`);
+      expect(node).toBeTruthy();
+      const shown = paintedText(node!);
+      const size = Number.parseFloat((node as HTMLElement).style.fontSize || '10');
+      expect(shown.length).toBeGreaterThan(0);
+      expect(measureTextWidth(shown, size, true)).toBeLessThanOrEqual(width / 2);
+      const tip = node!.querySelector('title');
+      if (shown.includes('…')) {
+        expect(tip?.textContent || '').toContain(stage === 'asked' ? source : target);
+      }
+    }
+  });
+
+  it('fits long palm names and keeps the full name on a tooltip', () => {
+    const name = 'News brand reach among C-suite respondents compared with all respondents';
+    const { container } = render(
+      <ReportChart
+        chart={{
+          kind: 'palm',
+          title: 'Palm fit',
+          attributes: [
+            'Read the title in the last thirty days across every listed market',
+            'Read the title yesterday in the home market and nowhere else today',
+          ],
+          trees: [
+            { name, stem: 1, values: [0.6, 0.4] },
+            { name: `${name} again`, stem: 0.7, values: [0.5, 0.3] },
+          ],
+        }}
+        density="inline"
+      />
+    );
+    const tree = container.querySelector('[data-palm-tree] text');
+    expect(tree).toBeTruthy();
+    const shown = paintedText(tree!);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(name.length);
+    expect(tree!.querySelector('title')?.textContent).toBe(name);
+  });
 });

@@ -2105,6 +2105,8 @@ function CanvasObjectView({
           const { widthPt, heightPt } = frameToPt(box, {
             pageWidthIn: PAGE_WIDTH_IN,
             pageHeightIn: PAGE_HEIGHT_IN,
+            // Object padding and border take this much of the frame.
+            padPt: 18,
           });
           return fitText(shownText, {
             widthPt,

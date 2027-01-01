@@ -1,19 +1,27 @@
 /** Palm trees and parallel coordinates (TEN-170). */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
+import { fitLabel } from '@/lib/text-fit';
 import type { ChartLayout } from '@/utils/chart-axis';
 
 function ChartTitle({ layout, title }: { layout: ChartLayout; title: string }) {
   if (!title) return null;
+  const fitted = fitLabel(title, {
+    widthPt: Math.max(24, layout.width - 16),
+    fontPt: layout.fontSize + 1,
+    minFontPt: 8,
+    bold: true,
+  });
   return (
     <text
       x={layout.width / 2}
       y={Math.max(14, layout.padT * 0.55)}
       textAnchor="middle"
       fill="#18181b"
-      style={{ fontSize: layout.fontSize + 1, fontWeight: 600 }}
+      style={{ fontSize: fitted.fontSizePt, fontWeight: 600 }}
     >
-      {title}
+      {fitted.truncated ? <title>{title}</title> : null}
+      {fitted.text}
     </text>
   );
 }
@@ -60,7 +68,9 @@ export function renderPalmChart(
     (comfortable ? 28 : 22) +
     (rotateLabels ? Math.min(96, longest * 4.2) : layout.fontSize + 16) +
     legendRows * 18;
-  const padX = comfortable ? 24 : 16;
+  // A rotated name is anchored at the end, so it grows left. Leave that room
+  // inside the drawing instead of letting the first label run off the edge.
+  const padX = rotateLabels ? (comfortable ? 72 : 56) : comfortable ? 24 : 16;
   const H = Math.max(layout.height, padT + padB + (comfortable ? 220 : 160));
   const slot = Math.max(72, (W - padX * 2) / trees.length);
   const maxStem = Math.max(...trees.map(tree => tree.stem), 1);
@@ -112,18 +122,28 @@ export function renderPalmChart(
                 />
               );
             })}
-            <text
-              x={cx}
-              y={baseY + layout.fontSize + 8}
-              textAnchor={rotateLabels ? 'end' : 'middle'}
-              fill="#52525b"
-              style={{ fontSize: layout.fontSize }}
-              transform={
-                rotateLabels ? `rotate(-40 ${cx} ${baseY + layout.fontSize + 8})` : undefined
-              }
-            >
-              {tree.name}
-            </text>
+            {(() => {
+              const fitted = fitLabel(tree.name, {
+                widthPt: Math.max(24, rotateLabels ? padX + slot * 0.35 : slot - 8),
+                fontPt: layout.fontSize,
+                minFontPt: 8,
+              });
+              return (
+                <text
+                  x={cx}
+                  y={baseY + layout.fontSize + 8}
+                  textAnchor={rotateLabels ? 'end' : 'middle'}
+                  fill="#52525b"
+                  style={{ fontSize: fitted.fontSizePt }}
+                  transform={
+                    rotateLabels ? `rotate(-40 ${cx} ${baseY + layout.fontSize + 8})` : undefined
+                  }
+                >
+                  {fitted.truncated ? <title>{tree.name}</title> : null}
+                  {fitted.text}
+                </text>
+              );
+            })()}
           </g>
         );
       })}
@@ -140,9 +160,20 @@ export function renderPalmChart(
             transform={`translate(${x}, ${y})`}
           >
             <rect width={8} height={8} rx={1} fill={seriesFill[index % seriesFill.length]} />
-            <text x={12} y={8} fill="#52525b" style={{ fontSize: layout.fontSize - 1 }}>
-              {attribute}
-            </text>
+            {(() => {
+              const colW = (W - padX * 2) / legendCols;
+              const fitted = fitLabel(attribute, {
+                widthPt: Math.max(16, colW - 16),
+                fontPt: layout.fontSize - 1,
+                minFontPt: 8,
+              });
+              return (
+                <text x={12} y={8} fill="#52525b" style={{ fontSize: fitted.fontSizePt }}>
+                  {fitted.truncated ? <title>{attribute}</title> : null}
+                  {fitted.text}
+                </text>
+              );
+            })()}
           </g>
         );
       })}
