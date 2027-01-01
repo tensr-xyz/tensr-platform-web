@@ -1,10 +1,4 @@
 'use client';
-
-/**
- * TEN-206 C6–C8: Report → New from template gallery (Paper artboard
- * "TEN-206 · Report · New from template gallery").
- */
-
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -18,7 +12,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { flowJson } from '@/lib/flow-api';
-
 import './report-template-gallery.css';
 import { Input } from '@/components/ui/input';
 import { Loader } from '@/components/molecules/loading';

@@ -1,6 +1,8 @@
 /**
  * @jest-environment jsdom
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { ReportTemplateGallery } from '@/components/flow/report-template-gallery';
@@ -110,6 +112,14 @@ describe('ReportTemplateGallery', () => {
     expect(screen.getByRole('button', { name: 'Beta buyers' })).toHaveAttribute(
       'data-active',
       'true'
+    );
+    const chips = screen
+      .getByRole('button', { name: 'Beta buyers' })
+      .closest('.report-template-gallery-chips');
+    expect(chips).toBeTruthy();
+    const css = readFileSync(join(__dirname, 'report-template-gallery.css'), 'utf8');
+    expect(css).toMatch(
+      /\.report-template-gallery-chips,\s*\.report-template-gallery-groups\s*\{[^}]*overflow:\s*auto/
     );
     expect(screen.getByRole('button', { name: 'Alpha buyers' })).toHaveAttribute(
       'data-active',
