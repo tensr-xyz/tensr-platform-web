@@ -9,6 +9,7 @@ import {
   parseAxisDate,
   planCategoryLabels,
   ticksInDomain,
+  withExtraPadB,
   truncateLabel,
   valuesLookLikeDatetime,
 } from './chart-axis';
@@ -72,6 +73,19 @@ describe('truncateLabel / planCategoryLabels', () => {
     expect(plan.rotate).toBe(true);
     expect(plan.maxChars).toBeGreaterThan(8);
     expect(maxCharsForWidth(200, 12)).toBeGreaterThan(10);
+  });
+
+  it('grows the chart when long labels would collapse the plot', () => {
+    const layout = computeLayout('inline', 320);
+    const labels = [
+      'How satisfied are you with the weekday morning drink you usually choose',
+      'How likely are you to recommend this brand to a friend or colleague',
+    ];
+    const plan = planCategoryLabels(labels, 28, layout.fontSize, 'inline', layout.padB);
+    const grown = withExtraPadB(layout, plan.padB);
+    expect(plan.padB).toBeGreaterThan(layout.height - layout.padT);
+    expect(grown.plotH).toBeGreaterThanOrEqual(96);
+    expect(grown.height).toBeGreaterThan(layout.height);
   });
 });
 

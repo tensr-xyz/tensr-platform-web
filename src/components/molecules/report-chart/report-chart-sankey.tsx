@@ -1,7 +1,7 @@
 /** Sankey + routing-check (asked → answered) for Tables → Chart (TEN-170 C1). */
 
 import type { AnalysisReportChart } from '@/lib/analysis-report-types';
-import { fitText, measureTextWidth } from '@/lib/text-fit';
+import { fitLabel, fitText, measureTextWidth } from '@/lib/text-fit';
 import type { ChartLayout } from '@/utils/chart-axis';
 import type { ReactElement } from 'react';
 
@@ -209,6 +209,23 @@ export function renderSankeyChart(
   });
 
   const stageY = layout.titleSize + (comfortable ? 22 : 16);
+  const stageFont = Math.max(10, fontPt - 1);
+  const asked = stages.source ? `Asked · ${stages.source}` : 'Asked';
+  const answered = stages.target ? `Answered · ${stages.target}` : 'Answered';
+  // Headings sit on the outer edges. Fit each one into its own half so a long
+  // question label cannot run off either side of the drawing.
+  const askedFit = fitLabel(asked, {
+    widthPt: Math.max(24, SK_W / 2 - 8),
+    fontPt: stageFont,
+    minFontPt: 8,
+    bold: true,
+  });
+  const answeredFit = fitLabel(answered, {
+    widthPt: Math.max(24, SK_W / 2 - 8),
+    fontPt: stageFont,
+    minFontPt: 8,
+    bold: true,
+  });
 
   return (
     <svg
@@ -225,9 +242,10 @@ export function renderSankeyChart(
         y={stageY}
         textAnchor="end"
         fill="#6A6B66"
-        style={{ fontSize: Math.max(10, fontPt - 1), fontWeight: 600 }}
+        style={{ fontSize: askedFit.fontSizePt, fontWeight: 600 }}
       >
-        {stages.source ? `Asked · ${stages.source}` : 'Asked'}
+        {askedFit.truncated ? <title>{asked}</title> : null}
+        {askedFit.text}
       </text>
       <text
         data-sankey-stage="answered"
@@ -235,9 +253,10 @@ export function renderSankeyChart(
         y={stageY}
         textAnchor="start"
         fill="#6A6B66"
-        style={{ fontSize: Math.max(10, fontPt - 1), fontWeight: 600 }}
+        style={{ fontSize: answeredFit.fontSizePt, fontWeight: 600 }}
       >
-        {stages.target ? `Answered · ${stages.target}` : 'Answered'}
+        {answeredFit.truncated ? <title>{answered}</title> : null}
+        {answeredFit.text}
       </text>
       {linkPaths.map(link => (
         <path key={link.key} d={link.d} fill={link.color} fillOpacity={0.45} stroke="none">

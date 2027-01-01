@@ -329,6 +329,9 @@ export function scaleLinear(
 }
 
 export function withExtraPadB(layout: ChartLayout, padB: number): ChartLayout {
-  const next = { ...layout, padB, plotH: layout.height - layout.padT - padB };
-  return next;
+  // Long category labels need the extra bottom room. Growing padB alone
+  // can drive plotH to zero, which collapses the plot onto the axis.
+  const minPlot = layout.density === 'comfortable' ? 160 : 96;
+  const height = Math.max(layout.height, Math.ceil(layout.padT + padB + minPlot));
+  return { ...layout, padB, height, plotH: height - layout.padT - padB };
 }
