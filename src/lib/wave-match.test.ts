@@ -1,6 +1,7 @@
 import {
   answerBandsNote,
   brokenVariableRows,
+  columnsTheNewFileSupplies,
   matchWave,
   pickableNextColumns,
   waveRefreshPlan,
@@ -291,5 +292,106 @@ describe('looksLikeSameStudy (≥80% name-or-label overlap)', () => {
     ) as typeof import('./wave-match');
     expect(sameStudyOverlap(previous, next)).toBeCloseTo(overlap, 5);
     expect(looksLikeSameStudy(previous, next)).toBe(same);
+  });
+});
+
+describe('columnsTheNewFileSupplies', () => {
+  const files = [
+    {
+      question: { name: 'q_visit', label: 'Visit', column_kind: 'raw_question' },
+      open: { name: 'q_words', label: 'Words', column_kind: 'raw_open_text' },
+      rowId: { name: 'row_key', label: 'Row', column_kind: 'id', role: 'id' },
+      importedWeight: {
+        name: 'sample_scale',
+        label: 'Scale',
+        column_kind: 'weight',
+        role: 'weight',
+      },
+      theme: {
+        name: 'topic_a',
+        label: 'Topic',
+        column_kind: 'coded_output',
+        source_text_column: 'q_words',
+        producing_operation: 'open_end_coding',
+        coded_multi: true,
+      },
+      recode: {
+        name: 'banded',
+        label: 'Band',
+        column_kind: 'user_variable',
+        producing_operation: 'recode',
+      },
+      calculated: { name: 'balance', label: 'Balance', column_kind: 'weight', role: 'weight' },
+      scratch: {
+        name: 'topic_a',
+        label: 'Scratch',
+        producing_operation: 'open_end_coding_scratch',
+      },
+      system: { name: '_row', label: 'Hidden' },
+    },
+    {
+      question: { name: 'brand', label: 'Brand' },
+      open: { name: 'comment', label: 'Comment', column_kind: 'raw_open_text' },
+      rowId: { name: 'person', label: 'Person', role: 'id' },
+      importedWeight: { name: 'wt', label: 'Wt', role: 'weight' },
+      theme: {
+        name: 'first_mention',
+        label: 'First',
+        first_theme_of: 'comment',
+        producing_operation: 'first_theme',
+      },
+      recode: { name: 'net', label: 'Net', producing_operation: 'create_variables' },
+      calculated: {
+        name: 'adjusted',
+        label: 'Adjusted',
+        column_kind: 'weight',
+        producing_operation: 'weight:rake',
+      },
+      scratch: { name: '_scratch', label: 'Scratch' },
+      system: { name: '', label: 'Empty' },
+    },
+  ];
+
+  it.each(files)('keeps file columns and drops columns Tensr made', file => {
+    const kept = columnsTheNewFileSupplies(
+      [
+        file.question,
+        file.open,
+        file.rowId,
+        file.importedWeight,
+        file.theme,
+        file.recode,
+        file.calculated,
+        file.scratch,
+        file.system,
+      ],
+      { weightVectorColumn: file.calculated.name }
+    );
+    expect(kept.map(column => column.name)).toEqual([
+      file.question.name,
+      file.open.name,
+      file.rowId.name,
+      file.importedWeight.name,
+    ]);
+  });
+
+  it('does not list a rebuilt column as missing when the new file has the questions', () => {
+    const previous = columnsTheNewFileSupplies(
+      [
+        { name: 'q_visit', label: 'Visit', column_kind: 'raw_question' },
+        {
+          name: 'topic_a',
+          label: 'Topic',
+          column_kind: 'coded_output',
+          source_text_column: 'q_visit',
+        },
+        { name: 'balance', label: 'Balance', column_kind: 'weight' },
+      ],
+      { weightVectorColumn: 'balance' }
+    );
+    const next = columnsTheNewFileSupplies([
+      { name: 'q_visit', label: 'Visit', column_kind: 'raw_question' },
+    ]);
+    expect(matchWave(previous, next).missing).toEqual([]);
   });
 });
