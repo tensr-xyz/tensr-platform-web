@@ -411,13 +411,16 @@ describe('the deck and refresh screens', () => {
         { name: 'soc_one', label: 'Wire Net ~ Used in the past 30 days' },
         { name: 'soc_two', label: 'Photo App ~ Used in the past 30 days' },
       ])
-    ).toEqual(['North Daily', 'Harbour Post']);
+    ).toEqual([
+      'North Daily (Brand) (Total Reach) ~ Past 30 days reach',
+      'Harbour Post (Total Reach) ~ Past 30 days reach',
+    ]);
     expect(
       reachTitlesFromColumns([
         { name: 't1', label: 'Alpha Daily · Past 30 days' },
         { name: 't2', label: 'Beta Weekly · Past 30 days' },
       ])
-    ).toEqual(['Alpha Daily', 'Beta Weekly']);
+    ).toEqual(['Alpha Daily · Past 30 days', 'Beta Weekly · Past 30 days']);
   });
 
   it('builds Total sample when that audience is picked, not the audience the dialog opened on', async () => {

@@ -322,10 +322,9 @@ export function reachTitlesFromColumns(
     const label = String(col.label || col.name || '').trim();
     if (!label || !REACH_LABEL_RE.test(label)) continue;
     const parts = label.split(/\s*[·|~]\s*|\s+[-–—]\s+/);
-    const cut = parts[0]?.trim() || label;
     const stem = parts.slice(1).join(' ').trim();
-    const short = cut.replace(/\s*\([^)]*(?:reach|brand|total)[^)]*\)\s*/gi, '').trim();
-    const title = short || cut || label;
+    // The stored label is what the API matches. A shortened phrase is not the title.
+    const title = label;
     const bucket = groups.get(stem) || [];
     if (!bucket.includes(title)) bucket.push(title);
     groups.set(stem, bucket);

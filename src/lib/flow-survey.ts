@@ -1047,8 +1047,9 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
 
 /** The label a named answer points at, or undefined when none does.
 
-Exact match first. Otherwise the shorter text must sit in the longer one as a
-whole word or phrase, so Male does not match Female.
+The asked answer must be the stored label, compared without regard to case.
+A shorter phrase inside a longer label is not a match, so Male does not match Female
+and UK does not match UK market.
 */
 export function matchHighlightLabel(
   labels: string[],
@@ -1058,26 +1059,7 @@ export function matchHighlightLabel(
     .trim()
     .toLowerCase();
   if (!needle) return undefined;
-  const exact = labels.find(label => label.toLowerCase() === needle);
-  if (exact) return exact;
-  return labels.find(
-    label => phraseInside(label.toLowerCase(), needle) || phraseInside(needle, label.toLowerCase())
-  );
-}
-
-function phraseInside(haystack: string, needle: string): boolean {
-  if (!haystack || !needle || needle.length > haystack.length) return false;
-  let start = 0;
-  while (start <= haystack.length - needle.length) {
-    const at = haystack.indexOf(needle, start);
-    if (at < 0) return false;
-    const before = at === 0 ? '' : haystack[at - 1];
-    const after = haystack[at + needle.length] || '';
-    const word = (ch: string) => /[a-z0-9]/i.test(ch);
-    if ((!before || !word(before)) && (!after || !word(after))) return true;
-    start = at + 1;
-  }
-  return false;
+  return labels.find(label => label.trim().toLowerCase() === needle);
 }
 
 function pickHighlightLabel(

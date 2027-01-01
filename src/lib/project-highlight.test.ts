@@ -103,7 +103,7 @@ describe('highlightCategoryFills', () => {
     },
     {
       labels: ['Heavy users', 'Light users', 'Lapsed'],
-      answer: 'Light',
+      answer: 'Light users',
       accent: '#7A1FA2',
       want: [HIGHLIGHT_PEER_GREY, '#7A1FA2', HIGHLIGHT_PEER_GREY],
     },
@@ -120,14 +120,17 @@ describe('highlightCategoryFills', () => {
 describe('matchHighlightLabel', () => {
   it.each([
     [['Alpha', 'Beta', 'Gamma'], 'beta', 'Beta'],
-    [['North region', 'South region'], 'South', 'South region'],
+    [['North region', 'South region'], 'South', undefined],
+    [['North region', 'South region'], 'South region', 'South region'],
     [['18-34', '35-54', '55+'], '35-54', '35-54'],
     [['Alpha', 'Beta'], 'Not here', undefined],
     [['Alpha', 'Beta'], '', undefined],
     [['Female', 'Male'], 'Male', 'Male'],
     [['Female', 'Male'], 'Female', 'Female'],
-    [['UK market', 'US market'], 'UK', 'UK market'],
+    [['UK market', 'US market'], 'UK', undefined],
+    [['UK market', 'US market'], 'UK market', 'UK market'],
     [['Female', 'Male'], 'ale', undefined],
+    [['Light users', 'Heavy users'], 'Light', undefined],
   ])('%j / %j', (labels, answer, want) => {
     expect(matchHighlightLabel(labels, answer)).toBe(want);
   });

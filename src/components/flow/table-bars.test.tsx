@@ -26,7 +26,7 @@ function highlightShown(): string {
 describe('TableBars project highlight', () => {
   it.each([
     [['Alpha', 'Beta', 'Gamma'], 'Gamma'],
-    [['North region', 'South region', 'East region'], 'south'],
+    [['North region', 'South region', 'East region'], 'South region'],
     [['18-34', '35-54', '55+'], '55+'],
   ])('starts ranked charts on the project answer in %j', (labels, answer) => {
     const { unmount } = render(<TableBars series={seriesFor(labels)} projectHighlight={answer} />);
