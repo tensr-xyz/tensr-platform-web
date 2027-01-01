@@ -8,7 +8,6 @@ import {
   type WaveRefreshBuildRequest,
   type WaveRefreshBuildResult,
 } from '@/components/flow/overview-deck';
-import { isInternalColumn } from '@/lib/flow-columns';
 import { flowJson } from '@/lib/flow-api';
 import { isAcceptedUploadExtension } from '@/lib/accepted-upload-types';
 import {
@@ -21,7 +20,12 @@ import { moveDatasetToProject } from '@/components/flow/move-dataset';
 import { waveRefreshCanBuild } from '@/lib/wave-refresh-build';
 import { efficiencyPercent } from '@/lib/flow-survey';
 import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
-import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
+import {
+  columnsTheNewFileSupplies,
+  type WaveColumn,
+  type WaveDifference,
+  type WaveMetadataColumn,
+} from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import {
   waveUpdateOfferCopy,
@@ -32,17 +36,12 @@ import './sources-wave-update.css';
 
 async function loadWaveColumns(datasetId: string): Promise<WaveColumn[]> {
   const meta = await flowJson<{
-    columns?: { name?: string; label?: string | null; producing_operation?: string | null }[];
+    columns?: WaveMetadataColumn[];
+    weight_vector?: { column?: string | null } | null;
   }>(`/datasets/${datasetId}/metadata`);
-  return (meta.columns || [])
-    .filter(column => {
-      const name = String(column.name || '').trim();
-      return Boolean(name) && !isInternalColumn(name, column);
-    })
-    .map(column => ({
-      name: String(column.name || '').trim(),
-      label: String(column.label || column.name || '').trim(),
-    }));
+  return columnsTheNewFileSupplies(meta.columns || [], {
+    weightVectorColumn: meta.weight_vector?.column,
+  });
 }
 
 async function listSavedSpecIds(datasetId: string): Promise<string[]> {

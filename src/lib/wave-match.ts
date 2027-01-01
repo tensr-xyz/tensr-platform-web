@@ -1,6 +1,65 @@
+import { isInternalColumn } from '@/lib/flow-columns';
+import { columnKind, type ColumnKindRecord } from '@/lib/column-kind';
+
 /** Match a saved deck's questions onto a new wave. Name first, then label. */
 
 export type WaveColumn = { name: string; label: string };
+
+/** A metadata column. Name and label are for display and matching only. */
+export type WaveMetadataColumn = ColumnKindRecord & {
+  name?: string | null;
+  label?: string | null;
+  coded_multi?: boolean | null;
+};
+
+/** Weights Tensr calculated. The new file does not supply these. */
+export type WaveWeightSource = {
+  weightVectorColumn?: string | null;
+};
+
+const WAVE_FILE_KINDS = new Set(['raw_question', 'raw_open_text', 'id', 'weight']);
+
+function calculatedWeightNames(source: WaveWeightSource | undefined): Set<string> {
+  const names = new Set<string>();
+  const vector = String(source?.weightVectorColumn || '').trim();
+  // The weight vector names the column Tensr calculated. An imported weight
+  // stays on the list even when it is the active weight.
+  if (vector) names.add(vector);
+  return names;
+}
+
+/**
+ * Columns the new wave file is expected to supply.
+ * Tensr-made columns are left out. They are rebuilt after the swap.
+ * The column name is not read for the decision.
+ */
+export function columnsTheNewFileSupplies(
+  columns: WaveMetadataColumn[],
+  source?: WaveWeightSource
+): WaveColumn[] {
+  const calculated = calculatedWeightNames(source);
+  const kept: WaveColumn[] = [];
+  for (const column of columns) {
+    const name = String(column.name || '').trim();
+    if (!name || isInternalColumn(name, column)) continue;
+    const stamped = String(column.column_kind || '')
+      .trim()
+      .toLowerCase();
+    if (stamped && !WAVE_FILE_KINDS.has(stamped)) continue;
+    if (column.coded_multi === true) continue;
+    const kind = columnKind(column);
+    if (kind === 'derived' || kind === 'user_variable') continue;
+    if (kind === 'weight' || stamped === 'weight') {
+      const producing = String(column.producing_operation || '').trim();
+      if (producing || calculated.has(name)) continue;
+    }
+    kept.push({
+      name,
+      label: String(column.label || column.name || '').trim(),
+    });
+  }
+  return kept;
+}
 
 export type LabelMatch = { previous: string; next: string; label: string };
 

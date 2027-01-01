@@ -49,7 +49,12 @@ import {
   type RememberedUpload,
 } from '@/lib/upload-dataset';
 import { getStytchBearerForTensrApi } from '@/utils/auth';
-import type { WaveColumn, WaveDifference } from '@/lib/wave-match';
+import {
+  columnsTheNewFileSupplies,
+  type WaveColumn,
+  type WaveDifference,
+  type WaveMetadataColumn,
+} from '@/lib/wave-match';
 import type { WaveMover } from '@/lib/wave-movers';
 import { waveRefreshCanBuild, waveRefreshSpecIds } from '@/lib/wave-refresh-build';
 import { runWaveDeckRefresh } from '@/lib/wave-refresh-job';
@@ -8306,21 +8311,12 @@ function ReportScreen({
                   };
                 }
                 const meta = await flowJson<{
-                  columns?: {
-                    name?: string;
-                    label?: string | null;
-                    producing_operation?: string | null;
-                  }[];
+                  columns?: WaveMetadataColumn[];
+                  weight_vector?: { column?: string | null } | null;
                 }>(`/datasets/${nextDatasetId}/metadata`);
-                const columns: WaveColumn[] = (meta.columns || [])
-                  .filter(column => {
-                    const name = String(column.name || '').trim();
-                    return Boolean(name) && !isInternalColumn(name, column);
-                  })
-                  .map(column => ({
-                    name: String(column.name || '').trim(),
-                    label: String(column.label || column.name || '').trim(),
-                  }));
+                const columns: WaveColumn[] = columnsTheNewFileSupplies(meta.columns || [], {
+                  weightVectorColumn: meta.weight_vector?.column,
+                });
                 setWaveNext(columns);
                 setWaveFileName(file.name);
                 setWaveDatasetId(nextDatasetId);
@@ -8561,23 +8557,14 @@ function ReportScreen({
                   setWaveChoosing(false);
                   if (exportFileId) {
                     void flowJson<{
-                      columns?: {
-                        name?: string;
-                        label?: string | null;
-                        producing_operation?: string | null;
-                      }[];
+                      columns?: WaveMetadataColumn[];
+                      weight_vector?: { column?: string | null } | null;
                     }>(`/datasets/${exportFileId}/metadata`)
                       .then(meta =>
                         setWavePrevious(
-                          (meta.columns || [])
-                            .filter(column => {
-                              const name = String(column.name || '').trim();
-                              return Boolean(name) && !isInternalColumn(name, column);
-                            })
-                            .map(column => ({
-                              name: String(column.name || '').trim(),
-                              label: String(column.label || column.name || '').trim(),
-                            }))
+                          columnsTheNewFileSupplies(meta.columns || [], {
+                            weightVectorColumn: meta.weight_vector?.column,
+                          })
                         )
                       )
                       .catch(() => setWavePrevious([]));
@@ -8751,23 +8738,14 @@ function ReportScreen({
                                 setWaveChoosing(false);
                                 if (exportFileId) {
                                   void flowJson<{
-                                    columns?: {
-                                      name?: string;
-                                      label?: string | null;
-                                      producing_operation?: string | null;
-                                    }[];
+                                    columns?: WaveMetadataColumn[];
+                                    weight_vector?: { column?: string | null } | null;
                                   }>(`/datasets/${exportFileId}/metadata`)
                                     .then(meta =>
                                       setWavePrevious(
-                                        (meta.columns || [])
-                                          .filter(column => {
-                                            const name = String(column.name || '').trim();
-                                            return Boolean(name) && !isInternalColumn(name, column);
-                                          })
-                                          .map(column => ({
-                                            name: String(column.name || '').trim(),
-                                            label: String(column.label || column.name || '').trim(),
-                                          }))
+                                        columnsTheNewFileSupplies(meta.columns || [], {
+                                          weightVectorColumn: meta.weight_vector?.column,
+                                        })
                                       )
                                     )
                                     .catch(() => setWavePrevious([]));
