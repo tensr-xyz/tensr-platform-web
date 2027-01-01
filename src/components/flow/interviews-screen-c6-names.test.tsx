@@ -10,15 +10,14 @@ import { InterviewsScreen } from './interviews-screen';
 
 const flowJson = jest.fn();
 const flowFetch = jest.fn();
-const downloadExport = jest.fn(async () => undefined);
 
 jest.mock('@/lib/flow-api', () => ({
   flowJson: (...args: unknown[]) => flowJson(...args),
   flowFetch: (...args: unknown[]) => flowFetch(...args),
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: (...args: unknown[]) => downloadExport(...args),
+jest.mock('@/lib/save-blob', () => ({
+  saveBlobFile: jest.fn(),
 }));
 
 jest.mock('next/link', () => {
@@ -58,10 +57,15 @@ describe('InterviewsScreen C6 names', () => {
   beforeEach(() => {
     flowJson.mockReset();
     flowFetch.mockReset();
-    downloadExport.mockReset();
-    downloadExport.mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: { writeText: jest.fn(async () => undefined) },
+    });
+    Object.assign(global, {
+      fetch: jest.fn(async () => ({
+        ok: true,
+        blob: async () => new Blob(['docx']),
+        text: async () => 'P11: Le goût doit être stable.\n',
+      })),
     });
     flowFetch.mockResolvedValue({
       ok: true,
@@ -157,6 +161,14 @@ describe('InterviewsScreen C6 names', () => {
           redaction_count: 1,
         };
       }
+      if (url.includes('/export/') || url.includes('/jobs/')) {
+        return {
+          job_id: 'job-export',
+          status: 'complete',
+          download_url: 'https://files.test/export',
+          filename: 'P11.docx',
+        };
+      }
       return {};
     });
   });
@@ -192,31 +204,24 @@ describe('InterviewsScreen C6 names', () => {
 
     fireEvent.click(screen.getByText('Word with timestamps'));
     await waitFor(() => {
-      expect(downloadExport).toHaveBeenCalledWith(
-        '/api/projects/proj-c6/interviews/iv-fr/export/docx',
-        'P11.docx'
-      );
+      expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-c6/interviews/iv-fr/export/docx');
     });
 
     fireEvent.click(screen.getByText('.srt'));
     await waitFor(() => {
-      expect(downloadExport).toHaveBeenCalledWith(
-        '/api/projects/proj-c6/interviews/iv-fr/export/srt',
-        'P11.srt'
-      );
+      expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-c6/interviews/iv-fr/export/srt');
     });
 
     fireEvent.click(within(screen.getByTestId('tx-editor-export')).getByText('Summary'));
     await waitFor(() => {
-      expect(downloadExport).toHaveBeenCalledWith(
-        '/api/projects/proj-c6/interviews/iv-fr/export/summary',
-        'P11-summary.docx'
+      expect(flowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-c6/interviews/iv-fr/export/summary'
       );
     });
 
     fireEvent.click(screen.getByText('Copy'));
     await waitFor(() => {
-      expect(flowFetch).toHaveBeenCalledWith('/api/projects/proj-c6/interviews/iv-fr/export/copy');
+      expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-c6/interviews/iv-fr/export/copy');
     });
     const copied = String((navigator.clipboard.writeText as jest.Mock).mock.calls[0]?.[0] || '');
     expect(copied.toLowerCase()).not.toMatch(/amelie|p11_amelie_fr|sarah|quinn/);
@@ -240,10 +245,7 @@ describe('InterviewsScreen C6 names', () => {
       within(screen.getByTestId('tx-editor-export')).getByText('Word with timestamps')
     );
     await waitFor(() => {
-      expect(downloadExport).toHaveBeenCalledWith(
-        '/api/projects/proj-c6/interviews/iv-pair/export/docx',
-        'P01.docx'
-      );
+      expect(flowJson).toHaveBeenCalledWith('/api/projects/proj-c6/interviews/iv-pair/export/docx');
     });
     assertNoFixtureNames('pair interview');
   });

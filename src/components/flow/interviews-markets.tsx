@@ -1,5 +1,7 @@
 'use client';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 
 import { useEffect, useMemo, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
@@ -75,6 +77,11 @@ export function InterviewsMarketsPanel({
   const [compareAnswer, setCompareAnswer] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
+  const [interviews, setInterviews] = useState<
+    Array<{ id: string; display_label?: string; filename?: string }>
+  >([]);
+  const [assignIds, setAssignIds] = useState<string[]>([]);
 
   const load = () => {
     void flowJson<Overview>(`/api/projects/${projectId}/markets`)
@@ -87,6 +94,11 @@ export function InterviewsMarketsPanel({
     void flowJson<GridPayload>(`/api/projects/${projectId}/markets/grid`)
       .then(setGrid)
       .catch(() => setGrid({ rows: [], themes: [] }));
+    void flowJson<{
+      interviews?: Array<{ id: string; display_label?: string; filename?: string }>;
+    }>(`/api/projects/${projectId}/interviews`)
+      .then(page => setInterviews(page.interviews || []))
+      .catch(() => setInterviews([]));
   };
 
   useEffect(() => {
@@ -97,6 +109,10 @@ export function InterviewsMarketsPanel({
   const selected = (overview?.markets || []).find(row => row.id === selectedId);
   const selectedIds = selected?.interview_ids || [];
   const palette = marketPaletteActions(selectedIds.length);
+
+  useEffect(() => {
+    setAssignIds(selected?.interview_ids || []);
+  }, [selected?.id, selected?.interview_ids]);
 
   useEffect(() => {
     if (!selected) {
@@ -114,6 +130,54 @@ export function InterviewsMarketsPanel({
       .then(page => setCompareAnswer(page.answer || ''))
       .catch(() => setCompareAnswer(''));
   }, [projectId, selected?.id, grid?.themes?.[0]]);
+
+  const addMarket = async () => {
+    const label = draftLabel.trim();
+    if (!label) {
+      setError('Name the market first.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const markets = [
+        ...(overview?.markets || []).map(row => ({
+          id: row.id,
+          label: row.label,
+          code: row.code,
+          guide_filename: row.guide_filename,
+        })),
+        { label },
+      ];
+      await flowJson(`/api/projects/${projectId}/markets`, {
+        method: 'POST',
+        body: JSON.stringify({ markets }),
+      });
+      setDraftLabel('');
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the market.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveAssign = async () => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await flowJson(`/api/projects/${projectId}/markets/${selected.id}/interviews`, {
+        method: 'POST',
+        body: JSON.stringify({ source_ids: assignIds }),
+      });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not assign interviews.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const runAction = async (name: string) => {
     if (!selectedIds.length) {
@@ -177,6 +241,23 @@ export function InterviewsMarketsPanel({
               `${overview?.market_count || 0} markets · ${overview?.interview_count || 0} interviews`}
             {(overview?.market_count || 0) > 0 ? ' · each analysed in its own language.' : ''}
           </p>
+          <form
+            className="im-markets-add"
+            onSubmit={event => {
+              event.preventDefault();
+              void addMarket();
+            }}
+          >
+            <Input
+              value={draftLabel}
+              onChange={event => setDraftLabel(event.target.value)}
+              aria-label="New market name"
+              placeholder="Market name"
+            />
+            <Button type="submit" disabled={busy}>
+              Add market
+            </Button>
+          </form>
         </header>
 
         <div className="im-markets-table" role="table" aria-label="Markets">
@@ -218,6 +299,31 @@ export function InterviewsMarketsPanel({
             </p>
           ) : null}
         </div>
+
+        {selected ? (
+          <div className="im-markets-assign" data-testid="market-assign">
+            <strong>Assign interviews to {selected.label}</strong>
+            {interviews.map(row => {
+              const checked = assignIds.includes(row.id);
+              return (
+                <label key={row.id}>
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={() =>
+                      setAssignIds(current =>
+                        checked ? current.filter(id => id !== row.id) : [...current, row.id]
+                      )
+                    }
+                  />
+                  {row.display_label || row.filename || row.id}
+                </label>
+              );
+            })}
+            <Button type="button" disabled={busy} onClick={() => void saveAssign()}>
+              Save assignment
+            </Button>
+          </div>
+        ) : null}
 
         {selected ? (
           <div className="im-cmdk" role="listbox" aria-label="Market actions">

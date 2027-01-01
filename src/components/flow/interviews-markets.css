@@ -16,6 +16,39 @@
   gap: 4px;
 }
 
+.im-markets-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.im-markets-add input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: 13px/18px var(--font-sans, system-ui, sans-serif);
+}
+
+.im-markets-assign {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line, #e7e6e1);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.im-markets-assign label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: 13px/18px var(--font-sans, system-ui, sans-serif);
+}
+
 .im-markets-title {
   margin: 0;
   color: #000;

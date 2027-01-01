@@ -967,7 +967,7 @@ export function InterviewsScreen({
   }
 
   return (
-    <section className="interviews-page">
+    <section className="interviews-page" data-editing={editingTranscript ? 'true' : 'false'}>
       {subnav}
       <aside className="interviews-rail">
         <Input

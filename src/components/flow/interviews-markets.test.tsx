@@ -97,6 +97,20 @@ beforeEach(() => {
     if (url.endsWith('/markets') && (!init || !init.method || init.method === 'GET')) {
       return overview() as never;
     }
+    if (url.endsWith('/markets') && init?.method === 'POST') {
+      return overview() as never;
+    }
+    if (url.endsWith('/interviews')) {
+      return {
+        interviews: [
+          { id: 'a', display_label: 'P01' },
+          { id: 'b', display_label: 'P02' },
+        ],
+      } as never;
+    }
+    if (url.includes('/markets/') && url.endsWith('/interviews') && init?.method === 'POST') {
+      return { assigned: 2 } as never;
+    }
     if (url.includes('/markets/grid')) return grid() as never;
     if (url.includes('/markets/compare')) {
       return {
@@ -137,6 +151,28 @@ describe('InterviewsMarketsPanel (L1)', () => {
     expect(screen.getByText(BULK_TRANSCRIBE_LABEL)).toBeInTheDocument();
     fireEvent.click(screen.getByText(BULK_TRANSLATE_LABEL));
     await waitFor(() => expect(onBulkTranslate).toHaveBeenCalledWith(['a', 'b']));
+  });
+
+  it('adds a market from the Markets page', async () => {
+    render(<InterviewsMarketsPanel projectId="proj-1" />);
+    expect(await screen.findByRole('button', { name: 'Add market' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('New market name'), { target: { value: 'West' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add market' }));
+    await waitFor(() => {
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/markets',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    const post = mockedFlowJson.mock.calls.find(
+      call =>
+        call[0] === '/api/projects/proj-1/markets' &&
+        (call[1] as RequestInit | undefined)?.method === 'POST'
+    );
+    const body = JSON.parse(String((post?.[1] as RequestInit | undefined)?.body || '{}')) as {
+      markets?: Array<{ label?: string }>;
+    };
+    expect(body.markets?.some(row => row.label === 'West')).toBe(true);
   });
 
   it('compare panel names each market with counts', async () => {

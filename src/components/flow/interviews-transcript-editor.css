@@ -1,6 +1,7 @@
 .tx-editor {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   gap: 0;
   background: var(--color-well, #f6f6f3);

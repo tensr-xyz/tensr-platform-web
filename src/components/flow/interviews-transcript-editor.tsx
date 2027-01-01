@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { downloadExport } from '@/components/flow/survey-screens';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { flowFetch, flowJson } from '@/lib/flow-api';
+import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 import { InterviewsMediaPlayer } from '@/components/flow/interviews-media-player';
 import './interviews-transcript-editor.css';
 import './interviews-transcript-quality.css';
@@ -68,6 +68,58 @@ export type EditorPayload = {
   scrub?: { duration_seconds?: number; segments?: ScrubSegment[] };
   speakers?: string[];
 };
+
+type ExportJob = {
+  job_id?: string;
+  status?: string;
+  download_url?: string;
+  filename?: string;
+  error?: string;
+  message?: string;
+};
+
+async function finishedExportJob(projectId: string, path: string): Promise<ExportJob> {
+  const started = await flowJson<ExportJob>(path);
+  const jobId = String(started.job_id || '').trim();
+  if (!jobId) throw new Error(started.message || 'The export did not start.');
+  if (String(started.status || '').toLowerCase() === 'failed') {
+    throw new Error(started.error || started.message || 'Export failed.');
+  }
+  if (
+    started.download_url &&
+    ['complete', 'done', 'ready'].includes(String(started.status || '').toLowerCase())
+  ) {
+    return started;
+  }
+  for (let i = 0; i < 40; i += 1) {
+    const job = await flowJson<ExportJob>(
+      `/api/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}`
+    );
+    const status = String(job.status || '').toLowerCase();
+    if (status === 'failed') throw new Error(job.error || job.message || 'Export failed.');
+    if (job.download_url && ['complete', 'done', 'ready', ''].includes(status)) return job;
+    if (['complete', 'done', 'ready'].includes(status) && !job.download_url) {
+      throw new Error('The export finished without a file.');
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error('The export is still running. Try again.');
+}
+
+async function downloadTranscriptExport(
+  projectId: string,
+  path: string,
+  filename: string
+): Promise<void> {
+  const job = await finishedExportJob(projectId, path);
+  const url = String(job.download_url || '').trim();
+  if (!url) throw new Error('The export finished without a file.');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('The download failed. Try again.');
+  const blob = await response.blob();
+  if (!blob.size) throw new Error('The download came back empty. Try again.');
+  saveBlobFile(blob, job.filename || filename);
+}
 
 export function formatPlayhead(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds || 0));
@@ -381,7 +433,7 @@ export function InterviewsTranscriptEditor({
         summary: `${title || 'transcript'}-summary.docx`,
         zip: 'transcript.zip',
       };
-      await downloadExport(`${baseExport}/${kind}`, filenames[kind]);
+      await downloadTranscriptExport(projectId, `${baseExport}/${kind}`, filenames[kind]);
       setMessage(
         kind === 'zip'
           ? 'Downloaded zip with every language'
@@ -399,10 +451,11 @@ export function InterviewsTranscriptEditor({
   const copyTranscript = async () => {
     setError(null);
     try {
-      const response = await flowFetch(`${baseExport}/copy`);
-      if (!response.ok) {
-        throw new Error('Copy failed.');
-      }
+      const job = await finishedExportJob(projectId, `${baseExport}/copy`);
+      const url = String(job.download_url || '').trim();
+      if (!url) throw new Error('Copy finished without text.');
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Copy failed.');
       const text = await response.text();
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
