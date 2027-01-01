@@ -26,7 +26,7 @@ function highlightShown(): string {
 describe('TableBars project highlight', () => {
   it.each([
     [['Alpha', 'Beta', 'Gamma'], 'Gamma'],
-    [['North region', 'South region', 'East region'], 'south'],
+    [['North region', 'South region', 'East region'], 'South region'],
     [['18-34', '35-54', '55+'], '55+'],
   ])('starts ranked charts on the project answer in %j', (labels, answer) => {
     const { unmount } = render(<TableBars series={seriesFor(labels)} projectHighlight={answer} />);
@@ -35,9 +35,15 @@ describe('TableBars project highlight', () => {
     unmount();
   });
 
-  it('keeps the top answer when this table does not have the project answer', () => {
-    render(<TableBars series={seriesFor(['Alpha', 'Beta'])} projectHighlight="Not here" />);
-    expect(highlightShown()).toContain('Alpha');
+  it('leaves the chart unmatched when this table does not have the project answer', () => {
+    const { container } = render(
+      <TableBars series={seriesFor(['Alpha', 'Beta'])} projectHighlight="Not here" />
+    );
+    pick('Ranked');
+    expect(
+      container.querySelector('svg[data-chart-kind]')?.getAttribute('data-chart-highlight')
+    ).toBeNull();
+    expect(highlightShown()).not.toContain('Alpha');
   });
 
   it('lets a table-level highlight beat the project one', () => {
@@ -189,7 +195,7 @@ describe('TableBars styling', () => {
     pick('Ranked');
     expect(
       stale.container.querySelector('svg[data-chart-kind]')?.getAttribute('data-chart-highlight')
-    ).toBe('High');
+    ).toBeNull();
   });
 });
 

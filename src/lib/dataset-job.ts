@@ -5,6 +5,7 @@
  */
 
 import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 
 export type DatasetJob = {
   job_id?: string;
@@ -131,14 +132,7 @@ export async function downloadJobFile(job: DatasetJob, filename?: string): Promi
   if (!response.ok) throw new Error('The download failed. Try again.');
   const blob = await response.blob();
   if (!blob.size) throw new Error('The download came back empty. Try again.');
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(objectUrl);
+  saveBlobFile(blob, name);
 }
 
 /** Start, poll, and download. Used for every export and deck format. */

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { saveBlobFile } from '@/lib/save-blob';
 import { Download, Pencil, Play, Save } from 'lucide-react';
 
 import { Button } from '@/components/atoms/button';
@@ -140,13 +141,7 @@ export function RecipeList() {
     setMessage(null);
     try {
       const script = await apiClient.datasets.exportRecipeScript(recipe.recipe_id, recipe.version);
-      const blob = new Blob([script], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${recipe.name || 'recipe'}.R`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlobFile(new Blob([script], { type: 'text/plain' }), `${recipe.name || 'recipe'}.R`);
     } catch (err) {
       setMessage(formatApiErrorMessage(err));
     } finally {

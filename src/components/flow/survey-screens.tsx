@@ -5188,6 +5188,22 @@ export async function downloadExport(
   init?: RequestInit,
   onProgress?: (message: string) => void
 ) {
+  if (/^\/exports\/[^/?#]+$/.test(path.split('?')[0] || '')) {
+    const { flowFetch } = await import('@/lib/flow-api');
+    const response = await flowFetch(path, { method: 'GET' });
+    if (!response.ok) {
+      throw new Error(
+        response.status === 404
+          ? 'That download is no longer available.'
+          : 'Could not download this file. Try again.'
+      );
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('The download came back empty. Try again.');
+    const { saveBlobFile } = await import('@/lib/save-blob');
+    saveBlobFile(blob, filename);
+    return;
+  }
   const { downloadStartedJob } = await import('@/lib/dataset-job');
   await downloadStartedJob(path, filename, init, { onProgress });
 }

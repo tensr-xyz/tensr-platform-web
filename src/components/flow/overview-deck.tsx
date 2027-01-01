@@ -309,6 +309,32 @@ export type MarketDeckRow = {
 
 const MARKET_DECK_PREVIEW = 3;
 
+const REACH_LABEL_RE =
+  /\b(reach|readership|past\s+\d+\s+days|last\s+\d+\s+days|read or used|titles?\s+read|brand)\b/i;
+const REACH_STEM_RE = /\b(reach|readership)\b/i;
+
+/** Titles for the overview reach picker, from the column labels on the file. */
+export function reachTitlesFromColumns(
+  columns: { label?: string; name?: string }[] | undefined
+): string[] {
+  const groups = new Map<string, string[]>();
+  for (const col of columns || []) {
+    const label = String(col.label || col.name || '').trim();
+    if (!label || !REACH_LABEL_RE.test(label)) continue;
+    const parts = label.split(/\s*[·|~]\s*|\s+[-–—]\s+/);
+    const stem = parts.slice(1).join(' ').trim();
+    const bucket = groups.get(stem) || [];
+    if (!bucket.includes(label)) bucket.push(label);
+    groups.set(stem, bucket);
+  }
+  const reach = [...groups.entries()].filter(([stem]) => REACH_STEM_RE.test(stem));
+  const chosen =
+    groups.size > 1 && reach.length
+      ? reach.flatMap(([, titles]) => titles)
+      : [...groups.values()].flat();
+  return [...new Set(chosen)].slice(0, 24);
+}
+
 /** Deliverables strip: market copies with New data and Refresh N decks (artboard 10i). */
 export function MarketDecksPanel({
   decks,
@@ -325,6 +351,7 @@ export function MarketDecksPanel({
   newWaveLabel?: string;
   onRefresh: () => Promise<void> | void;
 }) {
+  const [showAll, setShowAll] = useState(false);
   if (!decks.length) return null;
   const newCount = decks.filter(row => row.new_data).length;
   const isFamily = decks.some(row => row.family_id || row.group_label);
@@ -334,8 +361,8 @@ export function MarketDecksPanel({
     'group';
   const priorWave =
     decks.find(row => row.wave_label)?.wave_label || (newCount ? 'the previous wave' : '');
-  const preview = decks.slice(0, MARKET_DECK_PREVIEW);
-  const more = Math.max(0, decks.length - preview.length);
+  const preview = showAll ? decks : decks.slice(0, MARKET_DECK_PREVIEW);
+  const more = showAll ? 0 : Math.max(0, decks.length - MARKET_DECK_PREVIEW);
   const refreshLabel = (() => {
     if (busy) return 'Refreshing…';
     const count = newCount || decks.length;
@@ -383,8 +410,14 @@ export function MarketDecksPanel({
         })}
         {more ? (
           <li className="market-decks-more">
-            <span>+ {more} more</span>
-            <span />
+            <Button
+              type="button"
+              className="flow-link"
+              aria-label={`Show ${more} more decks`}
+              onClick={() => setShowAll(true)}
+            >
+              + {more} more
+            </Button>
           </li>
         ) : null}
       </ul>
@@ -522,12 +555,8 @@ export function OverviewDeck({
   }, [titleOptions, competitiveTouched]);
   const competitiveSet = useMemo(() => {
     if (!titleOptions.length) return [] as string[];
-    if (!competitiveTouched) return [] as string[];
-    const selected = titleOptions.filter(label => competitivePicked[label] !== false);
-    // Empty selection or all selected → API treats as the full set.
-    if (!selected.length || selected.length === titleOptions.length) return [];
-    return selected;
-  }, [titleOptions, competitivePicked, competitiveTouched]);
+    return titleOptions.filter(label => competitivePicked[label] !== false);
+  }, [titleOptions, competitivePicked]);
   const [profileThemeOptions, setProfileThemeOptions] = useState<ProfileThemeOption[]>([]);
   const [profileThemes, setProfileThemes] = useState<string[]>([]);
   const [profileThemesTouched, setProfileThemesTouched] = useState(false);
@@ -640,19 +669,7 @@ export function OverviewDeck({
         const weight = String(body.active_weight_label || '').trim();
         if (weight) setMetaWeightLabel(weight);
         const file = String(body.original_filename || body.filename || '').trim();
-        const reachLike =
-          /\b(reach|readership|past\s+\d+\s+days|last\s+\d+\s+days|read or used|titles?\s+read|brand)\b/i;
-        const titles = (body.columns || [])
-          .map(col => String(col.label || col.name || '').trim())
-          .filter(label => label && reachLike.test(label))
-          .map(label => {
-            // Prefer the brand/title before a shared stem ("Alpha Daily · Past 30 days…").
-            const cut = label.split(/\s*[·|~]\s*|\s+[-–—]\s+/)[0]?.trim() || label;
-            const short = cut.replace(/\s*\([^)]*(?:reach|brand|total)[^)]*\)\s*/gi, '').trim();
-            return short || cut || label;
-          })
-          .filter((label, index, all) => all.indexOf(label) === index)
-          .slice(0, 24);
+        const titles = reachTitlesFromColumns(body.columns);
         if (titles.length) setLoadedReachTitles(titles);
         if (file) setMetaDataLabel(file);
       })
@@ -818,7 +835,9 @@ export function OverviewDeck({
       setPartial(null);
     }
     setActiveMarket('');
-    const buildAudience = chosenAudience || audience || 'Total sample';
+    const buildAudience =
+      chosenAudience.trim() ||
+      (audiences && audiences.length ? 'Total sample' : audience || 'Total sample');
     const nDecks = perMarket ? values.length : 1;
     const doneMarkets = new Set<string>();
     void Promise.resolve(

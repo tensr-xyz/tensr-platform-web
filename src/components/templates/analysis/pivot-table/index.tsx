@@ -1,6 +1,7 @@
 'use client';
 
 import { DragEvent, ReactNode, useEffect, useState } from 'react';
+import { saveBlobFile } from '@/lib/save-blob';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
@@ -60,15 +61,6 @@ type Matrix = {
   agg?: string;
   significance_supported?: boolean;
 };
-
-function downloadBlob(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 export function PivotTableDialog({ children }: { children: ReactNode }) {
   const { datasetId, columns, tabName } = useWorkspaceDataset();
@@ -397,7 +389,7 @@ export function PivotTableDialog({ children }: { children: ReactNode }) {
             type="button"
             variant="outline"
             disabled={!csv}
-            onClick={() => downloadBlob('pivot.csv', new Blob([csv], { type: 'text/csv' }))}
+            onClick={() => saveBlobFile(new Blob([csv], { type: 'text/csv' }), 'pivot.csv')}
           >
             Export CSV
           </Button>
@@ -411,11 +403,11 @@ export function PivotTableDialog({ children }: { children: ReactNode }) {
               const bytes = new Uint8Array(binary.length);
               for (let index = 0; index < binary.length; index += 1)
                 bytes[index] = binary.charCodeAt(index);
-              downloadBlob(
-                'pivot.xlsx',
+              saveBlobFile(
                 new Blob([bytes], {
                   type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                })
+                }),
+                'pivot.xlsx'
               );
             }}
           >

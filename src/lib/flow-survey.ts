@@ -1045,7 +1045,7 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
   return letters.some(Boolean) ? letters : undefined;
 }
 
-/** The label a named answer points at (exact, then partial), or undefined when none does. */
+/** The stored label a named answer points at, or undefined when none does. */
 export function matchHighlightLabel(
   labels: string[],
   answer: string | undefined
@@ -1054,11 +1054,7 @@ export function matchHighlightLabel(
     .trim()
     .toLowerCase();
   if (!needle) return undefined;
-  const exact = labels.find(label => label.toLowerCase() === needle);
-  if (exact) return exact;
-  return labels.find(
-    label => label.toLowerCase().includes(needle) || needle.includes(label.toLowerCase())
-  );
+  return labels.find(label => label.trim().toLowerCase() === needle);
 }
 
 function pickHighlightLabel(
@@ -1066,7 +1062,8 @@ function pickHighlightLabel(
   highlightAnswer: string | undefined
 ): string | undefined {
   if (!labels.length) return undefined;
-  return matchHighlightLabel(labels, highlightAnswer) ?? labels[0];
+  if (String(highlightAnswer || '').trim()) return matchHighlightLabel(labels, highlightAnswer);
+  return labels[0];
 }
 
 /**

@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useEffect, useState } from 'react';
+import { saveBlobFile } from '@/lib/save-blob';
 import { Alert, AlertDescription } from '@/components/atoms/alert';
 import { Button } from '@/components/atoms/button';
 import { Checkbox } from '@/components/atoms/checkbox';
@@ -71,13 +72,7 @@ const ROLES: ChoiceRole[] = [
 ];
 
 function downloadText(name: string, text: string, mime = 'text/csv') {
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([text], { type: mime }), name);
 }
 
 type PreviewAlt = {

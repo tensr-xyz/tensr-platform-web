@@ -24,7 +24,6 @@ import {
   chartAxisTitles,
   chartFromBannerSeries,
   finishBannerChart,
-  matchHighlightLabel,
   rankedHighlightCategoryLabels,
   smallMultipleSeries,
 } from '@/lib/flow-survey';
@@ -273,13 +272,9 @@ export function TableBars({
   const [pickedRegions, setPickedRegions] = useState<string[]>([]);
   const [groupedLabels, setGroupedLabels] = useState<string[]>([]);
   const tableAnswer = String(highlightAnswer || '').trim();
-  const projectAnswer = String(matchHighlightLabel(rankedLabels, projectHighlight) || '').trim();
-  // Order: the user's pick, then the table's own answer, then the project's answer (TEN-206),
-  // otherwise undefined so the chart highlights its largest bar (TEN-146).
+  const projectAnswer = String(projectHighlight || '').trim();
   const activeHighlight =
-    kind === 'ranked'
-      ? [picked, tableAnswer, projectAnswer].find(label => label && rankedLabels.includes(label))
-      : undefined;
+    kind === 'ranked' ? picked || tableAnswer || projectAnswer || undefined : undefined;
   const mapFocusLabels = useMemo(() => series.map(row => row.label).filter(Boolean), [series]);
   const activeMapFocus =
     kind === 'map' && mapFocusLabels.length > 1

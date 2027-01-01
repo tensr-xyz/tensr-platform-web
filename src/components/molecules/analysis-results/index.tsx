@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { saveBlobFile } from '@/lib/save-blob';
 import { Card } from '@/components/atoms/card';
 import { Button } from '@/components/atoms/button';
 import { Badge } from '@/components/atoms/badge';
@@ -128,24 +129,12 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ result, classN
       ),
     ].join('\n');
 
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${filename}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    saveBlobFile(new Blob([csvContent], { type: 'text/csv' }), `${filename}.csv`);
   };
 
   const exportToJSON = (data: any, filename: string) => {
     const jsonContent = JSON.stringify(data, null, 2);
-    const blob = new Blob([jsonContent], { type: 'application/json' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${filename}.json`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    saveBlobFile(new Blob([jsonContent], { type: 'application/json' }), `${filename}.json`);
   };
 
   const copyToClipboard = async (text: string) => {
@@ -324,13 +313,10 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ result, classN
               variant="outline"
               size="sm"
               onClick={() => {
-                const blob = new Blob([output.content || ''], { type: 'text/plain' });
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${output.title || 'output'}.txt`;
-                a.click();
-                window.URL.revokeObjectURL(url);
+                saveBlobFile(
+                  new Blob([output.content || ''], { type: 'text/plain' }),
+                  `${output.title || 'output'}.txt`
+                );
               }}
             >
               <Download className="w-3 h-3 mr-1" />
@@ -739,13 +725,7 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ result, classN
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  const blob = new Blob([apaWriteup], { type: 'text/plain' });
-                  const url = window.URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = 'apa-writeup.txt';
-                  a.click();
-                  window.URL.revokeObjectURL(url);
+                  saveBlobFile(new Blob([apaWriteup], { type: 'text/plain' }), 'apa-writeup.txt');
                 }}
               >
                 <Download className="w-3 h-3 mr-1" />

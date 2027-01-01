@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useMemo, useState } from 'react';
+import { saveBlobFile } from '@/lib/save-blob';
 import {
   Dialog,
   DialogContent,
@@ -48,13 +49,7 @@ export function PipelineScriptDialog({ children }: { children: ReactNode }) {
   };
 
   const download = () => {
-    const blob = new Blob([script], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'tensr-pipeline.R';
-    link.click();
-    URL.revokeObjectURL(url);
+    saveBlobFile(new Blob([script], { type: 'text/plain' }), 'tensr-pipeline.R');
   };
 
   return (

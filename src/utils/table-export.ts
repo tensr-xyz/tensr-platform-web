@@ -3,6 +3,8 @@
  * for use in lab reports and documents
  */
 
+import { saveBlobFile } from '@/lib/save-blob';
+
 export interface TableExportOptions {
   filename?: string;
   format?: 'png' | 'svg' | 'csv' | 'pdf' | 'text' | 'html';
@@ -37,14 +39,7 @@ export async function exportTableAsImage(
     throw new Error('Could not render the table as a PNG image.');
   }
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.png`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, `${filename}.png`);
 }
 
 /**
@@ -82,15 +77,7 @@ export function exportTableAsSVG(
   // Convert to blob and download
   const svgString = new XMLSerializer().serializeToString(svg);
   const blob = new Blob([svgString], { type: 'image/svg+xml' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.svg`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, `${filename}.svg`);
 }
 
 /**
@@ -121,14 +108,7 @@ export function exportTableAsCSV(
     .join('\n');
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, `${filename}.csv`);
 }
 
 /**
@@ -157,14 +137,7 @@ export function exportTableAsText(
   const textContent = rows.map(row => row.join('\t')).join('\n');
 
   const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.txt`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, `${filename}.txt`);
 }
 
 /**
@@ -211,14 +184,7 @@ export function exportTableAsHTML(
 </html>`;
 
   const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.html`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, `${filename}.html`);
 }
 
 /**

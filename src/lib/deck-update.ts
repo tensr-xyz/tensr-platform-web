@@ -1,6 +1,7 @@
 import { flowJson } from '@/lib/flow-api';
 import { createOfficeDeck } from '@/lib/office-deck-job';
 import { downloadJobFile, pollDatasetJob, type DatasetJob } from '@/lib/dataset-job';
+import { saveBlobFile } from '@/lib/save-blob';
 
 /** What the API says it will do to each slide of a deck the person already has. */
 export type DeckUpdateSlide = {
@@ -220,19 +221,8 @@ export async function applyDeckUpdate(
   let backup: string | null = null;
   if (args.saveBackup) {
     backup = backupDeckName(args.file.name);
-    saveFile(args.file, backup);
+    saveBlobFile(args.file, backup);
   }
   await downloadJobFile(job, filename);
   return { filename, backupFilename: backup };
-}
-
-function saveFile(file: Blob, name: string) {
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
 }

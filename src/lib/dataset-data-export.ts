@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { ApiRequestError, formatApiErrorMessage } from '@/lib/api-error';
 import { runDatasetJobDownload } from '@/lib/dataset-job';
 import { flowFetch } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 
 const FILE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -42,15 +43,6 @@ export function exportStemFromVersion(file: {
   }
   if (label && !looksLikeFileId(label)) return exportStem(label);
   return exportStem(undefined);
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
 }
 
 /** One data file. The POST returns a job; the file comes from the presigned URL. */
@@ -112,7 +104,7 @@ export async function exportDatasetScripts(datasetId: string, stem: string) {
   }
   const zip = new JSZip();
   for (const [name, text] of Object.entries(files)) zip.file(name, text);
-  triggerBlobDownload(await zip.generateAsync({ type: 'blob' }), `${stem}-scripts.zip`);
+  saveBlobFile(await zip.generateAsync({ type: 'blob' }), `${stem}-scripts.zip`);
 }
 
 /**
