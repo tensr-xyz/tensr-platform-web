@@ -1045,12 +1045,7 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
   return letters.some(Boolean) ? letters : undefined;
 }
 
-/** The label a named answer points at, or undefined when none does.
-
-The asked answer must be the stored label, compared without regard to case.
-A shorter phrase inside a longer label is not a match, so Male does not match Female
-and UK does not match UK market.
-*/
+/** The stored label a named answer points at, or undefined when none does. */
 export function matchHighlightLabel(
   labels: string[],
   answer: string | undefined
@@ -1067,7 +1062,8 @@ function pickHighlightLabel(
   highlightAnswer: string | undefined
 ): string | undefined {
   if (!labels.length) return undefined;
-  return matchHighlightLabel(labels, highlightAnswer) ?? labels[0];
+  if (String(highlightAnswer || '').trim()) return matchHighlightLabel(labels, highlightAnswer);
+  return labels[0];
 }
 
 /**

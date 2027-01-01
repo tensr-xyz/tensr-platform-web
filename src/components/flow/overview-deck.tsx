@@ -323,18 +323,16 @@ export function reachTitlesFromColumns(
     if (!label || !REACH_LABEL_RE.test(label)) continue;
     const parts = label.split(/\s*[·|~]\s*|\s+[-–—]\s+/);
     const stem = parts.slice(1).join(' ').trim();
-    // The stored label is what the API matches. A shortened phrase is not the title.
-    const title = label;
     const bucket = groups.get(stem) || [];
-    if (!bucket.includes(title)) bucket.push(title);
+    if (!bucket.includes(label)) bucket.push(label);
     groups.set(stem, bucket);
   }
-  const reachGroups = [...groups.entries()].filter(([stem]) => REACH_STEM_RE.test(stem));
+  const reach = [...groups.entries()].filter(([stem]) => REACH_STEM_RE.test(stem));
   const chosen =
-    groups.size > 1 && reachGroups.length
-      ? reachGroups.flatMap(([, titles]) => titles)
+    groups.size > 1 && reach.length
+      ? reach.flatMap(([, titles]) => titles)
       : [...groups.values()].flat();
-  return chosen.filter((label, index, all) => all.indexOf(label) === index).slice(0, 24);
+  return [...new Set(chosen)].slice(0, 24);
 }
 
 /** Deliverables strip: market copies with New data and Refresh N decks (artboard 10i). */
@@ -557,8 +555,6 @@ export function OverviewDeck({
   }, [titleOptions, competitiveTouched]);
   const competitiveSet = useMemo(() => {
     if (!titleOptions.length) return [] as string[];
-    // The titles on screen are the reach set. The API does not take the first
-    // stored set when the request names none.
     return titleOptions.filter(label => competitivePicked[label] !== false);
   }, [titleOptions, competitivePicked]);
   const [profileThemeOptions, setProfileThemeOptions] = useState<ProfileThemeOption[]>([]);

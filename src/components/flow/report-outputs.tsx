@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { saveBlobFile } from '@/lib/save-blob';
 import { Button } from '@/components/ui/button';
 import { SidePanel } from '@/components/flow/side-panel';
 import { Input } from '@/components/ui/input';
@@ -39,12 +40,7 @@ import { useProjectOutputs } from '@/hooks/api/use-project-data';
 import { invalidateProjectOutputs } from '@/lib/project-query-cache';
 
 function downloadText(filename: string, contents: string, type: string) {
-  const url = URL.createObjectURL(new Blob([contents], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([contents], { type }), filename);
 }
 
 export function ReportPaneSwitch({

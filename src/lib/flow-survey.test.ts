@@ -1810,6 +1810,12 @@ describe('single-column and ranked charts', () => {
         highlight_category?: string;
       };
       expect(picked.highlight_category).toBe(pick);
+      const missed = chartFromBannerSeries(series, 'ranked', {
+        highlightAnswer: 'Not an answer',
+        accent: '#1E6B58',
+      }) as { highlight_category?: string; category_fills?: string[] };
+      expect(missed.highlight_category).toBeUndefined();
+      expect(missed.category_fills?.includes('#1E6B58')).toBe(false);
     }
   );
 });

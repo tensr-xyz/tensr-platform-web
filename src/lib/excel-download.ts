@@ -1,3 +1,5 @@
+import { saveBlobFile } from '@/lib/save-blob';
+
 export type ExcelDownload = {
   filename: string;
   mediaType: string;
@@ -151,14 +153,7 @@ export async function downloadExcelArtifact(file: ExcelDownload): Promise<void> 
   if (file.excelBase64) {
     const bytes = Uint8Array.from(atob(file.excelBase64), ch => ch.charCodeAt(0));
     const blob = new Blob([bytes], { type: file.mediaType });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = file.filename;
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(link.href);
+    saveBlobFile(blob, file.filename);
     return;
   }
   if (!file.downloadUrl) return;

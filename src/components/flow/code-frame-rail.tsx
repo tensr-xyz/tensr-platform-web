@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 import { useOptionalQueryClient } from '@/hooks/api/use-project-data';
 import { invalidateDatasetColumnReads } from '@/lib/project-query-cache';
 import {
@@ -565,12 +566,7 @@ export function CodeFrameRail({
       const blob = new Blob([JSON.stringify(document, null, 2)], {
         type: 'application/json',
       });
-      const url = URL.createObjectURL(blob);
-      const anchor = window.document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${textColumn || apiColumn}-codeframe.json`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      saveBlobFile(blob, `${textColumn || apiColumn}-codeframe.json`);
       setNote('Codeframe downloaded.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not export the codeframe');

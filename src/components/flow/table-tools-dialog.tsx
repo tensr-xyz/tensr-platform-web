@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 import {
   TOOL_TABS,
   type ToolGrid,
@@ -23,15 +24,6 @@ import {
 } from '@/lib/table-tools';
 
 export type ToolTable = { id: string; label: string; number?: number | null };
-
-function saveText(filename: string, contents: string, type: string) {
-  const url = URL.createObjectURL(new Blob([contents], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
 
 /** Tables screen overlay: combine, merge, select from, or stack saved tables (TEN-164 artboard). */
 export function TableToolsDialog({
@@ -314,7 +306,11 @@ export function TableToolsDialog({
             className="tidy-dialog-secondary"
             disabled={!grid || !rows.length}
             onClick={() => {
-              if (grid) saveText(`${grid.title || 'table'}.csv`, gridToCsv(grid), 'text/csv');
+              if (grid)
+                saveBlobFile(
+                  new Blob([gridToCsv(grid)], { type: 'text/csv' }),
+                  `${grid.title || 'table'}.csv`
+                );
             }}
           >
             Download CSV

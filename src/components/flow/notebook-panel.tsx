@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Table } from '@/components/ui/table';
 import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 
 export type NotebookCell = {
   id: string;
@@ -101,12 +102,7 @@ export function notebookIpynb(cells: NotebookCell[]): string {
 }
 
 function download(filename: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([text], { type }), filename);
 }
 
 export function notebookSource(

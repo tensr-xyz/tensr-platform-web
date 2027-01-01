@@ -35,9 +35,15 @@ describe('TableBars project highlight', () => {
     unmount();
   });
 
-  it('keeps the top answer when this table does not have the project answer', () => {
-    render(<TableBars series={seriesFor(['Alpha', 'Beta'])} projectHighlight="Not here" />);
-    expect(highlightShown()).toContain('Alpha');
+  it('leaves the chart unmatched when this table does not have the project answer', () => {
+    const { container } = render(
+      <TableBars series={seriesFor(['Alpha', 'Beta'])} projectHighlight="Not here" />
+    );
+    pick('Ranked');
+    expect(
+      container.querySelector('svg[data-chart-kind]')?.getAttribute('data-chart-highlight')
+    ).toBeNull();
+    expect(highlightShown()).not.toContain('Alpha');
   });
 
   it('lets a table-level highlight beat the project one', () => {
@@ -189,7 +195,7 @@ describe('TableBars styling', () => {
     pick('Ranked');
     expect(
       stale.container.querySelector('svg[data-chart-kind]')?.getAttribute('data-chart-highlight')
-    ).toBe('High');
+    ).toBeNull();
   });
 });
 

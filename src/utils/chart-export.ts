@@ -1,16 +1,7 @@
+import { saveBlobFile } from '@/lib/save-blob';
+
 function slugify(name: string): string {
   return name.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'chart';
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
 }
 
 export function exportSvgElementAsSvg(svg: SVGSVGElement, filename: string): void {
@@ -20,7 +11,7 @@ export function exportSvgElementAsSvg(svg: SVGSVGElement, filename: string): voi
   }
   const svgString = new XMLSerializer().serializeToString(clone);
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-  downloadBlob(blob, `${slugify(filename)}.svg`);
+  saveBlobFile(blob, `${slugify(filename)}.svg`);
 }
 
 /** CSS pixels are 96 dpi. 300/96 makes a print-sized PNG; pHYs records 300 dpi. */
@@ -156,7 +147,7 @@ export async function exportSvgElementAsPng(
         const stamped = stampPngDpi(new Uint8Array(await pngBlob.arrayBuffer()));
         const bytes = new ArrayBuffer(stamped.byteLength);
         new Uint8Array(bytes).set(stamped);
-        downloadBlob(new Blob([bytes], { type: 'image/png' }), `${slugify(filename)}.png`);
+        saveBlobFile(new Blob([bytes], { type: 'image/png' }), `${slugify(filename)}.png`);
         resolve();
       }, 'image/png');
     };

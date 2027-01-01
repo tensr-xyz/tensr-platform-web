@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { saveBlobFile } from '@/lib/save-blob';
 import type { TextAdvancedKind } from '@/lib/text-advanced';
 import './text-advanced-result.css';
 
@@ -109,7 +110,9 @@ export function TextAdvancedResult({
           <Button
             type="button"
             className="flow-btn text-adv-download"
-            onClick={() => downloadCsv(csv, filename)}
+            onClick={() =>
+              saveBlobFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename)
+            }
           >
             Download CSV
           </Button>
@@ -160,14 +163,4 @@ function TreeBlock({ node, depth }: { node: TreeNode; depth: number }) {
       ))}
     </div>
   );
-}
-
-function downloadCsv(csv: string, filename: string) {
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
 }

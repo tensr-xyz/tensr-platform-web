@@ -1,4 +1,5 @@
 import type { TableCheckReport } from '@/lib/dataset-data-ops';
+import { saveBlobFile } from '@/lib/save-blob';
 
 /** Paper 10b · Check someone else's tables. Pure helpers for the report screen. */
 
@@ -388,14 +389,7 @@ export function correctedTablesCsv(tables: CheckedTable[]): string {
 }
 
 export function downloadTextFile(filename: string, text: string, type = 'text/csv') {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([text], { type: `${type};charset=utf-8` }), filename);
 }
 
 export function fileStem(filename: string | undefined, fallback = 'tables'): string {

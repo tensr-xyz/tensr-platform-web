@@ -2,6 +2,7 @@ import type { AnalysisReport, AnalysisReportTable } from '@/lib/analysis-report-
 import { exclusionCopy } from '@/lib/format-agent-analysis-report';
 import { provenanceBannerText, provenanceTraceState } from '@/lib/analysis-runs';
 import { errorBarFootnote } from '@/lib/chart-error-bars';
+import { saveBlobFile } from '@/lib/save-blob';
 
 export type ReportExportIdentity = {
   runId?: string;
@@ -746,13 +747,5 @@ export function downloadTextFile(
   filename: string,
   mime = 'text/plain;charset=utf-8'
 ): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([content], { type: mime }), filename);
 }

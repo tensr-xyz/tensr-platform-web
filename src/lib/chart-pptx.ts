@@ -4,6 +4,8 @@
  */
 import JSZip from 'jszip';
 
+import { saveBlobFile } from '@/lib/save-blob';
+
 type ChartPptxSource = { kind: string; title?: string };
 
 function xml(text: string): string {
@@ -202,10 +204,5 @@ export async function downloadChartPptx(
   const blob = new Blob([bytes.slice()], {
     type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename.endsWith('.pptx') ? filename : `${filename}.pptx`;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveBlobFile(blob, filename.endsWith('.pptx') ? filename : `${filename}.pptx`);
 }

@@ -1,5 +1,6 @@
 'use client';
 import { Loader } from '@/components/molecules/loading';
+import { saveBlobFile } from '@/lib/save-blob';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -143,12 +144,7 @@ function styleOptions(houseTemplates: boolean): { value: string; label: string }
 }
 
 function downloadText(filename: string, contents: string, type: string) {
-  const url = URL.createObjectURL(new Blob([contents], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  saveBlobFile(new Blob([contents], { type }), filename);
 }
 
 /** Rasterise SVG to a PNG blob for clipboard paste into Word / PowerPoint / Excel. */
@@ -345,12 +341,7 @@ export async function clipboardItemsForOfficePaste(args: {
 
 function downloadSvg(svg: string, filename: string, scale: number) {
   void svgToPngBlob(svg, scale).then(file => {
-    const png = URL.createObjectURL(file);
-    const anchor = document.createElement('a');
-    anchor.href = png;
-    anchor.download = filename;
-    anchor.click();
-    URL.revokeObjectURL(png);
+    saveBlobFile(file, filename);
   });
 }
 
