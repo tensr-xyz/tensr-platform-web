@@ -25,7 +25,23 @@ describe('Search analyses finds every catalogue entry', () => {
     expect(missing).toEqual([]);
   });
 
-  it.each(['standout', 'perceptual map', 'moonplot'])('finds a result for %s', query => {
+  it('finds each analysis by its registry id, spaced id and hyphenated id', () => {
+    const missing: string[] = [];
+    for (const item of items) {
+      if (!item.analysisKey) continue;
+      const queries = [
+        item.analysisKey,
+        item.analysisKey.replace(/_/g, ' '),
+        item.analysisKey.replace(/_/g, '-'),
+      ];
+      for (const query of queries) {
+        if (!names(query).includes(item.name)) missing.push(`${query} -> ${item.name}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it.each(['standout', 'perceptual map', 'moonplot', 't-sne'])('finds a result for %s', query => {
     expect(names(query).length).toBeGreaterThan(0);
   });
 });

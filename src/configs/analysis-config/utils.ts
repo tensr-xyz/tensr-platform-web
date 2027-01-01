@@ -414,6 +414,9 @@ export function analysisSearchText(item: AnalysisItem): string[] {
     item.searchBlob,
     item.hint,
     item.analysisKey ? analysisSearchBlob(item.analysisKey) : '',
+    item.analysisKey ?? '',
+    item.analysisKey ? item.analysisKey.replace(/_/g, ' ') : '',
+    item.analysisKey ? item.analysisKey.replace(/_/g, '-') : '',
     ...(item.analysisKey ? (ANALYSIS_SEARCH_ALIASES[item.analysisKey] ?? []) : []),
   ].filter((part): part is string => Boolean(part));
 }
