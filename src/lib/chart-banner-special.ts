@@ -206,8 +206,14 @@ export function massQuantile(masses: { x: number; mass: number }[], quantile: nu
   const sorted = masses.filter(item => item.mass > 0).sort((a, b) => a.x - b.x);
   const total = sorted.reduce((sum, item) => sum + item.mass, 0);
   let seen = 0;
-  for (const item of sorted) {
-    seen += item.mass;
+  for (let index = 0; index < sorted.length; index += 1) {
+    const item = sorted[index]!;
+    const next = seen + item.mass;
+    // An even set lands on the boundary. The median is between the two middle answers.
+    if (Math.abs(next - total * quantile) < 1e-9 && sorted[index + 1]) {
+      return (item.x + sorted[index + 1]!.x) / 2;
+    }
+    seen = next;
     if (seen >= total * quantile) return item.x;
   }
   return sorted[sorted.length - 1]?.x ?? 0;

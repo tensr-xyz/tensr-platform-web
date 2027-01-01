@@ -76,7 +76,10 @@ export function tableProgressCounts(
   return Number.isFinite(done) && Number.isFinite(total) && total > 0 ? { done, total } : null;
 }
 
-function formatElapsedHint(elapsedSec: number, kind: 'table' | 'standout' = 'table'): string {
+function formatElapsedHint(
+  elapsedSec: number,
+  kind: 'table' | 'standout' | 'deck' = 'table'
+): string {
   // A whole-file scan has no "usually under 30s": say what it is doing until it reports a count.
   if (kind === 'standout') return `${elapsedSec}s · Scanning every question`;
   // Paper 14b / TEN-277: short hops say "usually under 30s"; a live run past that
@@ -98,7 +101,7 @@ export function BuildingTableCard({
   /** How far the worker is, as it reported it ("12 of 28 tables", "Scanning 48 of 155 questions"). */
   progress?: string;
   /** What is being built; a whole-file scan is titled as one, never as "the table". */
-  kind?: 'table' | 'standout';
+  kind?: 'table' | 'standout' | 'deck';
 }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
@@ -134,13 +137,15 @@ export function BuildingTableCard({
     /building the (?:table|standout)|standout stats/i.test(line)
   );
   const title =
-    kind === 'standout'
-      ? 'Building standout stats'
-      : titleLine
-        ? stripStepMarker(titleLine)
-        : lines.some(line => /standout/i.test(line))
-          ? 'Building standout stats'
-          : 'Building the table';
+    kind === 'deck'
+      ? 'Building the deck'
+      : kind === 'standout'
+        ? 'Building standout stats'
+        : titleLine
+          ? stripStepMarker(titleLine)
+          : lines.some(line => /standout/i.test(line))
+            ? 'Building standout stats'
+            : 'Building the table';
   const bodyLines = lines.filter(
     line => !/building the (?:table|standout)|standout stats/i.test(line)
   );

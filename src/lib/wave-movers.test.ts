@@ -1,4 +1,10 @@
-import { formatMoverChange, formatMoverDetail, rankWaveMovers } from './wave-movers';
+import {
+  formatMoverChange,
+  formatMoverDetail,
+  moverKey,
+  moverTitle,
+  rankWaveMovers,
+} from './wave-movers';
 
 describe('wave movers', () => {
   it('ranks the biggest percent moves and formats significance', () => {
@@ -30,6 +36,26 @@ describe('wave movers', () => {
     );
     expect(movers[0].significant).toBeNull();
     expect(formatMoverDetail(movers[0])).toBe('30.0% → 40.0%');
+  });
+
+  it('names the question on each mover and keeps two Yes answers apart', () => {
+    const heard = {
+      label: 'Selected',
+      question: 'Heard of the brand',
+      from_percent: 40,
+      to_percent: 48,
+      change: 8,
+    };
+    const trust = {
+      label: 'Selected',
+      question: 'Trusts the brand',
+      from_percent: 20,
+      to_percent: 18,
+      change: -2,
+    };
+    expect(moverTitle(heard)).toBe('Heard of the brand: Selected');
+    expect(moverTitle(trust)).toBe('Trusts the brand: Selected');
+    expect(moverKey(heard)).not.toBe(moverKey(trust));
   });
 
   it('last-wins on both sides so duplicate labels keep the same base', () => {

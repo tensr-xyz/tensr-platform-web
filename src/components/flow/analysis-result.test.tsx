@@ -231,10 +231,10 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     );
     const reported = screen.getByTestId('analysis-reported');
     expect(reported.textContent).toContain(
-      'A one-way ANOVA showed that overall satisfaction differed by region, F(4, 495) = 7.50, p < .001, η² = .06.'
+      'A one-way ANOVA showed that overall satisfaction differed by region, F(4, 495) = 7.505, p < .001, η² = .057.'
     );
     expect(reported.textContent).toContain(
-      'Scotland & Wales (M = 3.96, SD = 0.91) had the highest mean'
+      'Scotland & Wales (M = 3.960, SD = 0.910) had the highest mean'
     );
     expect(reported.innerHTML).toContain('<i>F</i>(4, 495)');
     expect(reported.innerHTML).not.toContain('<i>η²</i>');
@@ -242,6 +242,24 @@ describe('a result prints in the chosen academic style (TEN-251)', () => {
     expect(lead).toBe(
       'Overall satisfaction differs by Region. Overall satisfaction by Region: Weighted F(4, 495) = 7.505, p < .001, η² = 0.057, unlikely to be chance. Means: Scotland & Wales 3.960, London 3.320. n = 500.'
     );
+  });
+
+  it('prints the reported chi-square at the same places as the lead', () => {
+    render(
+      <AnalysisResult
+        outputStyle="apa7"
+        lead="Satisfaction differs by Region: χ²(16) = 38.535, p = .033."
+        metrics={[
+          { label: 'χ²', value: '38.535' },
+          { label: 'df', value: '16' },
+          { label: 'p-value', value: '.033' },
+        ]}
+        tables={crosstab(['Region', 'Satisfied'], [['North', '44.7%']])}
+      />
+    );
+    const reported = screen.getByTestId('analysis-reported').textContent ?? '';
+    expect(reported).toContain('38.535');
+    expect(reported).not.toContain('38.54');
   });
 
   it('italicises statistic symbols in the heading row for styles that do', () => {

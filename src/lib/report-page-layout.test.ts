@@ -24,6 +24,7 @@ import {
   pageHasSqueezedPrimaryTable,
   pageHasSqueezedTextFrame,
   pageHasUndersizedPrimaryTable,
+  repairDocumentForOpen,
   placeBaseLineUnderTable,
   repairCollapsedDocument,
   repairGluedLiveText,
@@ -1186,6 +1187,30 @@ describe('TEN-299 C2 mid-slide short primary + bold glued live text', () => {
     expect(pageHasUndersizedPrimaryTable(out)).toBe(false);
     expect(pageHasGluedLiveText(out)).toBe(false);
     expect(pageHasDetachedBaseLines(out)).toBe(false);
+  });
+
+  it('opens a narrow short table at a readable size', () => {
+    const page = {
+      id: 'reach',
+      objects: [
+        {
+          id: 'table-a',
+          kind: 'table' as const,
+          frame: { x: 0.06, y: 0.2, w: 0.55, h: 0.18 },
+        },
+        {
+          id: 'base',
+          kind: 'text' as const,
+          text: 'Sample size',
+          frame: { x: 0.06, y: 0.92, w: 0.88, h: 0.055 },
+        },
+      ],
+    };
+    const opened = repairDocumentForOpen(normalizeReportDocument({ pages: [page] }));
+    const out = opened.pages[0]!;
+    const primary = out.objects.find(obj => obj.kind === 'table')!;
+    expect(primary.frame.w).toBeGreaterThanOrEqual(0.8);
+    expect(primary.frame.h).toBeGreaterThan(0.35);
   });
 
   it('treats a short table near the top as undersized', () => {

@@ -4,6 +4,7 @@ import {
   densityFromBannerSeries,
   densityFromMass,
   densityKindsBlockedReason,
+  massQuantile,
   parseScaleValue,
   pieKindsBlockedReason,
   radarFromBannerSeries,
@@ -358,6 +359,16 @@ describe('banner special chart payloads', () => {
     const thin = make(['Only'], ['A', 'B'], () => 50);
     expect(clusteredPieFromBannerSeries(thin)).toBeNull();
     expect(radarFromBannerSeries(make(['A', 'B'], ['G1', 'G2'], () => 10))).toBeNull();
+  });
+
+  it('takes the middle of the two middle answers when the count is even', () => {
+    const masses = [
+      { x: 10, mass: 1 },
+      { x: 20, mass: 1 },
+      { x: 30, mass: 1 },
+      { x: 40, mass: 1 },
+    ];
+    expect(massQuantile(masses, 0.5)).toBe(25);
   });
 
   it.each(['bubble', 'radar', 'density', 'violin', 'clustered_pie'] as const)(
