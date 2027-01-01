@@ -980,7 +980,6 @@ export function repairDocumentForOpen(document: ReportDocument): ReportDocument 
     const narrow = Boolean(primary && primary.frame.w < 0.75);
     const onlyShortFrame =
       narrow &&
-      !pageHasUndersizedPrimaryTable(page) &&
       !pageHasGluedLiveText(page) &&
       !pageHasDetachedBaseLines(page) &&
       !pageHasDuplicateBaseLines(page) &&
