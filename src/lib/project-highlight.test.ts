@@ -124,6 +124,10 @@ describe('matchHighlightLabel', () => {
     [['18-34', '35-54', '55+'], '35-54', '35-54'],
     [['Alpha', 'Beta'], 'Not here', undefined],
     [['Alpha', 'Beta'], '', undefined],
+    [['Female', 'Male'], 'Male', 'Male'],
+    [['Female', 'Male'], 'Female', 'Female'],
+    [['UK market', 'US market'], 'UK', 'UK market'],
+    [['Female', 'Male'], 'ale', undefined],
   ])('%j / %j', (labels, answer, want) => {
     expect(matchHighlightLabel(labels, answer)).toBe(want);
   });

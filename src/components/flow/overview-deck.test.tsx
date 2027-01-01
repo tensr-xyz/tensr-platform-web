@@ -11,6 +11,7 @@ import {
   overviewDeckPayload,
   overviewMarketBatchPayload,
   preferMarketGroupColumn,
+  reachTitlesFromColumns,
   refreshDecksBatchPayload,
   shouldDefaultPerMarketOff,
   supportedOverviewSlideCount,
@@ -234,6 +235,10 @@ describe('the deck and refresh screens', () => {
     render(<MarketDecksPanel decks={decks} onRefresh={async () => undefined} />);
     expect(screen.getByText('+ 9 more')).toBeInTheDocument();
     expect(screen.queryByText(/\+ 21 more/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Market 11')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 9 more decks' }));
+    expect(screen.getByText('Market 11')).toBeInTheDocument();
+    expect(screen.queryByText('+ 9 more')).not.toBeInTheDocument();
   });
 
   it('lists competitive reach and audience profile in the default slide set', () => {
@@ -387,8 +392,52 @@ describe('the deck and refresh screens', () => {
       fireEvent.click(screen.getByRole('button', { name: /Build \d+ slides/ }));
       await waitFor(() => expect(onBuild).toHaveBeenCalled());
       expect(onBuild.mock.calls[0][0].highlightAnswer).toBe(titles[0]);
+      expect(onBuild.mock.calls[0][0].competitiveSet).toEqual(titles);
       unmount();
     }
+  });
+
+  it('keeps the reach titles and leaves another past-30-days set off the picker', () => {
+    expect(
+      reachTitlesFromColumns([
+        {
+          name: 'read_daily',
+          label: 'North Daily (Brand) (Total Reach) ~ Past 30 days reach',
+        },
+        {
+          name: 'read_post',
+          label: 'Harbour Post (Total Reach) ~ Past 30 days reach',
+        },
+        { name: 'soc_one', label: 'Wire Net ~ Used in the past 30 days' },
+        { name: 'soc_two', label: 'Photo App ~ Used in the past 30 days' },
+      ])
+    ).toEqual(['North Daily', 'Harbour Post']);
+    expect(
+      reachTitlesFromColumns([
+        { name: 't1', label: 'Alpha Daily · Past 30 days' },
+        { name: 't2', label: 'Beta Weekly · Past 30 days' },
+      ])
+    ).toEqual(['Alpha Daily', 'Beta Weekly']);
+  });
+
+  it('builds Total sample when that audience is picked, not the audience the dialog opened on', async () => {
+    Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => undefined);
+    const onBuild = jest.fn(async () => undefined);
+    render(
+      <OverviewDeck
+        audience="Weekday readers"
+        audiences={['Weekday readers', 'City buyers']}
+        onBuild={onBuild}
+        onClose={() => undefined}
+      />
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Audience' }));
+    const option = await screen.findByRole('option', { name: 'Total sample' });
+    fireEvent.pointerDown(option, { button: 0 });
+    fireEvent.click(option);
+    fireEvent.click(screen.getByRole('button', { name: /Build \d+ slides/ }));
+    await waitFor(() => expect(onBuild).toHaveBeenCalled());
+    expect(onBuild.mock.calls[0][0].audience).toBe('Total sample');
   });
 
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {

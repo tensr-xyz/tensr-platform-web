@@ -1045,7 +1045,11 @@ function seriesLetters(values: BannerChartValue[], categories: string[]): string
   return letters.some(Boolean) ? letters : undefined;
 }
 
-/** The label a named answer points at (exact, then partial), or undefined when none does. */
+/** The label a named answer points at, or undefined when none does.
+
+Exact match first. Otherwise the shorter text must sit in the longer one as a
+whole word or phrase, so Male does not match Female.
+*/
 export function matchHighlightLabel(
   labels: string[],
   answer: string | undefined
@@ -1057,8 +1061,23 @@ export function matchHighlightLabel(
   const exact = labels.find(label => label.toLowerCase() === needle);
   if (exact) return exact;
   return labels.find(
-    label => label.toLowerCase().includes(needle) || needle.includes(label.toLowerCase())
+    label => phraseInside(label.toLowerCase(), needle) || phraseInside(needle, label.toLowerCase())
   );
+}
+
+function phraseInside(haystack: string, needle: string): boolean {
+  if (!haystack || !needle || needle.length > haystack.length) return false;
+  let start = 0;
+  while (start <= haystack.length - needle.length) {
+    const at = haystack.indexOf(needle, start);
+    if (at < 0) return false;
+    const before = at === 0 ? '' : haystack[at - 1];
+    const after = haystack[at + needle.length] || '';
+    const word = (ch: string) => /[a-z0-9]/i.test(ch);
+    if ((!before || !word(before)) && (!after || !word(after))) return true;
+    start = at + 1;
+  }
+  return false;
 }
 
 function pickHighlightLabel(

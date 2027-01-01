@@ -5188,6 +5188,30 @@ export async function downloadExport(
   init?: RequestInit,
   onProgress?: (message: string) => void
 ) {
+  // A stored export is already a file. GET /exports/{id} returns it.
+  // POST on that route is Method Not Allowed.
+  if (/^\/exports\/[^/?#]+$/.test(path.split('?')[0] || '')) {
+    const { flowFetch } = await import('@/lib/flow-api');
+    const response = await flowFetch(path, { method: 'GET' });
+    if (!response.ok) {
+      throw new Error(
+        response.status === 404
+          ? 'That download is no longer available.'
+          : 'Could not download this file. Try again.'
+      );
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('The download came back empty. Try again.');
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(objectUrl);
+    return;
+  }
   const { downloadStartedJob } = await import('@/lib/dataset-job');
   await downloadStartedJob(path, filename, init, { onProgress });
 }
