@@ -2,12 +2,26 @@
 
 export type WaveMover = {
   label: string;
+  question?: string | null;
   from_percent: number;
   to_percent: number;
   change: number;
   significant?: boolean | null;
   slide?: number | null;
 };
+
+/** The question and the answer, so two questions that share an answer stay apart. */
+export function moverTitle(mover: WaveMover): string {
+  const question = String(mover.question || '').trim();
+  const label = String(mover.label || '').trim();
+  if (question && label && question !== label) return `${question}: ${label}`;
+  return label || question;
+}
+
+/** Stable across two questions whose answers have the same label. */
+export function moverKey(mover: WaveMover): string {
+  return `${String(mover.question || '').trim()}\u0000${String(mover.label || '').trim()}`;
+}
 
 export function formatMoverChange(change: number): string {
   const pts = Math.abs(change).toFixed(1);

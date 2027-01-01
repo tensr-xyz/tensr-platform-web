@@ -186,4 +186,69 @@ describe('deck chat while the build is still running', () => {
     expect((await screen.findAllByText(/Done · 12 slides/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Computing tables 20 of 34/)).toBeNull();
   });
+
+  it('does not call a pending deck a standout scan when the saved steps are empty', async () => {
+    window.sessionStorage.setItem('tensr-open-chat:project', 'sess-deck');
+    (flowJson as jest.Mock).mockImplementation((url: string) => {
+      if (String(url).includes('/sessions/sess-deck')) {
+        return Promise.resolve({
+          session_id: 'sess-deck',
+          turns: [
+            {
+              user: 'Build the client deck',
+              answer: CONTINUING_TURN_ANSWER,
+              steps: [],
+              tool_results: [
+                {
+                  name: 'build_client_deck',
+                  procedure: 'build_client_deck',
+                  result: {
+                    pending: true,
+                    status: 'running',
+                    job_id: 'job-deck',
+                    dataset_id: 'file',
+                    procedure: 'build_client_deck',
+                    progress_message: 'Computing tables 15 of 35',
+                  },
+                },
+              ],
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ sessions: [] });
+    });
+    clientDeckJob.mockResolvedValue({
+      status: 'running',
+      stage: 'tables',
+      message: 'Computing tables 15 of 35',
+      tables_done: 15,
+      tables_total: 35,
+      live: true,
+      updated_at: new Date().toISOString(),
+    });
+    send.mockResolvedValue({
+      ...pendingDeck,
+      tool_results: [
+        {
+          name: 'build_client_deck',
+          procedure: 'build_client_deck',
+          result: {
+            pending: true,
+            status: 'running',
+            job_id: 'job-deck',
+            dataset_id: 'file',
+            procedure: 'build_client_deck',
+            progress_message: 'Computing tables 15 of 35',
+          },
+        },
+      ],
+    });
+    wrap(<AgentThread {...threadProps} />);
+    expect(await screen.findByText('Building the deck')).toBeTruthy();
+    expect(screen.queryByText('Building standout stats')).toBeNull();
+    expect(screen.queryByText('Scanning questions across the file')).toBeNull();
+    expect((await screen.findAllByText(/Computing tables 15 of 35/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Next steps')).toBeNull();
+  });
 });

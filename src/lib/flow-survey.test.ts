@@ -1660,6 +1660,28 @@ describe('banner chart families, styling and small multiples', () => {
         expect(
           chartFromBannerSeries(ready[0]!.series, 'histogram', { title: panels[0] })?.kind
         ).toBe('histogram');
+        const areaReady = smallMultipleSeries(
+          series.map(row => ({
+            ...row,
+            distributions: row.values.map(cell => ({
+              name: cell.name,
+              n: 8,
+              bins: [
+                { start: 1, end: 2, count: 3 },
+                { start: 2, end: 3, count: 5 },
+              ],
+              box: { min: 1, q1: 1.2, median: 1.5, q3: 1.8, max: 3 },
+              density: [
+                { x: 1, y: 0.1 },
+                { x: 3, y: 0.1 },
+              ],
+              values: [1, 2, 3],
+            })),
+          }))
+        );
+        const area = chartFromBannerSeries(areaReady[0]!.series, 'area', { title: panels[0] });
+        expect(area?.kind).toBe('area');
+        expect(area && 'series' in area ? area.series[0]?.values.length : 0).toBeGreaterThan(1);
       }
     }
   );

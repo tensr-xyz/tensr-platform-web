@@ -328,6 +328,8 @@ function nextStepsForResult(
   askOnly = false
 ): NumberedNextStep[] {
   if (!turnOffersNextSteps(result.status)) return [];
+  // A deck still being built is not a finished reply. Next steps wait for it.
+  if (clientDeckNeedsLiveResolve(result.tool_results)) return [];
   // A turn that ended with no table and no usable reply has nothing to follow up on.
   if (turnEndedWithoutAnswer(result)) return [];
   // TEN-205 C3: Can ask write refusals never pad Explain/Check chips for a missing result.
@@ -2271,6 +2273,9 @@ export function AgentThreadColumn({
         ) : null}
         {(() => {
           const pendingScan = isAnalysisPending(thread.toolResults);
+          const deckPending = clientDeckStillPending({
+            tool_results: thread.toolResults,
+          } as AgentLoopResponse);
           const ended =
             String(thread.answer || '').trim() === RUN_TOOK_TOO_LONG_ANSWER
               ? RUN_TOOK_TOO_LONG_ANSWER
@@ -2282,17 +2287,20 @@ export function AgentThreadColumn({
             thread.resultView.standout ||
             (thread.lead && /x the average|× the average/i.test(thread.lead))
           );
-          if (pendingScan && !answerLanded && !thread.plan) {
+          if ((pendingScan || deckPending) && !answerLanded && !thread.plan) {
             const kind = pendingAnalysisKind(thread.toolResults);
+            const deckProgress = analysisProgressMessage(thread.toolResults);
             const lines = thread.steps.length
               ? thread.steps
-              : ['Building standout stats', 'Scanning questions across the file'];
+              : deckPending
+                ? [deckProgress || 'Building the deck']
+                : ['Building standout stats', 'Scanning questions across the file'];
             return (
               <BuildingTableCard
                 lines={lines}
-                isStreaming={thread.runBusy || pendingScan}
-                progress={analysisProgressMessage(thread.toolResults)}
-                kind={kind === 'standout' ? 'standout' : 'table'}
+                isStreaming={thread.runBusy || pendingScan || deckPending}
+                progress={deckProgress}
+                kind={deckPending ? 'deck' : kind === 'standout' ? 'standout' : 'table'}
               />
             );
           }

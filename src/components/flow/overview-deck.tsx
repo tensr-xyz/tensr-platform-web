@@ -31,7 +31,13 @@ import {
   type WaveDifference,
   type WaveRefreshPlan,
 } from '@/lib/wave-match';
-import { formatMoverChange, formatMoverDetail, type WaveMover } from '@/lib/wave-movers';
+import {
+  formatMoverChange,
+  formatMoverDetail,
+  moverKey,
+  moverTitle,
+  type WaveMover,
+} from '@/lib/wave-movers';
 import { waveRerunSidebarCopy, waveReviewFooter } from '@/lib/wave-refresh-reruns';
 import { ACCEPTED_UPLOAD_ACCEPT } from '@/lib/accepted-upload-types';
 import './overview-deck-profile-themes.css';
@@ -2074,9 +2080,9 @@ export function WaveRefresh({
               </div>
               {shownMovers.length ? (
                 shownMovers.slice(0, 6).map(mover => (
-                  <div key={mover.label} className="wave-refresh-mover">
+                  <div key={moverKey(mover)} className="wave-refresh-mover">
                     <div className="wave-refresh-mover-head">
-                      <span>{mover.label}</span>
+                      <span>{moverTitle(mover)}</span>
                       <strong
                         className={
                           mover.significant
@@ -2115,8 +2121,8 @@ export function WaveRefresh({
             {shownMovers.length ? (
               <ul className="wave-refresh-review-list">
                 {shownMovers.slice(0, 10).map(mover => (
-                  <li key={mover.label}>
-                    <strong>{mover.label}</strong> {formatMoverChange(mover.change)} ·{' '}
+                  <li key={moverKey(mover)}>
+                    <strong>{moverTitle(mover)}</strong> {formatMoverChange(mover.change)} ·{' '}
                     {formatMoverDetail(mover)}
                   </li>
                 ))}

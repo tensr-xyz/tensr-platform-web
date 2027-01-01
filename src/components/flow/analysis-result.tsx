@@ -455,8 +455,15 @@ export function AnalysisResult({
     : '';
   const headline = duplication && splitLead.length > 1 ? splitLead[0] : '';
   const bodyLead = duplication && splitLead.length > 1 ? splitLead.slice(1).join('\n\n') : leadText;
+  const leadPlaces = leadText?.match(/=\s*-?\d+\.(\d+)/)?.[1]?.length;
+  const reportedPlaces =
+    typeof decimalOverride === 'number'
+      ? places
+      : typeof leadPlaces === 'number'
+        ? leadPlaces
+        : places;
   const reported = shownTables.length
-    ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: places })
+    ? reportedWriteUp(style, { metrics, writeUp }, { markup: 'html', decimals: reportedPlaces })
     : '';
   const shownLead = shownTables.length ? answerWithoutTables(bodyLead || '') : bodyLead || '';
   return (

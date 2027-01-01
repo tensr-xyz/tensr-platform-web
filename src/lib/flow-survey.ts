@@ -12,6 +12,7 @@ import {
   meanSeriesLabel,
   meansAxisTitle,
   meansSeriesFromExplodedContinuousBook,
+  seriesIsMeansMetric,
   type BannerChartValueKind,
 } from './chart-banner-means';
 import { pictographChartFromBannerSeries } from './chart-banner-pictograph';
@@ -1313,6 +1314,27 @@ export function chartFromBannerSeries(
       significanceNote: significance_note,
       axisLabel: opts?.axisLabel,
     });
+  }
+
+  // An area of a means table draws the answers in each bin. One mean is a single dot.
+  if (kind === 'area' && seriesIsMeansMetric(series)) {
+    const bins = distributionFromBannerSeries(series, 'histogram', {
+      title,
+      significanceNote: significance_note,
+      axisLabel: opts?.axisLabel,
+    });
+    if (bins && bins.kind === 'histogram' && bins.bins.length > 0) {
+      return withFormat({
+        kind: 'area',
+        title,
+        x_label: bins.x_label || '',
+        y_label: 'Count',
+        categories: bins.bins.map(bin => `${bin.start}–${bin.end}`),
+        series: [{ name: bins.x_label || 'Count', values: bins.bins.map(bin => bin.count) }],
+        value_format: 'plain',
+        ...(significance_note ? { significance_note } : {}),
+      });
+    }
   }
 
   if (kind === 'pictograph' || kind === 'dot' || kind === 'snake') {
