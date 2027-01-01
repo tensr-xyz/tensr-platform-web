@@ -48,7 +48,10 @@ export function columnsTheNewFileSupplies(
     if (stamped && !WAVE_FILE_KINDS.has(stamped)) continue;
     if (column.coded_multi === true) continue;
     const kind = columnKind(column);
-    if (kind === 'derived' || kind === 'user_variable') continue;
+    // A coded open end records the source text on the question itself.
+    // That record does not make the question a column Tensr wrote.
+    const fileKind = WAVE_FILE_KINDS.has(stamped);
+    if (!fileKind && (kind === 'derived' || kind === 'user_variable')) continue;
     if (kind === 'weight' || stamped === 'weight') {
       const producing = String(column.producing_operation || '').trim();
       if (producing || calculated.has(name)) continue;

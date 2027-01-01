@@ -375,6 +375,41 @@ describe('columnsTheNewFileSupplies', () => {
     ]);
   });
 
+  it.each([
+    {
+      question: {
+        name: 'why_score',
+        label: 'Why that score',
+        column_kind: 'raw_open_text',
+        source_text_column: 'why_score',
+      },
+      theme: {
+        name: 'why_score_codes',
+        label: 'Why codes',
+        column_kind: 'coded_output',
+        source_text_column: 'why_score',
+        coded_multi: true,
+      },
+    },
+    {
+      question: {
+        name: 'comment',
+        label: 'Comment',
+        column_kind: 'raw_open_text',
+        source_text_column: 'comment',
+      },
+      theme: {
+        name: 'first_mention',
+        label: 'First mention',
+        column_kind: 'coded_output',
+        first_theme_of: 'comment',
+      },
+    },
+  ])('keeps a coded open end and drops the theme column', file => {
+    const kept = columnsTheNewFileSupplies([file.question, file.theme]);
+    expect(kept.map(column => column.name)).toEqual([file.question.name]);
+  });
+
   it('does not list a rebuilt column as missing when the new file has the questions', () => {
     const previous = columnsTheNewFileSupplies(
       [
