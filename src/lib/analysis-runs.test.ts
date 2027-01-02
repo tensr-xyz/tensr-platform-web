@@ -234,7 +234,6 @@ describe('provenanceBannerText', () => {
     expect(provenanceBannerText({ kind: 'complete' })).toBeNull();
   });
 });
-
 describe('canRevealConsumedRows', () => {
   it('is complete-only', () => {
     expect(canRevealConsumedRows(undefined)).toBe(false);
@@ -244,14 +243,12 @@ describe('canRevealConsumedRows', () => {
     );
   });
 });
-
 describe('sourceRowsUsedLabel', () => {
   it('prints the analysis base once', () => {
     expect(sourceRowsUsedLabel({ rows_used: 504, rows_total: 505 })).toBe('Base 504');
     expect(sourceRowsUsedLabel(undefined)).toBeNull();
   });
 });
-
 describe('analysisEnvelopeFromStoredRun', () => {
   it('keeps the stored provenance, including a derived dataset and its parent', () => {
     const stored = {
@@ -297,7 +294,6 @@ describe('analysisEnvelopeFromStoredRun', () => {
     expect(run?.provenance).toEqual(stamp);
   });
 });
-
 describe('storedRunIdToHydrate', () => {
   it('loads a frequencies stream that names the procedure instead of run_analysis', () => {
     expect(
@@ -335,7 +331,6 @@ describe('storedRunIdToHydrate', () => {
     ).toBeNull();
   });
 });
-
 describe('rSyntaxBadgeText', () => {
   it('treats a missing stamp as unknown, not verified', () => {
     expect(rSyntaxBadgeText(undefined).kind).toBe('unknown');
@@ -366,7 +361,6 @@ describe('rSyntaxBadgeText', () => {
     );
   });
 });
-
 describe('stored chi-square title', () => {
   it('keeps a finding title when the stored catalog title is only the test name', () => {
     const run = normalizeStoredAnalysisRun({
@@ -394,7 +388,6 @@ describe('stored chi-square title', () => {
     expect(attached.summary?.title).toBe('Shift is about the same across Site p = 0.811');
   });
 });
-
 describe('rCheckPhase', () => {
   it('keeps checking, then says still checking, and only then unavailable', () => {
     expect(rCheckPhase(0)).toBe('checking');

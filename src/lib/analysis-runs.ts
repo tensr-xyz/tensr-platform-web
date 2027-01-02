@@ -736,14 +736,13 @@ function summaryFromStoredRun(
       : '';
   const priorTitle = typeof prior.title === 'string' ? prior.title.trim() : '';
   const bookTitle = typeof book.title === 'string' ? book.title.trim() : '';
-  const catalogOnly =
-    Boolean(catalogTitle) && !/\d/.test(catalogTitle) && catalogTitle.split(/\s+/).length <= 6;
-  const bookOnly =
-    Boolean(bookTitle) && !/\d/.test(bookTitle) && bookTitle.split(/\s+/).length <= 6;
-  const priorFinding = Boolean(priorTitle) && /\d/.test(priorTitle);
+  const shortName = (text: string) =>
+    Boolean(text) && !/\d/.test(text) && text.split(/\s+/).length <= 6;
   const title =
-    (!bookOnly && bookTitle) ||
-    ((bookOnly || catalogOnly) && priorFinding ? priorTitle : '') ||
+    (!shortName(bookTitle) && bookTitle) ||
+    ((shortName(bookTitle) || shortName(catalogTitle)) && /\d/.test(priorTitle)
+      ? priorTitle
+      : '') ||
     bookTitle ||
     catalogTitle ||
     priorTitle;
