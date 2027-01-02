@@ -103,11 +103,7 @@ import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
 import { chartViewSettingsKey } from '@/lib/chart-view-settings';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
-import {
-  forgetTableToOpen,
-  pendingTableToOpen,
-  rememberTableToOpen,
-} from '@/lib/pending-table-open';
+import { forgetTableToOpen, pendingTableToOpen } from '@/lib/pending-table-open';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
 import { VariablePreviewTrigger } from '@/components/flow/variable-preview-trigger';
 import { rememberTablePin, savePin } from '@/components/flow/report-pins';
@@ -2477,6 +2473,8 @@ export function TablesBuilder({
   const openingRef = useRef(false);
   /** Spec id of the default first-table open started from the file list. */
   const defaultOpenId = useRef('');
+  /** File of the open saved table when it is not the project's file. */
+  const openTableOnFile = useRef('');
   const lastOptions = useRef('');
   const lastShape = useRef('');
   const fileIdsRef = useRef<string[]>([]);
@@ -2490,6 +2488,7 @@ export function TablesBuilder({
     }
     setRailReady(false);
     railUserPicked.current = false;
+    openTableOnFile.current = '';
     defaultOpenId.current = '';
     setOpenProgress('');
     setUnmatchedQuestions([]);
@@ -3604,7 +3603,8 @@ export function TablesBuilder({
   }
 
   async function rebuildSavedTable(id: string): Promise<boolean> {
-    if (!datasetId || !id) return false;
+    const fileId = openTableOnFile.current || datasetId;
+    if (!fileId || !id) return false;
     try {
       const result = await flowJson<{
         ok?: boolean;
@@ -3617,7 +3617,7 @@ export function TablesBuilder({
         banner_columns?: unknown[];
         spec?: Record<string, unknown>;
         [key: string]: unknown;
-      }>(`/datasets/${datasetId}/tables/${id}/rebuild`, {
+      }>(`/datasets/${fileId}/tables/${id}/rebuild`, {
         method: 'POST',
         body: JSON.stringify({}),
       });
@@ -3625,7 +3625,7 @@ export function TablesBuilder({
         setError(result.detail || 'This file has a scale problem.');
         return false;
       }
-      tablesWritten(null, result.dataset_id || datasetId);
+      tablesWritten(null, result.dataset_id || fileId);
       if (result.weight_note) setError(result.weight_note);
       else setError('');
       // Reload the rail from classify so siblings keep their live state; do not
@@ -3637,7 +3637,7 @@ export function TablesBuilder({
         remember(result);
         return true;
       }
-      const opened = await fetchTableBook(queryClient, result.dataset_id || datasetId, id);
+      const opened = await fetchTableBook(queryClient, result.dataset_id || fileId, id);
       remember(opened);
       return true;
     } catch (err) {
@@ -3652,10 +3652,12 @@ export function TablesBuilder({
       setError('This table has unsaved changes. Save it before opening another.');
       return;
     }
-    if (spec.dataset_id && spec.dataset_id !== datasetId && onFile && !spec.stale) {
-      rememberTableToOpen(spec.dataset_id, id);
-      onFile(spec.dataset_id);
-      return;
+    const openOn = String(spec.dataset_id || datasetId || '');
+    if (spec.dataset_id && spec.dataset_id !== datasetId && !spec.stale) {
+      // Show the table on the file it was saved against. The project file stays put.
+      openTableOnFile.current = openOn;
+    } else {
+      openTableOnFile.current = '';
     }
     if (spec.stale) {
       railUserPicked.current = true;
@@ -3668,7 +3670,7 @@ export function TablesBuilder({
       });
       return;
     }
-    if (!datasetId) return;
+    if (!openOn) return;
     // Cancel in-flight previews and ignore a slower open of another table (TEN-253 C11).
     railUserPicked.current = true;
     tableRequest.current = nextGeneration(tableRequest.current);
@@ -3695,7 +3697,7 @@ export function TablesBuilder({
     const rebuildOpen = () => {
       void rebuildSavedTable(id).finally(finishOpen);
     };
-    void fetchTableBook(queryClient, datasetId, id, {
+    void fetchTableBook(queryClient, openOn, id, {
       onPending: run => {
         if (!generationIsCurrent(token, openGeneration.current)) return;
         setOpenProgress(storedRunProgress(run) || '');
@@ -3744,6 +3746,32 @@ export function TablesBuilder({
               : ''
           }`
         : 'Save a table';
+  // Chart keeps the series from the table that is open. A new row question redraws it
+  // once that table has arrived. The same stub stays frozen so a chat result cannot swap it.
+  useEffect(() => {
+    if (view !== 'chart') return;
+    const bookStub = String(
+      ((book?.spec as { stubs?: { column?: string }[] } | undefined)?.stubs || [])[0]?.column ||
+        ((book?.stubs as { column?: string }[]) || [])[0]?.column ||
+        ''
+    ).trim();
+    if (!bookStub || bookStub !== stub) return;
+    const series = chartSeriesFromBook(book);
+    if (!series.length) return;
+    setChartFreeze(current => {
+      if (!current || current.stub === stub) return current;
+      return {
+        series,
+        stub,
+        title: String(title || book?.title || labelFor(stub) || 'Chart'),
+        significanceNote: chartSignificanceNote(book),
+        runKey: chartViewSettingsKey({
+          specId,
+          runId: book?.run_id ? String(book.run_id) : undefined,
+        }),
+      };
+    });
+  }, [view, stub, book, title, specId]);
   const baseCopy = tableBaseCopy(
     book
       ? {

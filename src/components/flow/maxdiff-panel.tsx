@@ -1,6 +1,7 @@
 'use client';
 
 import type { RunTable } from '@/components/flow/run-document';
+import { sharePercentPoints } from '@/lib/share-unit';
 import './maxdiff-panel.css';
 
 export type MaxDiffShareRow = {
@@ -44,15 +45,8 @@ function findCounts(tables: RunTable[]): RunTable | undefined {
   return find(tables, 'Best and worst counts (weighted)') || find(tables, 'Best and worst counts');
 }
 
-function parseShare(text: string): number | null {
-  const match = String(text ?? '')
-    .replace(/,/g, '')
-    .match(/-?\d+(?:\.\d+)?/);
-  if (!match) return null;
-  const value = Number(match[0]);
-  if (!Number.isFinite(value) || value < 0) return null;
-  if (value <= 1 && !String(text).includes('%')) return value * 100;
-  return value;
+function parseShare(text: string, column: string): number | null {
+  return sharePercentPoints(text, column);
 }
 
 function formatShare(share: number, raw: string): string {
@@ -81,7 +75,7 @@ export function maxdiffPanelFromTables(tables: RunTable[]): MaxDiffPanelData | n
   for (const row of shareTable.rows) {
     const label = String(row[itemCol] ?? '').trim();
     const raw = String(row[shareCol] ?? '').trim();
-    const share = parseShare(raw);
+    const share = parseShare(raw, String(shareTable.columns[shareCol] ?? ''));
     if (!label || share === null) continue;
     shares.push({ label, share, shareText: formatShare(share, raw) });
   }

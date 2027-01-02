@@ -1,4 +1,5 @@
 import type { AnalysisReportChart } from './analysis-report-types';
+import { proportionPercent } from './share-unit';
 import {
   applyBannerConditionalColour,
   applyBannerEndPointLabels,
@@ -306,10 +307,7 @@ export function codedStub(
 }
 
 export function efficiencyPercent(value: unknown): string {
-  const number = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(number)) return '';
-  const percent = number <= 1 ? number * 100 : number;
-  return `${percent.toFixed(1)}%`;
+  return proportionPercent(value);
 }
 
 function bitsetFrom(cell: BannerCell): string {

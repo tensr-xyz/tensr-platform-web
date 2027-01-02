@@ -2,11 +2,8 @@ import { flowJson } from '@/lib/flow-api';
 import { downloadJobFile } from '@/lib/dataset-job';
 
 const OFFICE_DECK_POLL_MS = 1500;
-/** ~5 minutes for large report-ordered decks on the 180s worker. */
 const OFFICE_DECK_POLL_LIMIT = 200;
-/** Fail when markets/tables/message have not moved (matches API ~2 min reclaim). */
 const OFFICE_DECK_NO_PROGRESS_MS = 120_000;
-/** Never call a job stalled while the server wrote within this window. */
 const OFFICE_DECK_LIVE_FLOOR_MS = 60_000;
 
 export type OverviewBuiltCopy = {
@@ -41,6 +38,8 @@ export type OfficeDeckJobSnapshot = {
   /** Markets that did not build; Retry rebuilds just these. */
   failed_markets?: OverviewFailedMarket[];
   export_id?: string;
+  /** File job started after the overview tables finish. The parent can be complete with no file. */
+  export_job_id?: string;
   filename?: string;
   download_url?: string;
   error?: string;
@@ -50,11 +49,6 @@ export type OfficeDeckJobSnapshot = {
   result?: Record<string, unknown>;
 };
 
-/**
- * The request body for a report deck. `exactDocument` is Slides → Download PPTX: the pages
- * as the author sees and edited them. Without it the deck is rebuilt from saved tables.
- * `reportFilter` (TEN-152) re-runs every table on the respondents the report filter keeps.
- */
 export function reportDeckBody(input: {
   specIds: string[];
   outputs: unknown[];
@@ -108,11 +102,6 @@ export type DeckExportMode =
   | { kind: 'tables' }
   | { kind: 'empty'; reason: 'no_pages' | 'nothing_saved' };
 
-/**
- * Which deck a Download builds. Slides → Download always exports the pages on screen.
- * Overview → Client deck → Download exports the Slides pages when there are any and
- * otherwise builds the deck from the saved tables, so it is never a dead end.
- */
 export function deckExportMode(input: {
   exactDocument: boolean;
   slidesWhenPresent: boolean;
@@ -277,11 +266,6 @@ export function reportPageGroupKey(section: string, title: string): ReportPageGr
   return 'other';
 }
 
-/**
- * Section divider pages (title equals the section name, no live table) must not
- * appear in the export picker — they were counted as "Q1 · Appendix".
- * Executive summary is a real text slide (title often equals its section), so keep it.
- */
 export function isExportableReportPage(page: {
   title: string;
   section: string;
@@ -310,11 +294,6 @@ export function isAppendixExportPage(page: { title: string; section: string }): 
   return reportPageGroupKey(page.section, page.title) === 'appendix';
 }
 
-/**
- * True for an object that makes a page a real slide: anything linked to a table,
- * run or pin, a chart, picture or table, or a body of text longer than a heading.
- * A section divider only carries its own title (and perhaps a short subtitle).
- */
 function pageObjectHasContent(row: Record<string, unknown>, pageTitle: string): boolean {
   const linked = ['table_spec_id', 'tableSpecId', 'run_id', 'runId', 'pin_id', 'pinId'].some(key =>
     String(row[key] || '').trim()
@@ -414,7 +393,6 @@ export function groupReportExportPages(pages: ReportExportPage[]): ReportPageGro
   return groups;
 }
 
-/** Rough export time copy for the dialog footer (general, not file-specific). */
 export function estimateOfficeDeckSeconds(pageCount: number): number {
   const n = Math.max(0, Math.floor(pageCount));
   if (n <= 0) return 15;
@@ -451,8 +429,9 @@ export async function waitForOfficeDeckJob(
   let last = '';
   let lastFingerprint = '';
   let lastProgressAt = Date.now();
+  let watching = jobId;
   for (let i = 0; i < attempts; i += 1) {
-    const job = await fetchOfficeDeckJob(datasetId, jobId);
+    const job = await fetchOfficeDeckJob(datasetId, watching);
     if (job) opts?.onJob?.(job);
     const status = String(job?.status || 'pending');
     const line = String(job?.message || 'Building the PowerPoint file');
@@ -482,7 +461,18 @@ export async function waitForOfficeDeckJob(
       opts?.onProgress?.(stuck);
       return failed;
     }
-    if (job && status !== 'pending' && status !== 'running') return job;
+    if (job && status !== 'pending' && status !== 'running') {
+      const next = String(job.export_job_id || '').trim();
+      const hasFile = Boolean(String(job.export_id || job.download_url || '').trim());
+      // Tables can finish before the file job. Follow that job until it ends.
+      if (next && next !== watching && !hasFile && status !== 'failed' && status !== 'partial') {
+        watching = next;
+        lastFingerprint = '';
+        lastProgressAt = Date.now();
+        continue;
+      }
+      return job;
+    }
     if (i + 1 >= attempts) {
       if (job && (status === 'pending' || status === 'running')) {
         const timedOut =
@@ -616,10 +606,6 @@ async function resolveOfficeDeckExport(
   return { exportId, filename, result };
 }
 
-/**
- * POST /export/deck and, when the gateway returns a pending job, poll until the
- * file is ready (or failed with a reason). Returns the stored export without downloading it.
- */
 export async function createOfficeDeck(
   datasetId: string,
   stem: string,
@@ -641,10 +627,6 @@ export async function createOfficeDeck(
   return resolveOfficeDeckExport(datasetId, stem, created, opts);
 }
 
-/**
- * POST /export/deck and, when the gateway returns a pending job, poll until the
- * file is ready (or failed with a reason).
- */
 export async function exportOfficeDeckAndDownload(
   datasetId: string,
   stem: string,
@@ -662,10 +644,6 @@ export async function exportOfficeDeckAndDownload(
   return resolved.result;
 }
 
-/**
- * POST /export/deck/overview. Queues on the 180s worker when the gateway would
- * otherwise hit the 29s limit; polls until the zip/pptx is ready.
- */
 export async function exportOverviewDeckAndDownload(
   datasetId: string,
   stem: string,
@@ -677,6 +655,7 @@ export async function exportOverviewDeckAndDownload(
 ): Promise<Record<string, unknown>> {
   const created = await flowJson<{
     export_id?: string;
+    export_job_id?: string;
     filename?: string;
     status?: string;
     job_id?: string;
@@ -762,11 +741,22 @@ export async function exportOverviewDeckAndDownload(
     if (live.result && typeof live.result === 'object') {
       result = { ...result, ...(live.result as Record<string, unknown>) };
     }
+    if (live.download_url) result = { ...result, download_url: live.download_url };
+    if (live.error) result = { ...result, error: live.error };
+    if (live.message) result = { ...result, message: live.message };
   }
 
   if (!exportId && !String((result as { download_url?: string }).download_url || '').trim()) {
+    const finished = result as { error?: string; message?: string; detail?: string };
     throw new Error(
-      String(created.message || created.detail || 'The overview deck did not build. Try again.')
+      String(
+        finished.error ||
+          finished.message ||
+          finished.detail ||
+          created.message ||
+          created.detail ||
+          'The overview deck did not build. Try again.'
+      )
     );
   }
   await downloadJobFile(

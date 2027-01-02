@@ -1,6 +1,6 @@
+import { downloadExport } from '@/components/flow/survey-screens';
 import { flowJson } from '@/lib/flow-api';
 import { createOfficeDeck } from '@/lib/office-deck-job';
-import { downloadJobFile, pollDatasetJob, type DatasetJob } from '@/lib/dataset-job';
 import { saveBlobFile } from '@/lib/save-blob';
 
 /** What the API says it will do to each slide of a deck the person already has. */
@@ -212,17 +212,18 @@ export async function applyDeckUpdate(
   args: UpdateArgs & { saveBackup: boolean }
 ): Promise<{ filename: string; backupFilename: string | null }> {
   const existing = await fileToBase64Payload(args.file);
-  const created = await flowJson<DatasetJob & { filename?: string }>(
+  const created = await flowJson<{ export_id?: string; filename?: string }>(
     `/datasets/${args.datasetId}/export/deck/update`,
     { method: 'POST', body: updateBody(args, existing, false) }
   );
-  const job = await pollDatasetJob(args.datasetId, created);
-  const filename = String(job.filename || created.filename || args.file.name);
+  const exportId = String(created.export_id || '').trim();
+  if (!exportId) throw new Error('The update finished without a file.');
+  const filename = String(created.filename || args.file.name);
   let backup: string | null = null;
   if (args.saveBackup) {
     backup = backupDeckName(args.file.name);
     saveBlobFile(args.file, backup);
   }
-  await downloadJobFile(job, filename);
+  await downloadExport(`/exports/${exportId}`, filename);
   return { filename, backupFilename: backup };
 }

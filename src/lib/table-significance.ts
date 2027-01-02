@@ -389,7 +389,7 @@ export function arrowForCell(
       : typeof baseline?.percent === 'number'
         ? baseline.percent
         : null;
-  if (cellLevel == null || baselineLevel == null) return '↑';
+  if (cellLevel == null || baselineLevel == null) return '';
   if (cellLevel === baselineLevel) return '↑';
   return cellLevel > baselineLevel ? '↑' : '↓';
 }

@@ -119,12 +119,13 @@ export function QuestionSettingsDrawer({
   const [pasteNote, setPasteNote] = useState('');
   const [remapAsk, setRemapAsk] = useState<{ audiences: string[]; tables: string[] } | null>(null);
   const [treatAsWave, setTreatAsWave] = useState(false);
+  const [waveOrder, setWaveOrder] = useState<string[]>([]);
   const waveColumn = answerColumn || question.columns[0] || '';
 
   const treatAsWaveQuery = useQuery({
     queryKey: ['treat-as-wave', datasetId, waveColumn],
     queryFn: () =>
-      flowJson<{ treat_as_wave?: boolean }>(
+      flowJson<{ treat_as_wave?: boolean; wave_order?: string[] }>(
         `/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`
       ),
     enabled: Boolean(datasetId && waveColumn),
@@ -132,13 +133,18 @@ export function QuestionSettingsDrawer({
   });
   useEffect(() => {
     setTreatAsWave(Boolean(treatAsWaveQuery.data?.treat_as_wave));
-  }, [treatAsWaveQuery.data?.treat_as_wave]);
+    setWaveOrder(
+      Array.isArray(treatAsWaveQuery.data?.wave_order) ? treatAsWaveQuery.data.wave_order : []
+    );
+  }, [treatAsWaveQuery.data?.treat_as_wave, treatAsWaveQuery.data?.wave_order]);
 
   const grid = isGridStructure(currentStructure);
   const valueEdit = valueAttributeEdit(original, rows);
   const structureChanged = Boolean(structure && structure !== currentStructure);
   const treatAsWaveChanged =
-    treatAsWaveQuery.isSuccess && treatAsWave !== Boolean(treatAsWaveQuery.data?.treat_as_wave);
+    treatAsWaveQuery.isSuccess &&
+    (treatAsWave !== Boolean(treatAsWaveQuery.data?.treat_as_wave) ||
+      waveOrder.join('\0') !== (treatAsWaveQuery.data?.wave_order || []).join('\0'));
   const dirty = structureChanged || hasValueAttributeEdit(valueEdit) || treatAsWaveChanged;
   const unlabelled = unlabelledCount(rows);
 
@@ -176,7 +182,7 @@ export function QuestionSettingsDrawer({
           `/datasets/${datasetId}/columns/${encodeURIComponent(waveColumn)}/treat-as-wave`,
           {
             method: 'PUT',
-            body: JSON.stringify({ enabled: treatAsWave }),
+            body: JSON.stringify({ enabled: treatAsWave, wave_order: waveOrder }),
           }
         );
         void queryClient.invalidateQueries({ queryKey: ['treat-as-wave', datasetId, waveColumn] });
@@ -314,6 +320,51 @@ export function QuestionSettingsDrawer({
                 </span>
               </span>
             </label>
+          ) : null}
+          {waveColumn && treatAsWave && rows.length ? (
+            <div className="audience-field question-settings-wave-order">
+              <span>Wave order</span>
+              {(waveOrder.length ? waveOrder : rows.map(row => row.code)).map(
+                (code, index, list) => {
+                  const row = rows.find(item => item.code === code);
+                  return (
+                    <span key={code} className="question-settings-wave-row">
+                      <span>{row?.label || code}</span>
+                      <Button
+                        type="button"
+                        className="flow-btn"
+                        aria-label={`Move ${row?.label || code} earlier`}
+                        disabled={index === 0}
+                        onClick={() =>
+                          setWaveOrder(() => {
+                            const next = [...list];
+                            [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                            return next;
+                          })
+                        }
+                      >
+                        Earlier
+                      </Button>
+                      <Button
+                        type="button"
+                        className="flow-btn"
+                        aria-label={`Move ${row?.label || code} later`}
+                        disabled={index === list.length - 1}
+                        onClick={() =>
+                          setWaveOrder(() => {
+                            const next = [...list];
+                            [next[index + 1], next[index]] = [next[index], next[index + 1]];
+                            return next;
+                          })
+                        }
+                      >
+                        Later
+                      </Button>
+                    </span>
+                  );
+                }
+              )}
+            </div>
           ) : null}
           {isSet && currentStructure === 'ranking' ? (
             <div className="question-settings-answers">

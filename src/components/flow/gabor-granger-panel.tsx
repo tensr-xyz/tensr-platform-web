@@ -1,6 +1,7 @@
 'use client';
 
 import type { RunTable } from '@/components/flow/run-document';
+import { sharePercentPoints } from '@/lib/share-unit';
 import './gabor-granger-panel.css';
 
 export type GaborGrangerCurveSeries = {
@@ -47,13 +48,9 @@ function parseNumber(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function parseShare(text: string): number | null {
-  const raw = String(text ?? '').trim();
-  const value = parseNumber(raw);
-  if (value === null) return null;
-  // Shares may arrive as 0–1 or 0–100 (with or without %).
-  if (raw.includes('%') || value > 1) return value > 1 ? value / 100 : value;
-  return value;
+function parseShare(text: string, column: string): number | null {
+  // Purchase-curve cells are written with a % sign. The unit stays percent points.
+  return sharePercentPoints(text, column.includes('%') ? column : `${column} %`);
 }
 
 function formatPrice(value: number | null, raw: string): string {
@@ -70,8 +67,7 @@ function formatShare(value: number | null, raw: string): string {
   if (value === null) return '';
   const trimmed = raw.trim();
   if (trimmed.includes('%')) return trimmed;
-  const pct = value <= 1 ? value * 100 : value;
-  return `${pct.toFixed(pct >= 10 || Number.isInteger(pct) ? 0 : 1)}%`;
+  return `${value.toFixed(value >= 10 || Number.isInteger(value) ? 0 : 1)}%`;
 }
 
 function readSummary(table: RunTable | undefined, name: string): string {
@@ -132,7 +128,10 @@ export function gaborGrangerPanelFromTables(tables: RunTable[]): GaborGrangerPan
   const revenueValues: number[] = [];
   for (const row of curve.rows) {
     const price = parseNumber(String(row[priceCol] ?? ''));
-    const willing = parseShare(String(row[willingCol] ?? ''));
+    const willing = parseShare(
+      String(row[willingCol] ?? ''),
+      String(curve.columns[willingCol] ?? '')
+    );
     const revenue = parseNumber(String(row[revenueCol] ?? ''));
     if (price === null || willing === null || revenue === null) continue;
     prices.push(price);
@@ -154,7 +153,7 @@ export function gaborGrangerPanelFromTables(tables: RunTable[]): GaborGrangerPan
     });
   }
   const willingRaw = readSummary(summary, 'Willing to buy');
-  let willingAtBest: number | null = parseShare(willingRaw);
+  let willingAtBest: number | null = parseShare(willingRaw, 'Willing to buy %');
   if (willingAtBest === null && bestPrice !== null) {
     const index = prices.findIndex(price => Math.abs(price - bestPrice!) < 1e-9);
     if (index >= 0) willingAtBest = willingValues[index];

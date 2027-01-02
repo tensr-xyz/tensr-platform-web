@@ -1,4 +1,9 @@
-import { chartFromBannerSeries, chartSeriesFromBook, type BannerChartSeries } from './flow-survey';
+import {
+  chartFromBannerSeries,
+  chartSeriesFromBook,
+  smallMultipleSeries,
+  type BannerChartSeries,
+} from './flow-survey';
 import { distributionFromBannerSeries } from './chart-banner-distribution';
 import { densityFromBannerSeries, violinFromBannerSeries } from './chart-banner-special';
 import { beanFromBannerSeries } from './chart-banner-specialists';
@@ -117,5 +122,16 @@ describe('means distribution charts use the book answers', () => {
     expect(chartFromBannerSeries(series, 'violin')).toBeNull();
     expect(chartFromBannerSeries(series, 'bean')).toBeNull();
     expect(chartFromBannerSeries(series, 'histogram_2d')).toBeNull();
+  });
+
+  it('draws area small multiples from the recorded bins, not one mean', () => {
+    const series = chartSeriesFromBook(book);
+    const panels = smallMultipleSeries(series);
+    expect(panels.length).toBeGreaterThan(1);
+    for (const panel of panels) {
+      const area = chartFromBannerSeries(panel.series, 'area');
+      expect(area?.kind).toBe('area');
+      expect(area && 'series' in area ? area.series[0]?.values.length : 0).toBeGreaterThan(1);
+    }
   });
 });

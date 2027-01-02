@@ -1,6 +1,7 @@
 'use client';
 
 import type { RunTable } from '@/components/flow/run-document';
+import { sharePercentPoints } from '@/lib/share-unit';
 import './drivers-panel.css';
 
 export type DriversRow = {
@@ -44,17 +45,8 @@ function readStat(table: RunTable | undefined, name: string): string {
   return String(row?.[1] ?? '').trim();
 }
 
-function parseShare(text: string): number | null {
-  const match = String(text ?? '')
-    .replace(/,/g, '')
-    .match(/-?\d+(?:\.\d+)?/);
-  if (!match) return null;
-  const value = Number(match[0]);
-  if (!Number.isFinite(value)) return null;
-  // Tables store % of explained variance already scaled 0–100.
-  if (value < 0) return null;
-  if (value <= 1 && !String(text).includes('%')) return value * 100;
-  return value;
+function parseShare(text: string, column: string): number | null {
+  return sharePercentPoints(text, column);
 }
 
 function parseR2(text: string): number | null {
@@ -104,7 +96,10 @@ export function driversPanelFromTables(tables: RunTable[]): DriversPanelData | n
   for (const row of importance.rows) {
     const label = String(row[driverCol] ?? '').trim();
     if (!label) continue;
-    const share = parseShare(String(row[shareCol] ?? ''));
+    const share = parseShare(
+      String(row[shareCol] ?? ''),
+      String(importance.columns[shareCol] ?? '')
+    );
     if (share === null) continue;
     const directionRaw = directionCol >= 0 ? String(row[directionCol] ?? '').trim() : '';
     const direction =

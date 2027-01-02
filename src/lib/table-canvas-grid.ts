@@ -162,7 +162,19 @@ export function canvasGridFromPresented(
         // truncate the value without wiping significance marks.
         const shownText =
           typeof cell.text === 'string' ? cell.text : formatPreviewCell(cell.percent, kind);
-        return [bannerId, { text: shownText, kind }] as const;
+        const stats = Array.isArray(presented.statistics)
+          ? presented.statistics.map(item => String(item))
+          : Array.isArray((presented.spec as { statistics?: unknown } | undefined)?.statistics)
+            ? ((presented.spec as { statistics: unknown[] }).statistics || []).map(item =>
+                String(item)
+              )
+            : [];
+        const index = (cell as { index?: unknown }).index;
+        const withIndex =
+          stats.includes('index') && typeof index === 'number' && Number.isFinite(index)
+            ? `${shownText} · idx ${Math.round(index).toLocaleString('en-GB')}`
+            : shownText;
+        return [bannerId, { text: withIndex, kind }] as const;
       })
     );
     rows.push({

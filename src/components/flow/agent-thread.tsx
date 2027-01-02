@@ -66,9 +66,11 @@ import {
   pickStandoutCompareAudience,
   standoutAddProfileSlidePrompt,
   standoutAudienceForFollowUp,
-  standoutComparePrompt,
+  standoutCompareRequestBody,
   standoutProfileSlideRequestBody,
+  type StandoutPanelData,
 } from '@/components/flow/standout-stats-panel';
+import { runDatasetAnalysis } from '@/lib/workspace-analysis';
 import {
   answerTables,
   analysisFailureMessage,
@@ -1961,19 +1963,30 @@ export function AgentThreadColumn({
       name: String(item.name || '').trim(),
       label: String(item.label || item.name || '').trim(),
       description: String(item.description || '').trim(),
+      filter:
+        item.filter && typeof item.filter === 'object'
+          ? (item.filter as Record<string, unknown>)
+          : undefined,
     }))
     .filter(item => item.label);
-  const standoutAudience = standoutAudienceForFollowUp(thread.resultView.standout);
+  const [comparedStandout, setComparedStandout] = useState<StandoutPanelData | null>(null);
+  const standoutTurn = `${thread.resultView.standout?.audience_label || ''}|${thread.resultView.standout?.lead || ''}`;
+  useEffect(() => {
+    setComparedStandout(null);
+  }, [standoutTurn]);
+  const shownStandout = comparedStandout || thread.resultView.standout;
+  const standoutAudience = standoutAudienceForFollowUp(shownStandout);
   const standoutCompareAudience = pickStandoutCompareAudience(
     standoutAudience,
     audiences.map(item => item.label)
   );
+  const standoutCompareSaved = audiences.find(item => item.label === standoutCompareAudience);
   const tableQueryClient = useQueryClient();
   const sendStandoutProfileSlide = () => {
     // TEN-269 C6: typed standout body → datasets API (fills Report + Overview).
     // Do not rely on chat phrase matching for the Paper 14a button.
     const datasetId = String(thread.datasetId || '').trim();
-    const standout = thread.resultView.standout;
+    const standout = shownStandout;
     if (!datasetId || !standout) {
       thread.setStatus('Run standout stats first, then use Send to profile slide.');
       return;
@@ -2011,7 +2024,34 @@ export function AgentThreadColumn({
       });
   };
   const sendStandoutCompare = () => {
-    thread.send(standoutComparePrompt(standoutAudience, standoutCompareAudience || undefined));
+    const datasetId = String(thread.datasetId || '').trim();
+    const body = shownStandout
+      ? standoutCompareRequestBody(shownStandout, standoutCompareSaved)
+      : null;
+    if (!datasetId || !body) {
+      thread.setStatus('This card has no audience filter, so the comparison was not run.');
+      return;
+    }
+    thread.setStatus(`Comparing ${standoutAudience} with ${standoutCompareAudience}…`);
+    void runDatasetAnalysis(datasetId, 'standout_stats', body)
+      .then(envelope => {
+        const record =
+          envelope.result && typeof envelope.result === 'object'
+            ? (envelope.result as Record<string, unknown>)
+            : (envelope as unknown as Record<string, unknown>);
+        const panel = resultViewFromToolResults([
+          { procedure: 'standout_stats', result: record },
+        ]).standout;
+        if (!panel) {
+          thread.setStatus('The comparison did not return standout stats.');
+          return;
+        }
+        setComparedStandout(panel);
+        thread.setStatus(String(panel.lead || '').trim());
+      })
+      .catch(error => {
+        thread.setStatus(error instanceof Error ? error.message : 'The comparison did not finish.');
+      });
   };
   const notInData =
     asker &&
@@ -2394,9 +2434,9 @@ export function AgentThreadColumn({
           ) : thread.structuredTables.length ||
             thread.resultCharts.length ||
             thread.resultView.duplication ||
-            thread.resultView.standout ? (
+            shownStandout ? (
             <AnalysisResult
-              lead={thread.lead || thread.takeaway}
+              lead={shownStandout?.lead || thread.lead || thread.takeaway}
               tables={thread.structuredTables}
               charts={thread.resultCharts}
               footnote={thread.footnote}
@@ -2410,14 +2450,12 @@ export function AgentThreadColumn({
               datasetId={thread.datasetId || undefined}
               projectId={thread.projectId || undefined}
               duplication={thread.resultView.duplication}
-              standout={thread.resultView.standout}
+              standout={shownStandout}
               audience={thread.resultView.audience}
               metrics={thread.resultView.metrics}
               writeUp={thread.resultView.writeUp}
-              onStandoutAddProfileSlide={
-                thread.resultView.standout ? sendStandoutProfileSlide : undefined
-              }
-              onStandoutCompare={thread.resultView.standout ? sendStandoutCompare : undefined}
+              onStandoutAddProfileSlide={shownStandout ? sendStandoutProfileSlide : undefined}
+              onStandoutCompare={shownStandout ? sendStandoutCompare : undefined}
               standoutCompareAudienceLabel={standoutCompareAudience || undefined}
               askOnly={asker}
             />

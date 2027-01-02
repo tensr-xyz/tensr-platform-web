@@ -454,6 +454,119 @@ describe('a many-market overview build that only partly finishes (TEN-206)', () 
     }
   );
 
+  it.each([
+    {
+      parent: 'overview-a',
+      fileJob: 'file-a',
+      format: 'pptx',
+    },
+    {
+      parent: 'overview-b',
+      fileJob: 'file-b',
+      format: 'pdf',
+    },
+    {
+      parent: 'overview-c',
+      fileJob: 'file-c',
+      format: 'pdf',
+    },
+  ])(
+    'follows the file job after the overview tables finish ($format $parent)',
+    async ({ parent, fileJob, format }) => {
+      const filename = `overview.${format}`;
+      let filePolls = 0;
+      mockFlowJson.mockImplementation(async (path: string) => {
+        const url = String(path);
+        if (url.includes('/export/deck/overview')) {
+          return {
+            status: 'pending',
+            job_id: parent,
+            message: 'Starting the PowerPoint export',
+          };
+        }
+        if (url.endsWith(`/jobs/${parent}`)) {
+          return {
+            status: 'complete',
+            job_id: parent,
+            export_job_id: fileJob,
+            message: 'Overview tables ready',
+          };
+        }
+        if (url.endsWith(`/jobs/${fileJob}`)) {
+          filePolls += 1;
+          if (filePolls === 1) {
+            return {
+              status: 'running',
+              job_id: fileJob,
+              message: format === 'pdf' ? 'Building the PDF file' : 'Building the PowerPoint file',
+              updated_at: new Date().toISOString(),
+            };
+          }
+          return {
+            status: 'complete',
+            job_id: fileJob,
+            export_id: `exp-${fileJob}`,
+            filename,
+            download_url: `https://files.example/${filename}`,
+            message: format === 'pdf' ? 'PDF export complete' : 'PowerPoint export complete',
+          };
+        }
+        throw new Error(url);
+      });
+      const out = await exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' });
+      expect(filePolls).toBeGreaterThan(1);
+      expect(mockDownload).toHaveBeenCalledWith(
+        { download_url: `https://files.example/${filename}`, filename },
+        filename
+      );
+      expect(out.export_id).toBe(`exp-${fileJob}`);
+    }
+  );
+
+  it.each([
+    {
+      parent: 'overview-fail-a',
+      fileJob: 'file-fail-a',
+      reason: 'The PDF writer ran out of pages.',
+    },
+    {
+      parent: 'overview-fail-b',
+      fileJob: 'file-fail-b',
+      reason: 'The template file could not be read.',
+    },
+    {
+      parent: 'overview-fail-c',
+      fileJob: 'file-fail-c',
+      reason: 'No tables were saved for this deck.',
+    },
+  ])(
+    'shows the file job reason when that job fails ($parent)',
+    async ({ parent, fileJob, reason }) => {
+      mockFlowJson.mockImplementation(async (path: string) => {
+        const url = String(path);
+        if (url.includes('/export/deck/overview')) {
+          return { status: 'pending', job_id: parent, message: 'Starting the PowerPoint export' };
+        }
+        if (url.endsWith(`/jobs/${parent}`)) {
+          return {
+            status: 'complete',
+            job_id: parent,
+            export_job_id: fileJob,
+            message: 'Overview tables ready',
+          };
+        }
+        if (url.endsWith(`/jobs/${fileJob}`)) {
+          return { status: 'failed', job_id: fileJob, error: reason, message: reason };
+        }
+        throw new Error(url);
+      });
+      await expect(
+        exportOverviewDeckAndDownload('ds-1', 'overview', { audience: 'Readers' })
+      ).rejects.toThrow(reason);
+      expect(mockDownload).not.toHaveBeenCalled();
+    }
+  );
+
   it('a complete build still downloads and is not partial', async () => {
     mockFlowJson
       .mockResolvedValueOnce({ status: 'pending', job_id: 'job-ok', message: 'Building' })

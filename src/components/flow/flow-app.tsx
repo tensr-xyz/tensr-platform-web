@@ -7746,7 +7746,7 @@ function ReportScreen({
 
   const refreshMarketDecks = async () => {
     if (!exportFileId) return;
-    const familyId = marketDecks.find(row => row.family_id)?.family_id || '';
+    const deckSpecIds = marketDecks.filter(row => row.new_data).map(row => row.id);
     const created = await flowJson<{
       n_refreshed?: number;
       note?: string;
@@ -7754,7 +7754,7 @@ function ReportScreen({
     }>(`/datasets/${exportFileId}/export/deck/refresh/batch`, {
       method: 'POST',
       body: refreshDecksBatchPayload({
-        familyId: familyId || undefined,
+        deckSpecIds,
         onlyNewData: true,
       }),
     });

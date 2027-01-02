@@ -284,9 +284,11 @@ export function refreshDecksBatchPayload(args: {
   deckSpecIds?: string[];
   onlyNewData?: boolean;
 }): string {
+  const deckSpecIds = args.deckSpecIds || [];
   return JSON.stringify({
-    family_id: args.familyId || '',
-    deck_spec_ids: args.deckSpecIds || [],
+    // Named decks are the ones the card counted. A family id would drop the rest.
+    family_id: deckSpecIds.length ? '' : args.familyId || '',
+    deck_spec_ids: deckSpecIds,
     only_new_data: args.onlyNewData !== false,
   });
 }
@@ -854,9 +856,7 @@ export function OverviewDeck({
             : {}),
           ...(competitiveSet.length ? { competitiveSet } : {}),
           ...(compareTo ? { compareTo } : {}),
-          ...(profileThemesTouched && profileThemes.length
-            ? { profileThemes: normaliseProfileThemes(profileThemes) }
-            : {}),
+          ...(profileThemes.length ? { profileThemes: normaliseProfileThemes(profileThemes) } : {}),
           ...(perMarket ? { perMarket: { groupColumn, values } } : {}),
           ...(retryJobId ? { retryJobId } : {}),
           ...(format === 'pdf' ? { format: 'pdf' as const } : {}),
@@ -1231,7 +1231,7 @@ export function OverviewDeck({
       <div className="deck-recipe-note">
         <p>Saved as a recipe</p>
         <p className="flow-muted">
-          Rebuild this deck for another audience or a new wave from Report → Recipes.
+          Rebuild this deck for another audience or a new wave from the Recipes list in Chat.
         </p>
       </div>
     </div>

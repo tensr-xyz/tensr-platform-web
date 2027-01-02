@@ -6,7 +6,7 @@ import {
   standoutAddProfileSlidePrompt,
   standoutAudienceForFollowUp,
   standoutCompareActionLabel,
-  standoutComparePrompt,
+  standoutCompareRequestBody,
   standoutBaseHeading,
   standoutMetaLine,
   standoutProfileSlideRequestBody,
@@ -292,21 +292,6 @@ describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
     expect(standoutAddProfileSlidePrompt('')).toMatch(/this audience/);
   });
 
-  it('builds compare prompts with and without a named other audience', () => {
-    const named = standoutComparePrompt('City professionals', 'Suburban families');
-    expect(named).toContain('City professionals');
-    expect(named).toContain('Suburban families');
-    expect(named.toLowerCase()).toMatch(/standout/);
-
-    const open = standoutComparePrompt('Early adopters');
-    expect(open).toContain('Early adopters');
-    expect(open.toLowerCase()).toMatch(/another audience/);
-
-    const blank = standoutComparePrompt('');
-    expect(blank).toMatch(/this audience/);
-    expect(blank.toLowerCase()).toMatch(/another audience/);
-  });
-
   it('labels the compare chip and picks a contrasting saved audience', () => {
     expect(standoutCompareActionLabel('Regional buyers')).toBe('Compare with Regional buyers');
     expect(standoutCompareActionLabel('')).toBe('Compare with another audience');
@@ -321,6 +306,30 @@ describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
     ).toBe('South buyers');
     expect(pickStandoutCompareAudience('Weekend travellers', ['Weekend travellers'])).toBe('');
     expect(pickStandoutCompareAudience('Segment A', ['Segment B', 'Segment C'])).toBe('Segment B');
+
+    const body = standoutCompareRequestBody(
+      {
+        themes: [],
+        audience_label: 'United States, C-suite',
+        audience_filter: { column: 'c_suite', op: '=', value: '1' },
+        topic: 'Health',
+      },
+      {
+        name: 'UK HNW',
+        label: 'UK HNW',
+        filter: { combine: 'and', filters: [{ column: 'market', op: '=', value: '1' }] },
+      }
+    );
+    expect(body).toEqual({
+      audience_filter: { column: 'c_suite', op: '=', value: '1' },
+      audience_label: 'United States, C-suite',
+      comparison_filter: { combine: 'and', filters: [{ column: 'market', op: '=', value: '1' }] },
+      comparison_label: 'UK HNW',
+      topic: 'Health',
+    });
+    expect(
+      standoutCompareRequestBody({ themes: [], audience_label: 'US C-suite' }, { label: 'UK HNW' })
+    ).toBeNull();
 
     expect(
       standoutAudienceForFollowUp({

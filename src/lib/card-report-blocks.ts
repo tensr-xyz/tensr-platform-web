@@ -3,6 +3,8 @@
  * Add to Report must render — never "first table → % bars".
  */
 
+import { sharePercentPoints } from '@/lib/share-unit';
+
 export type CardReportTable = {
   title: string;
   columns: string[];
@@ -171,14 +173,8 @@ function parseNumber(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function parseShare(text: string): number | null {
-  const raw = String(text ?? '').trim();
-  const value = parseNumber(raw);
-  if (value === null || value < 0) return null;
-  if (raw.includes('%')) return value;
-  // 0–1 shares become percent points for the slide bars.
-  if (value <= 1) return value * 100;
-  return value;
+function parseShare(text: string, column: string): number | null {
+  return sharePercentPoints(text, column);
 }
 
 function barsFromTable(
@@ -201,7 +197,7 @@ function barsFromTable(
   for (const row of table.rows) {
     const label = String(row[labelAt] ?? '').trim();
     if (!label) continue;
-    const percent = parseShare(String(row[valueAt] ?? ''));
+    const percent = parseShare(String(row[valueAt] ?? ''), String(table.columns[valueAt] ?? ''));
     if (percent === null) continue;
     bars.push({ label, percent: Math.round(percent * 10) / 10 });
   }
@@ -261,7 +257,7 @@ function ggCurves(table: CardReportTable): CardReportCurveChart | null {
   const revenue: number[] = [];
   for (const row of table.rows) {
     const price = parseNumber(String(row[priceAt] ?? ''));
-    const share = parseShare(String(row[willingAt] ?? ''));
+    const share = parseShare(String(row[willingAt] ?? ''), `${table.columns[willingAt] ?? ''} %`);
     const rev = parseNumber(String(row[revenueAt] ?? ''));
     if (price === null || share === null || rev === null) continue;
     prices.push(price);

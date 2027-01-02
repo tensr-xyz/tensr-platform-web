@@ -35,6 +35,9 @@ export type StandoutPanelData = {
   audience_people?: number;
   audience_matched?: boolean;
   comparison_label?: string;
+  audience_filter?: Record<string, unknown>;
+  comparison_filter?: Record<string, unknown>;
+  topic?: string;
   weight_phrase?: string;
   n_stats?: number;
   n_above_average?: number;
@@ -454,19 +457,34 @@ export function standoutProfileSlideRequestBody(
   };
 }
 
-/**
- * Paper 14a compare action → chat follow-up. When another audience label is
- * known (e.g. a saved audience), name it; otherwise ask the person to pick one.
- */
-export function standoutComparePrompt(audienceLabel: string, compareWith?: string): string {
-  const audience = String(audienceLabel || '').trim() || 'this audience';
-  const other = String(compareWith || '')
+/** Typed standout body for Compare. The card's audience and the saved comparison. */
+export function standoutCompareRequestBody(
+  panel: StandoutPanelData,
+  saved: { label?: string; name?: string; filter?: Record<string, unknown> } | null | undefined
+): Record<string, unknown> | null {
+  const audience = panel.audience_filter;
+  const comparison = saved?.filter;
+  const label = String(saved?.label || saved?.name || '')
     .trim()
     .replace(/\s+/g, ' ');
-  if (other) {
-    return `Compare ${audience} with ${other}: show standout stats for both and the biggest differences.`;
+  if (
+    !audience ||
+    typeof audience !== 'object' ||
+    !comparison ||
+    typeof comparison !== 'object' ||
+    !label
+  ) {
+    return null;
   }
-  return `Compare ${audience} with another audience: ask which audience to use, then show standout stats for both and the biggest differences.`;
+  const body: Record<string, unknown> = {
+    audience_filter: audience,
+    audience_label: standoutAudienceForFollowUp(panel),
+    comparison_filter: comparison,
+    comparison_label: label,
+  };
+  const topic = String(panel.topic || '').trim();
+  if (topic) body.topic = topic;
+  return body;
 }
 
 /** Button label matching Paper 14a ("Compare with UK HNW" when named). */

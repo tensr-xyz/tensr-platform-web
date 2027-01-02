@@ -1,6 +1,8 @@
 /**
  * @jest-environment jsdom
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { ReportTemplateGallery } from '@/components/flow/report-template-gallery';
@@ -98,23 +100,23 @@ describe('ReportTemplateGallery', () => {
     fireEvent.click(cards[0]!);
     fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
     const search = await screen.findByLabelText('Search audiences');
-    expect(screen.getByRole('button', { name: 'Alpha buyers' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Beta buyers' })).toBeTruthy();
+    expect(screen.getByLabelText('Alpha buyers')).toBeTruthy();
+    expect(screen.getByLabelText('Beta buyers')).toBeTruthy();
     fireEvent.change(search, { target: { value: 'beta' } });
-    expect(screen.queryByRole('button', { name: 'Alpha buyers' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Beta buyers' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Beta buyers' }));
+    expect(screen.queryByLabelText('Alpha buyers')).toBeNull();
+    expect(screen.getByLabelText('Beta buyers')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Beta buyers'));
     fireEvent.change(search, { target: { value: 'gamma' } });
-    expect(screen.queryByRole('button', { name: 'Beta buyers' })).toBeNull();
+    expect(screen.queryByLabelText('Beta buyers')).toBeNull();
     fireEvent.change(search, { target: { value: '' } });
-    expect(screen.getByRole('button', { name: 'Beta buyers' })).toHaveAttribute(
-      'data-active',
-      'true'
+    expect(screen.getByLabelText('Beta buyers')).toBeChecked();
+    const list = screen.getByLabelText('Beta buyers').closest('.report-template-gallery-groups');
+    expect(list).toBeTruthy();
+    const css = readFileSync(join(__dirname, 'report-template-gallery.css'), 'utf8');
+    expect(css).toMatch(
+      /\.report-template-gallery-chips,\s*\.report-template-gallery-groups\s*\{[^}]*overflow:\s*auto/
     );
-    expect(screen.getByRole('button', { name: 'Alpha buyers' })).toHaveAttribute(
-      'data-active',
-      'false'
-    );
+    expect(screen.getByLabelText('Alpha buyers')).not.toBeChecked();
   });
 
   it('filters comparison groups by search and keeps ticked groups', async () => {
@@ -156,7 +158,7 @@ describe('ReportTemplateGallery', () => {
     const cards = await screen.findAllByRole('listitem');
     fireEvent.click(cards[0]!);
     fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
-    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(await screen.findByLabelText(label));
     fireEvent.click(screen.getByRole('button', { name: /Build pages/i }));
     await waitFor(() => expect(onBuilt).toHaveBeenCalled());
     expect(flowJson).toHaveBeenLastCalledWith(
@@ -251,7 +253,7 @@ describe('ReportTemplateGallery', () => {
     expect(cards[0]).not.toHaveAttribute('disabled');
     fireEvent.click(cards[0]!);
     fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
-    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(await screen.findByLabelText(label));
     fireEvent.click(screen.getByRole('button', { name: /Build pages/i }));
     await waitFor(() => expect(onBuilt).toHaveBeenCalled());
     expect(flowJson).toHaveBeenLastCalledWith(

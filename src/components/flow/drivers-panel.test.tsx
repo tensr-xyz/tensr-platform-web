@@ -94,6 +94,21 @@ describe('driversPanelFromTables', () => {
     }
   });
 
+  it('keeps a share under 1 as the percent the table already wrote', () => {
+    const panel = driversPanelFromTables(
+      tables({
+        r2: '0.40',
+        n: '200',
+        rows: [
+          ['Small driver', '0.6', 'Positive'],
+          ['Top driver', '99.4', 'Positive'],
+        ],
+      })
+    );
+    expect(panel?.rows.map(row => row.share)).toEqual([99.4, 0.6]);
+    expect(panel?.rows.map(row => row.shareText)).toEqual(['99.4%', '0.6%']);
+  });
+
   it('is absent without both Driver importance and Model fit', () => {
     expect(driversPanelFromTables([])).toBeNull();
     expect(
