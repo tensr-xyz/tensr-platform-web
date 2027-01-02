@@ -59,7 +59,6 @@ describe('attachStoredRuns', () => {
     expect(String(summary.letter_test)).toContain('higher');
     expect(String(summary.title)).toContain('Reach of');
   });
-
   it('TEN-292: a stored ANOVA run keeps the finding title, not One-Way ANOVA', () => {
     const finding = 'Weighted F(2, 237) = 12.098, p < .001, η² = 0.093, unlikely';
     const runs: StoredAnalysisRun[] = [
@@ -157,7 +156,6 @@ describe('normalizeStoredAnalysisRun', () => {
     expect(run?.report.summary).toBe('Paired proportions differed.');
     expect(run?.report.tables[0].rows[0][0]).toBe('4.2');
   });
-
   it('does not drop a live run that has no report payload', () => {
     const run = normalizeStoredAnalysisRun({
       id: 'run-2',
@@ -170,7 +168,6 @@ describe('normalizeStoredAnalysisRun', () => {
     expect(run?.report.meta.title).toMatch(/McNemar/);
     expect(run?.report.summary).toMatch(/no stored report/);
   });
-
   it('keeps stored provenance so reopen can print the three-state', () => {
     const run = normalizeStoredAnalysisRun({
       id: 'run-3',
@@ -203,7 +200,6 @@ describe('provenanceTraceState', () => {
     expect(provenanceTraceState(null)).toEqual({ kind: 'unknown' });
     expect(provenanceTraceState({})).toEqual({ kind: 'unknown' });
   });
-
   it('stamps unavailable with the stored reason', () => {
     expect(provenanceTraceState({ provenance_unavailable: 'multi_origin' })).toEqual({
       kind: 'unavailable',
@@ -216,7 +212,6 @@ describe('provenanceTraceState', () => {
       })
     ).toEqual({ kind: 'complete' });
   });
-
   it('is complete only with a bitset and no misses', () => {
     expect(provenanceTraceState({ row_uid_bitset: 'BQ==', row_uid_bitset_miss_count: 0 })).toEqual({
       kind: 'complete',
@@ -230,13 +225,11 @@ describe('provenanceBannerText', () => {
       'Traceability unknown. This run has no stored provenance. Numbers cannot be traced to the rows they came from.'
     );
   });
-
   it('prints unavailable with the reason, distinct from unknown', () => {
     expect(provenanceBannerText({ kind: 'unavailable', reason: 'multi_origin' })).toBe(
       'This table combines more than one file. Some rows are not cited against a source file, so the trace is incomplete.'
     );
   });
-
   it('is silent when the bitset is complete', () => {
     expect(provenanceBannerText({ kind: 'complete' })).toBeNull();
   });
@@ -281,7 +274,6 @@ describe('analysisEnvelopeFromStoredRun', () => {
     expect(envelope.run_id).toBe('run-derived');
     expect(provenanceTraceState(envelope.provenance).kind).toBe('complete');
   });
-
   it('uses the stamp on the stored result when the wrapper has none', () => {
     const stamp = {
       dataset_id: 'child',
@@ -349,7 +341,6 @@ describe('rSyntaxBadgeText', () => {
     expect(rSyntaxBadgeText(undefined).kind).toBe('unknown');
     expect(rSyntaxBadgeText(undefined).text).toMatch(/unknown/i);
   });
-
   it('keeps verified, verified_in_ci, and not_verified distinct', () => {
     expect(rSyntaxBadgeText({ kind: 'verified', statement: 'ok' })).toEqual({
       kind: 'verified',
@@ -360,7 +351,6 @@ describe('rSyntaxBadgeText', () => {
     );
     expect(rSyntaxBadgeText({ kind: 'not_verified', statement: 'miss' }).kind).toBe('not_verified');
   });
-
   it('does not call a pending stamp verified, and names a failed check', () => {
     const pending = rSyntaxBadgeText({
       kind: 'pending',
@@ -374,6 +364,34 @@ describe('rSyntaxBadgeText', () => {
     expect(rSyntaxBadgeText({ kind: 'unknown', reason: 'timeout' }).text).toBe(
       'R check unavailable'
     );
+  });
+});
+
+describe('stored chi-square title', () => {
+  it('keeps a finding title when the stored catalog title is only the test name', () => {
+    const run = normalizeStoredAnalysisRun({
+      id: 'run-chi',
+      dataset_id: '11111111-1111-4111-8111-111111111111',
+      op: 'chi_square',
+      created_at: '2026-01-01T00:00:00.000Z',
+      status: 'complete',
+      result: { title: 'Chi-square' },
+      report: { meta: { title: 'Chi-square' }, answer: 'Shift is about the same across Site.' },
+    });
+    const [attached] = attachStoredRuns(
+      [
+        {
+          procedure: 'chi_square',
+          run_id: 'run-chi',
+          summary: {
+            title: 'Shift is about the same across Site p = 0.811',
+            line: 'Shift is about the same across Site.',
+          },
+        },
+      ],
+      [run!]
+    ) as Array<{ summary?: { title?: string } }>;
+    expect(attached.summary?.title).toBe('Shift is about the same across Site p = 0.811');
   });
 });
 

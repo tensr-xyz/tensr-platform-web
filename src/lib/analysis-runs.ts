@@ -708,7 +708,6 @@ export function attachStoredRuns(results: unknown, runs: StoredAnalysisRun[]): u
   });
 }
 
-/** Prefer the finished report/book lead over a stale pending summary (TEN-192). */
 function summaryFromStoredRun(
   stored: StoredAnalysisRun,
   prior: Record<string, unknown>
@@ -737,13 +736,15 @@ function summaryFromStoredRun(
       : '';
   const priorTitle = typeof prior.title === 'string' ? prior.title.trim() : '';
   const bookTitle = typeof book.title === 'string' ? book.title.trim() : '';
-  // A stored report title that is only the analysis name must not replace the
-  // finding already on the chat card (TEN-292 C3/C6).
   const catalogOnly =
     Boolean(catalogTitle) && !/\d/.test(catalogTitle) && catalogTitle.split(/\s+/).length <= 6;
+  const bookOnly =
+    Boolean(bookTitle) && !/\d/.test(bookTitle) && bookTitle.split(/\s+/).length <= 6;
+  const priorFinding = Boolean(priorTitle) && /\d/.test(priorTitle);
   const title =
+    (!bookOnly && bookTitle) ||
+    ((bookOnly || catalogOnly) && priorFinding ? priorTitle : '') ||
     bookTitle ||
-    (catalogOnly && priorTitle && /\d/.test(priorTitle) ? priorTitle : '') ||
     catalogTitle ||
     priorTitle;
   const line =
