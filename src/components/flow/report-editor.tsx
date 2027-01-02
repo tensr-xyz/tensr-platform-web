@@ -453,10 +453,6 @@ function objectBinding(obj: ReportObject | null | undefined): TextBinding | null
   return obj.runs.find(run => run.binding)?.binding || null;
 }
 
-function tableSourceLabel(table: ReportObject, index: number, pageTitle: string): string {
-  return reportTableOptionLabel({ indexOnPage: index, pageTitle });
-}
-
 /**
  * Which cell a new live value reads. A renamed row wins, then the first answer row of
  * the table as loaded. With no book yet the row is left open and the Total column
@@ -2846,13 +2842,12 @@ export function ReportEditor({
   useEffect(() => {
     if (phase !== 'ready' || !datasetId) return;
     if (!reportFilterParam) {
-      if (savedBeforeFilter.current) {
-        const saved = savedBeforeFilter.current;
-        savedBeforeFilter.current = null;
-        filterLeadKey.current = '';
-        documentRef.current = saved;
-        setDocument(saved);
-      }
+      const saved = savedBeforeFilter.current;
+      if (!saved) return;
+      savedBeforeFilter.current = null;
+      filterLeadKey.current = '';
+      documentRef.current = saved;
+      setDocument(saved);
       return;
     }
     const key = `${reportFilterParam}|${liveBooksKey}`;
@@ -2871,7 +2866,6 @@ export function ReportEditor({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the filter and the table versions
   }, [datasetId, phase, reportFilterParam, liveBooksKey]);
 
   // Leaving Slides inside the save delay must not lose the last edit.

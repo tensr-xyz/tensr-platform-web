@@ -1594,11 +1594,15 @@ export function rollingBannerIds(book: BannerBookLike | null | undefined): strin
   const mode = String((book.significance_pairs as { mode?: string } | undefined)?.mode || '');
   const spec =
     book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : {};
-  const trend = String(spec.trend || book.trend || '');
   const marked = (book.banner_columns || []).some(
     col => col && typeof col === 'object' && (col as Record<string, unknown>).treat_as_wave === true
   );
-  if (mode !== 'previous_wave' && trend !== 'previous_wave' && !marked) return [];
+  if (
+    mode !== 'previous_wave' &&
+    String(spec.trend || book.trend || '') !== 'previous_wave' &&
+    !marked
+  )
+    return [];
   return comparableBannerIds(book);
 }
 

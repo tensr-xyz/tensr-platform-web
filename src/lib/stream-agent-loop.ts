@@ -651,14 +651,6 @@ function hasBuildingRun(result: AgentLoopResponse): boolean {
   });
 }
 
-function turnOutlivedWithNothing(result: AgentLoopResponse): boolean {
-  if (hasFinishedAnalysisResult(result) || hasBuildingRun(result)) return false;
-  // The text the server sent, not a lead rebuilt from a variable lookup: a lookup is not
-  // an answer.
-  const text = (result.answer_markdown || '').trim();
-  return !text || text === CONTINUING_TURN_ANSWER || text === EMPTY_TURN_ANSWER;
-}
-
 function hasFinishedAnalysisResult(result: AgentLoopResponse): boolean {
   return (result.tool_results || []).some(item => {
     const row = item as {
