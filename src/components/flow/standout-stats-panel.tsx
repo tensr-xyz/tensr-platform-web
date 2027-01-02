@@ -457,21 +457,6 @@ export function standoutProfileSlideRequestBody(
   };
 }
 
-/**
- * Paper 14a compare action → chat follow-up. When another audience label is
- * known (e.g. a saved audience), name it; otherwise ask the person to pick one.
- */
-export function standoutComparePrompt(audienceLabel: string, compareWith?: string): string {
-  const audience = String(audienceLabel || '').trim() || 'this audience';
-  const other = String(compareWith || '')
-    .trim()
-    .replace(/\s+/g, ' ');
-  if (other) {
-    return `Compare ${audience} with ${other}: show standout stats for both and the biggest differences.`;
-  }
-  return `Compare ${audience} with another audience: ask which audience to use, then show standout stats for both and the biggest differences.`;
-}
-
 /** Typed standout body for Compare. The card's audience and the saved comparison. */
 export function standoutCompareRequestBody(
   panel: StandoutPanelData,

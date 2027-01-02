@@ -103,11 +103,7 @@ import { tablesChartUsesBanner } from '@/lib/tables-chart-entry';
 import { chartViewSettingsKey } from '@/lib/chart-view-settings';
 import { TableChart } from '@/components/flow/table-chart-panel';
 import { TableBars } from '@/components/flow/table-bars';
-import {
-  forgetTableToOpen,
-  pendingTableToOpen,
-  rememberTableToOpen,
-} from '@/lib/pending-table-open';
+import { forgetTableToOpen, pendingTableToOpen } from '@/lib/pending-table-open';
 import { NumberTracePopover } from '@/components/flow/number-trace-popover';
 import { VariablePreviewTrigger } from '@/components/flow/variable-preview-trigger';
 import { rememberTablePin, savePin } from '@/components/flow/report-pins';

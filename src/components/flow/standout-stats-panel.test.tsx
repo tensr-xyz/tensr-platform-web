@@ -6,7 +6,6 @@ import {
   standoutAddProfileSlidePrompt,
   standoutAudienceForFollowUp,
   standoutCompareActionLabel,
-  standoutComparePrompt,
   standoutCompareRequestBody,
   standoutBaseHeading,
   standoutMetaLine,
@@ -291,21 +290,6 @@ describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
       expect(prompt).not.toMatch(/\bQ\d+\b/);
     }
     expect(standoutAddProfileSlidePrompt('')).toMatch(/this audience/);
-  });
-
-  it('builds compare prompts with and without a named other audience', () => {
-    const named = standoutComparePrompt('City professionals', 'Suburban families');
-    expect(named).toContain('City professionals');
-    expect(named).toContain('Suburban families');
-    expect(named.toLowerCase()).toMatch(/standout/);
-
-    const open = standoutComparePrompt('Early adopters');
-    expect(open).toContain('Early adopters');
-    expect(open.toLowerCase()).toMatch(/another audience/);
-
-    const blank = standoutComparePrompt('');
-    expect(blank).toMatch(/this audience/);
-    expect(blank.toLowerCase()).toMatch(/another audience/);
   });
 
   it('labels the compare chip and picks a contrasting saved audience', () => {
