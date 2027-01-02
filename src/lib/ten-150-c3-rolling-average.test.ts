@@ -41,6 +41,7 @@ describe('TEN-150 C3 rolling average', () => {
         },
       ],
       letters: [{ stub_row_id: 'top2', banner_id: 'w3', vs: 'w2', letter: 'b' }],
+      significance_pairs: { mode: 'previous_wave' },
     };
     const presented = applyTablePresentation(book, {
       rules: [{ type: 'rolling_average', k: 2, enabled: true, id: 'roll' }],
@@ -52,5 +53,35 @@ describe('TEN-150 C3 rolling average', () => {
     expect(cells.w2?.percent).toBe(15);
     expect(cells.w3?.percent).toBe(25);
     expect(presented.letters).toEqual(book.letters);
+  });
+
+  it('leaves a region banner unchanged', () => {
+    const book = {
+      banner_columns: [
+        { id: 'total', label: 'Total' },
+        { id: 'north', label: 'North' },
+        { id: 'south', label: 'South' },
+      ],
+      rows: [
+        {
+          id: 'sat',
+          label: 'Satisfied',
+          kind: 'category',
+          cells: [
+            { banner_id: 'total', percent: 40 },
+            { banner_id: 'north', percent: 36, text: '36%' },
+            { banner_id: 'south', percent: 44, text: '44%' },
+          ],
+        },
+      ],
+    };
+    const presented = applyTablePresentation(book, {
+      rules: [{ type: 'rolling_average', k: 2, enabled: true, id: 'roll' }],
+    });
+    const cells = Object.fromEntries(
+      (presented.rows[0]?.cells || []).map(cell => [String(cell.banner_id), cell])
+    );
+    expect(cells.north?.percent).toBe(36);
+    expect(cells.south?.percent).toBe(44);
   });
 });

@@ -49,13 +49,15 @@
 
 .report-editor-chart-preview[data-orientation='column'] {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: flex-end;
   gap: 8px;
 }
 
 .report-editor-chart-preview[data-orientation='column'] .report-editor-chart-row {
-  flex: 1 1 28px;
+  flex: 1 1 0;
+  min-width: 0;
   flex-direction: column-reverse;
   align-items: stretch;
   gap: 4px;
@@ -63,6 +65,9 @@
 
 .report-editor-chart-preview[data-orientation='column'] .report-editor-chart-label {
   width: 100%;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
 }
 
 .report-editor-chart-preview[data-orientation='column'] .report-editor-chart-track,

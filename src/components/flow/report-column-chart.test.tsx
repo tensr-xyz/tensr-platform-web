@@ -1,6 +1,7 @@
 /**
  * TEN-154 C6: Column orientation draws the bars upward on the page.
  */
+import { readFileSync } from 'fs';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { flowJson } from '@/lib/flow-api';
@@ -87,5 +88,8 @@ describe('TEN-154 C6 column chart on the page', () => {
     const fill = bars[0]!.querySelector('.report-editor-chart-bar') as HTMLElement;
     expect(fill.style.height).toBe('60%');
     expect(fill.style.width).toBe('100%');
+    const css = readFileSync('src/components/flow/report-editor-chart-settings.css', 'utf8');
+    const block = css.slice(css.indexOf("[data-orientation='column']"));
+    expect(block).toContain('flex-direction: row');
   });
 });

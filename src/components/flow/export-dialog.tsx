@@ -3164,26 +3164,6 @@ export function ExportDialog({
   );
 }
 
-function ExportPreview({ table }: { table: RunTable }) {
-  return (
-    <div className="export-preview">
-      <p className="flow-muted">{table.title}</p>
-      <div className="outputs-row">
-        {table.columns.map(column => (
-          <span key={column}>{column}</span>
-        ))}
-      </div>
-      {table.rows.slice(0, 6).map(row => (
-        <div key={row.join('|')} className="outputs-row">
-          {row.map((cell, index) => (
-            <span key={`${cell}-${index}`}>{cell}</span>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function copyText(value: string): Promise<void> {
   return navigator.clipboard.writeText(value);
 }
