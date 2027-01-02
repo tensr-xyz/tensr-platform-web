@@ -4,19 +4,16 @@
   min-width: 0;
   overflow: hidden;
 }
-
 .interviews-page .interviews-toolbar {
   flex-wrap: wrap;
   min-width: 0;
 }
-
 .interviews-page .interviews-view-toggle {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
 }
-
 .interviews-page .interviews-side {
   position: relative;
   z-index: 2;
@@ -25,7 +22,6 @@
   background: var(--color-canvas, #fff);
   border-left: 1px solid var(--color-line, #e7e6e1);
 }
-
 .interviews-page[data-editing='true'] .interviews-rail,
 .interviews-page[data-editing='true'] .interviews-side {
   display: none;

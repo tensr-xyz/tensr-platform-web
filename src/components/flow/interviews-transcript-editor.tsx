@@ -596,27 +596,22 @@ export function InterviewsTranscriptEditor({
         <div className="tx-editor-export" data-testid="tx-editor-export">
           <div className="tx-editor-export-label">Export</div>
           <div className="tx-editor-export-row">
-            <Button
-              type="button"
-              className="tx-editor-export-btn"
-              onClick={() => void runExport('docx')}
-            >
-              Word with timestamps
-            </Button>
-            <Button
-              type="button"
-              className="tx-editor-export-btn"
-              onClick={() => void runExport('srt')}
-            >
-              .srt
-            </Button>
-            <Button
-              type="button"
-              className="tx-editor-export-btn"
-              onClick={() => void runExport('summary')}
-            >
-              Summary
-            </Button>
+            {(
+              [
+                ['docx', 'Word with timestamps'],
+                ['srt', '.srt'],
+                ['summary', 'Summary'],
+              ] as const
+            ).map(([kind, label]) => (
+              <Button
+                key={kind}
+                type="button"
+                className="tx-editor-export-btn"
+                onClick={() => void runExport(kind)}
+              >
+                {label}
+              </Button>
+            ))}
             <Button
               type="button"
               className="tx-editor-export-btn"

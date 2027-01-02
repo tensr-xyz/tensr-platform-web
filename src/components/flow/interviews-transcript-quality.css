@@ -6,7 +6,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-
 .tx-editor-quality-btn {
   border: 1px solid var(--color-line, #e7e6e1);
   background: #fff;
@@ -17,19 +16,16 @@
   line-height: 16px;
   cursor: pointer;
 }
-
 .tx-editor-quality-btn[data-tone='warn'] {
   border-color: #e8d3b8;
   color: var(--color-warn, #a15c12);
   background: #fff8f0;
 }
-
 .tx-editor-quality-btn[data-tone='accent'] {
   border-color: #cfe3db;
   color: var(--color-accent, #1e6b58);
   background: var(--color-accent-soft, #e8f1ed);
 }
-
 .tx-editor-quality-legend {
   display: flex;
   flex-wrap: wrap;
@@ -39,7 +35,6 @@
   font-size: 12px;
   line-height: 16px;
 }
-
 .tx-low-conf {
   text-decoration: underline;
   text-decoration-color: var(--color-warn, #a15c12);
@@ -48,14 +43,12 @@
   background: transparent;
   color: inherit;
 }
-
 .tx-fixed {
   background: var(--color-accent-soft, #e8f1ed);
   color: var(--color-accent, #1e6b58);
   border-radius: 2px;
   padding: 0 1px;
 }
-
 .tx-editor-rich {
   margin: 0 0 6px;
   padding: 8px 10px;
@@ -67,7 +60,6 @@
   color: var(--color-ink, #1b1c1a);
   white-space: pre-wrap;
 }
-
 .tx-editor-log {
   display: flex;
   flex-direction: column;
@@ -79,20 +71,17 @@
   background: #fff;
   overflow: auto;
 }
-
 .tx-editor-log-head {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-ink, #1b1c1a);
 }
-
 .tx-editor-log-intro {
   margin: 0;
   color: var(--color-muted, #6a6b66);
   font-size: 12px;
   line-height: 16px;
 }
-
 .tx-editor-log-row {
   display: flex;
   flex-direction: column;
@@ -100,17 +89,14 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--color-line, #e7e6e1);
 }
-
 .tx-editor-log-row[data-undone='true'] {
   opacity: 0.55;
 }
-
 .tx-editor-log-change {
   font-size: 13px;
   line-height: 18px;
   color: var(--color-ink, #1b1c1a);
 }
-
 .tx-editor-log-meta {
   display: flex;
   align-items: center;
@@ -120,7 +106,6 @@
   font-size: 12px;
   line-height: 16px;
 }
-
 .tx-editor-log-undo {
   border: 0;
   background: transparent;
@@ -129,7 +114,6 @@
   cursor: pointer;
   padding: 0;
 }
-
 .tx-editor-log-undo:disabled {
   color: var(--color-muted, #6a6b66);
   cursor: default;
