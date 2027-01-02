@@ -2686,6 +2686,8 @@ export function applyTablePresentation(
             if (index + 1 < window) {
               cell[statistic] = null;
               if ('text' in cell) cell.text = null;
+              cell.letters = '';
+              cell.arrows = '';
               return;
             }
             const slice = originals.slice(index - window + 1, index + 1);

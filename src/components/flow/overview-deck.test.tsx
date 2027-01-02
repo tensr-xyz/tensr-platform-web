@@ -443,6 +443,58 @@ describe('the deck and refresh screens', () => {
     expect(onBuild.mock.calls[0][0].audience).toBe('Total sample');
   });
 
+  it('sends the profile themes the dialog is showing, even before Swap themes', async () => {
+    const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
+    const previous = flowJson.getMockImplementation();
+    flowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/profile-themes')) {
+        return {
+          ok: true,
+          themes: [
+            { theme: 'Travel', question_count: 2 },
+            { theme: 'Work', question_count: 2 },
+            { theme: 'Health', question_count: 1 },
+          ],
+          defaults: ['Travel', 'Work'],
+        };
+      }
+      if (String(path).includes('/metadata')) {
+        return {
+          columns: [{ name: 'region', label: 'Market', measure: 'nominal' }],
+          original_filename: 'wave.sav',
+        };
+      }
+      if (String(path).includes('/values')) {
+        return {
+          values: ['North', 'South'],
+          value_labels: { North: 'North', South: 'South' },
+          counts: { North: 120, South: 80 },
+          weighted_counts: { North: 240000, South: 90000 },
+        };
+      }
+      return {};
+    });
+    try {
+      const onBuild = jest.fn(async () => undefined);
+      render(
+        <OverviewDeck
+          audience="Segment readers"
+          audiences={['Segment readers']}
+          datasetId="ds-themes-default"
+          onBuild={onBuild}
+          onClose={() => undefined}
+        />
+      );
+      expect(await screen.findByText('Travel')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Build \d+ (slides|decks?)/ }));
+      await waitFor(() => expect(onBuild).toHaveBeenCalled());
+      expect(onBuild.mock.calls[0][0].profileThemes).toEqual(['Travel', 'Work']);
+    } finally {
+      if (previous) flowJson.mockImplementation(previous);
+      else flowJson.mockReset();
+    }
+  });
+
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {
     const onBuild = jest.fn(async () => undefined);
     render(
@@ -801,6 +853,19 @@ describe('the deck and refresh screens', () => {
       JSON.parse(refreshDecksBatchPayload({ familyId: 'fam', onlyNewData: true }))
     ).toMatchObject({
       family_id: 'fam',
+      only_new_data: true,
+    });
+    expect(
+      JSON.parse(
+        refreshDecksBatchPayload({
+          familyId: 'fam',
+          deckSpecIds: ['deck-a', 'deck-b'],
+          onlyNewData: true,
+        })
+      )
+    ).toMatchObject({
+      family_id: '',
+      deck_spec_ids: ['deck-a', 'deck-b'],
       only_new_data: true,
     });
   });

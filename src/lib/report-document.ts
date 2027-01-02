@@ -3816,8 +3816,7 @@ function commentaryFiguresMoved(written: string, source: unknown): boolean {
     const raw = cell.percent ?? cell.value;
     const number = typeof raw === 'number' ? raw : Number(raw);
     if (!Number.isFinite(number)) continue;
-    const pct = number <= 1 && number >= 0 ? number * 100 : number;
-    shown.add(pct.toFixed(1));
+    // Banner percents are stored as percent points, including values under 1.
     shown.add(number.toFixed(1));
   }
   if (!shown.size) return false;

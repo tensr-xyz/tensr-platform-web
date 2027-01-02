@@ -58,9 +58,9 @@ const CASES = [
     name: 'apps, fractions that become percents',
     input: {
       shares: [
-        ['Navigation app', '0.41'],
-        ['Music streaming', '0.33'],
-        ['Mobile games', '0.26'],
+        ['Navigation app', '41.0%'],
+        ['Music streaming', '33.0%'],
+        ['Mobile games', '26.0%'],
       ] as Array<[string, string]>,
       counts: [
         ['Navigation app', '48', '12'],
@@ -113,7 +113,7 @@ describe('maxdiffPanelFromTables', () => {
       [...input.shares]
         .map(([label, share]) => ({
           label,
-          share: Number(String(share).replace('%', '')) * (String(share).includes('%') ? 1 : 100),
+          share: Number(String(share).replace('%', '')),
         }))
         .sort((a, b) => b.share - a.share)
         .map(row => row.label)

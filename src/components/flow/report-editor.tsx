@@ -1520,10 +1520,18 @@ function ChartObjectPreview({
             <div className="report-editor-chart-track">
               <div
                 className="report-editor-chart-bar"
-                style={{
-                  width: `${Math.max(0, Math.min(100, percent))}%`,
-                  background: fill,
-                }}
+                style={
+                  orientation === 'column'
+                    ? {
+                        width: '100%',
+                        height: `${Math.max(0, Math.min(100, percent))}%`,
+                        background: fill,
+                      }
+                    : {
+                        width: `${Math.max(0, Math.min(100, percent))}%`,
+                        background: fill,
+                      }
+                }
               />
             </div>
           </div>

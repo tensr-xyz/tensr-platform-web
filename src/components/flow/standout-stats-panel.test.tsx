@@ -7,6 +7,7 @@ import {
   standoutAudienceForFollowUp,
   standoutCompareActionLabel,
   standoutComparePrompt,
+  standoutCompareRequestBody,
   standoutBaseHeading,
   standoutMetaLine,
   standoutProfileSlideRequestBody,
@@ -321,6 +322,30 @@ describe('standout follow-up prompts (TEN-269 Paper 14a actions)', () => {
     ).toBe('South buyers');
     expect(pickStandoutCompareAudience('Weekend travellers', ['Weekend travellers'])).toBe('');
     expect(pickStandoutCompareAudience('Segment A', ['Segment B', 'Segment C'])).toBe('Segment B');
+
+    const body = standoutCompareRequestBody(
+      {
+        themes: [],
+        audience_label: 'United States, C-suite',
+        audience_filter: { column: 'c_suite', op: '=', value: '1' },
+        topic: 'Health',
+      },
+      {
+        name: 'UK HNW',
+        label: 'UK HNW',
+        filter: { combine: 'and', filters: [{ column: 'market', op: '=', value: '1' }] },
+      }
+    );
+    expect(body).toEqual({
+      audience_filter: { column: 'c_suite', op: '=', value: '1' },
+      audience_label: 'United States, C-suite',
+      comparison_filter: { combine: 'and', filters: [{ column: 'market', op: '=', value: '1' }] },
+      comparison_label: 'UK HNW',
+      topic: 'Health',
+    });
+    expect(
+      standoutCompareRequestBody({ themes: [], audience_label: 'US C-suite' }, { label: 'UK HNW' })
+    ).toBeNull();
 
     expect(
       standoutAudienceForFollowUp({

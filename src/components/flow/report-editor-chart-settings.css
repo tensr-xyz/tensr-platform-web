@@ -47,8 +47,16 @@
   cursor: pointer;
 }
 
+.report-editor-chart-preview[data-orientation='column'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
 .report-editor-chart-preview[data-orientation='column'] .report-editor-chart-row {
-  flex-direction: column;
+  flex: 1 1 28px;
+  flex-direction: column-reverse;
   align-items: stretch;
   gap: 4px;
 }
@@ -59,5 +67,11 @@
 
 .report-editor-chart-preview[data-orientation='column'] .report-editor-chart-track {
   width: 100%;
-  height: 10px;
+  height: 120px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.report-editor-chart-preview[data-orientation='column'] .report-editor-chart-footer {
+  flex: 1 0 100%;
 }

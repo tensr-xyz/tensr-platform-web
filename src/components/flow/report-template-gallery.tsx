@@ -273,17 +273,16 @@ export function ReportTemplateGallery({
               aria-label="Search audiences"
               onChange={event => setAudienceQuery(event.target.value)}
             />
-            <div className="report-template-gallery-chips">
+            <div className="report-template-gallery-groups">
               {shownAudiences.map(row => (
-                <Button
-                  key={row.name}
-                  type="button"
-                  className="report-template-gallery-chip"
-                  data-active={audienceName === row.name ? 'true' : 'false'}
-                  onClick={() => setAudienceName(row.name)}
-                >
-                  {groupLabel(row)}
-                </Button>
+                <label key={row.name} className="report-template-gallery-group">
+                  <Checkbox
+                    checked={audienceName === row.name}
+                    onCheckedChange={() => setAudienceName(row.name)}
+                    aria-label={groupLabel(row)}
+                  />
+                  <span>{groupLabel(row)}</span>
+                </label>
               ))}
             </div>
             {shownAudiences.length === 0 ? (

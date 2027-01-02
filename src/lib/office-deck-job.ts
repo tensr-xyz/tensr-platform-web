@@ -38,6 +38,8 @@ export type OfficeDeckJobSnapshot = {
   /** Markets that did not build; Retry rebuilds just these. */
   failed_markets?: OverviewFailedMarket[];
   export_id?: string;
+  /** File job started after the overview tables finish. The parent can be complete with no file. */
+  export_job_id?: string;
   filename?: string;
   download_url?: string;
   error?: string;
@@ -427,8 +429,9 @@ export async function waitForOfficeDeckJob(
   let last = '';
   let lastFingerprint = '';
   let lastProgressAt = Date.now();
+  let watching = jobId;
   for (let i = 0; i < attempts; i += 1) {
-    const job = await fetchOfficeDeckJob(datasetId, jobId);
+    const job = await fetchOfficeDeckJob(datasetId, watching);
     if (job) opts?.onJob?.(job);
     const status = String(job?.status || 'pending');
     const line = String(job?.message || 'Building the PowerPoint file');
@@ -458,7 +461,18 @@ export async function waitForOfficeDeckJob(
       opts?.onProgress?.(stuck);
       return failed;
     }
-    if (job && status !== 'pending' && status !== 'running') return job;
+    if (job && status !== 'pending' && status !== 'running') {
+      const next = String(job.export_job_id || '').trim();
+      const hasFile = Boolean(String(job.export_id || job.download_url || '').trim());
+      // Tables can finish before the file job. Follow that job until it ends.
+      if (next && next !== watching && !hasFile && status !== 'failed' && status !== 'partial') {
+        watching = next;
+        lastFingerprint = '';
+        lastProgressAt = Date.now();
+        continue;
+      }
+      return job;
+    }
     if (i + 1 >= attempts) {
       if (job && (status === 'pending' || status === 'running')) {
         const timedOut =
@@ -641,6 +655,7 @@ export async function exportOverviewDeckAndDownload(
 ): Promise<Record<string, unknown>> {
   const created = await flowJson<{
     export_id?: string;
+    export_job_id?: string;
     filename?: string;
     status?: string;
     job_id?: string;
@@ -726,11 +741,22 @@ export async function exportOverviewDeckAndDownload(
     if (live.result && typeof live.result === 'object') {
       result = { ...result, ...(live.result as Record<string, unknown>) };
     }
+    if (live.download_url) result = { ...result, download_url: live.download_url };
+    if (live.error) result = { ...result, error: live.error };
+    if (live.message) result = { ...result, message: live.message };
   }
 
   if (!exportId && !String((result as { download_url?: string }).download_url || '').trim()) {
+    const finished = result as { error?: string; message?: string; detail?: string };
     throw new Error(
-      String(created.message || created.detail || 'The overview deck did not build. Try again.')
+      String(
+        finished.error ||
+          finished.message ||
+          finished.detail ||
+          created.message ||
+          created.detail ||
+          'The overview deck did not build. Try again.'
+      )
     );
   }
   await downloadJobFile(

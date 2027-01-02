@@ -2331,6 +2331,15 @@ export function resultViewFromToolResults(results: unknown): ResultView {
         typeof source.audience_people === 'number' ? source.audience_people : undefined,
       audience_matched: source.audience_matched === true || summary.audience_matched === true,
       comparison_label: cell(source.comparison_label) || undefined,
+      audience_filter:
+        source.audience_filter && typeof source.audience_filter === 'object'
+          ? (source.audience_filter as Record<string, unknown>)
+          : undefined,
+      comparison_filter:
+        source.comparison_filter && typeof source.comparison_filter === 'object'
+          ? (source.comparison_filter as Record<string, unknown>)
+          : undefined,
+      topic: cell(source.topic) || cell(summary.topic) || undefined,
       weight_phrase: cell(source.weight_phrase) || cell(summary.weight_phrase) || undefined,
       n_stats: typeof source.n_stats === 'number' ? source.n_stats : undefined,
       n_above_average:
