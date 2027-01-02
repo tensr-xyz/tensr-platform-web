@@ -31,7 +31,6 @@ export type DeleteInterviewResult = {
   label?: string;
 };
 
-/** I13 · Delete interview dialog (TEN-306 C22). */
 export function DeleteInterviewDialog({
   open,
   onOpenChange,

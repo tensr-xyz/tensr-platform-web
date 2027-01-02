@@ -356,11 +356,9 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
       render(<InterviewsScreen projectId={`proj-c74-${id}`} />);
       const addBtn = await screen.findByRole('button', { name: /\+ Add transcripts/i });
       expect(screen.queryByTestId('add-interviews-open')).toBeNull();
-      // Hint lists conversation sheets so chatbot .xlsx/.csv are not "unsupported".
       expect(addBtn.textContent || '').toMatch(/conversation/i);
       fireEvent.click(addBtn);
       expect(await screen.findByTestId('add-interviews-open')).toBeTruthy();
-      // Narrow transcript-only input stays unused for this entry (Replace file only).
       expect(flowFetch).not.toHaveBeenCalledWith(
         expect.stringMatching(/\/interviews$/),
         expect.objectContaining({ method: 'POST' })
@@ -432,7 +430,6 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
         themes: [],
         count_label: '1 of 1 interviews',
         segment_values: { 'Age band': [] },
-        // Centre must not paint this even when GET /interviews still returns it.
         edge_failures: [
           {
             kind: 'no_survey_match',
@@ -526,7 +523,6 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
   });
 
   it('shows no_survey_match once (side When things go wrong), not centre + side (C96 QA)', async () => {
-    // Fails if: GET /interviews edge_failures and GET …/edge-states both paint the card.
     const matchCard = {
       kind: 'no_survey_match',
       tone: 'warn',
@@ -691,7 +687,6 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
 
     render(<InterviewsScreen projectId="proj-c29" />);
     expect(await screen.findByTestId('interviews-side-by-side')).toBeTruthy();
-    // QA 13 Dec 17:32: all turns render as rows (not summary-only).
     expect(screen.getAllByTestId(/transcript-row-/)).toHaveLength(8);
     expect(screen.getAllByText('Opening question here').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Answer about concept check').length).toBeGreaterThan(0);

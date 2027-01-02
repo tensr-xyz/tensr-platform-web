@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { flowJson } from '@/lib/flow-api';
+import { CodeframeRefinePanel } from './codeframe-refine-panel';
 import { runCodeWithFrameAndWait } from './interview-code-with-frame-job';
+import { MergeCodeDialog } from './merge-code-dialog';
 import { UseNewerConfirm } from './use-newer-confirm';
 import './interview-code-counts-panel.css';
 
@@ -18,10 +20,7 @@ export type InterviewCodeCountsPayload = {
   codes?: InterviewCodeCount[];
 };
 
-type PendingVariables = {
-  datasetId: string;
-  message?: string;
-};
+type PendingVariables = { datasetId: string; message?: string };
 
 function pendingVariablesFromCodingResult(
   result: Record<string, unknown> | null | undefined
@@ -36,14 +35,18 @@ function pendingVariablesFromCodingResult(
   return { datasetId, message: message || undefined };
 }
 
+const LOCK_HINT = 'Lock a shared frame in Coding history, then code interviews.';
+
 export function InterviewCodeCountsPanel({
   projectId,
+  datasetId,
   refreshKey = 0,
   canEdit = true,
   onCoded,
   onUseNewer,
 }: {
   projectId: string;
+  datasetId?: string | null;
   refreshKey?: number;
   canEdit?: boolean;
   onCoded?: () => void;
@@ -55,6 +58,11 @@ export function InterviewCodeCountsPanel({
   const [progress, setProgress] = useState('');
   const [pendingVars, setPendingVars] = useState<PendingVariables | null>(null);
   const [confirmNewerId, setConfirmNewerId] = useState<string | null>(null);
+  const [locked, setLocked] = useState<boolean | null>(null);
+  const [mergeSource, setMergeSource] = useState('');
+  const [frameOpen, setFrameOpen] = useState(false);
+  const [frameColumn, setFrameColumn] = useState('');
+  const [frameDataset, setFrameDataset] = useState('');
 
   const load = useCallback(() => {
     if (!projectId) return;
@@ -65,35 +73,33 @@ export function InterviewCodeCountsPanel({
         setPage(null);
         setError(err instanceof Error ? err.message : 'Could not load interview codes');
       });
+    void flowJson<{ locked?: unknown }>(`/api/projects/${projectId}/frame-versions`)
+      .then(body => setLocked(Boolean(body.locked)))
+      .catch(() => setLocked(null));
   }, [projectId]);
 
   useEffect(() => {
     load();
   }, [load, refreshKey]);
 
-  const switchToNewer = useCallback(
-    (datasetId: string) => {
-      if (onUseNewer) {
-        onUseNewer(datasetId);
+  const switchToNewer = (nextId: string) => {
+    if (onUseNewer) {
+      onUseNewer(nextId);
+      setPendingVars(null);
+      setConfirmNewerId(null);
+      return;
+    }
+    void flowJson(`/api/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active_dataset_id: nextId }),
+    })
+      .then(() => {
         setPendingVars(null);
         setConfirmNewerId(null);
-        return;
-      }
-      void flowJson(`/api/projects/${projectId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ active_dataset_id: datasetId }),
+        onCoded?.();
       })
-        .then(() => {
-          setPendingVars(null);
-          setConfirmNewerId(null);
-          onCoded?.();
-        })
-        .catch(err => {
-          setError(err instanceof Error ? err.message : 'Could not switch dataset');
-        });
-    },
-    [onUseNewer, onCoded, projectId]
-  );
+      .catch(err => setError(err instanceof Error ? err.message : 'Could not switch dataset'));
+  };
 
   const interviewCount = page?.interview_count ?? 0;
   const codes = page?.codes || [];
@@ -134,7 +140,11 @@ export function InterviewCodeCountsPanel({
           onConfirm={nextId => switchToNewer(nextId)}
         />
       ) : null}
-      {codes.length ? (
+      {page == null && !error ? (
+        <p className="flow-muted" data-testid="interview-code-counts-loading">
+          Loading interview codes…
+        </p>
+      ) : codes.length ? (
         <ul className="interview-code-counts-list">
           {codes.map(row => (
             <li key={row.label || 'code'}>
@@ -148,6 +158,11 @@ export function InterviewCodeCountsPanel({
       ) : (
         <p className="flow-muted">No interview codes yet.</p>
       )}
+      {canEdit && locked === false ? (
+        <p className="flow-muted" data-testid="interview-code-lock-hint">
+          {LOCK_HINT}
+        </p>
+      ) : null}
       {canEdit ? (
         <Button
           className="flow-btn primary"
@@ -159,16 +174,12 @@ export function InterviewCodeCountsPanel({
             setProgress('Starting interview coding');
             setPendingVars(null);
             setConfirmNewerId(null);
-            void runCodeWithFrameAndWait(projectId, {
-              onProgress: setProgress,
-            })
+            void runCodeWithFrameAndWait(projectId, { onProgress: setProgress })
               .then(result => {
                 setCoding(false);
                 setProgress('');
-                // Prefer the job's fresh person-once counts so the panel never
-                // keeps the previous run's numbers (QA 13 Dec 02:30).
                 const freshCodes = Array.isArray(result.codes) ? result.codes : null;
-                if (freshCodes && freshCodes.length) {
+                if (freshCodes?.length) {
                   setPage({
                     interview_count: Number(result.interview_count) || 0,
                     codes: freshCodes as InterviewCodeCount[],
@@ -181,12 +192,74 @@ export function InterviewCodeCountsPanel({
               .catch(err => {
                 setCoding(false);
                 setProgress('');
-                setError(err instanceof Error ? err.message : 'Could not code interviews');
+                const message = err instanceof Error ? err.message : 'Could not code interviews';
+                setError(/lock a shared codeframe/i.test(message) ? LOCK_HINT : message);
               });
           }}
         >
           {coding ? 'Coding…' : 'Code with project frame'}
         </Button>
+      ) : null}
+      {canEdit && codes.length > 1 ? (
+        <Button
+          className="flow-btn"
+          type="button"
+          data-testid="interview-merge-codes"
+          onClick={() => setMergeSource(String(codes[0]?.label || ''))}
+        >
+          Merge codes
+        </Button>
+      ) : null}
+      {canEdit ? (
+        <Button
+          className="flow-btn"
+          type="button"
+          data-testid="interview-edit-code-frame"
+          onClick={() => {
+            const query = datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : '';
+            void flowJson<{ frames?: Array<{ dataset_id?: string; code_column?: string }> }>(
+              `/api/projects/${projectId}/frame-versions/open-end-frames${query}`
+            ).then(body => {
+              const frame = (body.frames || [])[0];
+              const column = String(frame?.code_column || '').trim();
+              const ds = String(frame?.dataset_id || datasetId || '').trim();
+              if (!column || !ds) {
+                setError('Save a survey themes column before editing the code frame.');
+                return;
+              }
+              setFrameDataset(ds);
+              setFrameColumn(column);
+              setFrameOpen(true);
+            });
+          }}
+        >
+          Edit code frame
+        </Button>
+      ) : null}
+      {mergeSource ? (
+        <MergeCodeDialog
+          open
+          onOpenChange={open => {
+            if (!open) setMergeSource('');
+          }}
+          projectId={projectId}
+          sourceCode={mergeSource}
+          datasetId={datasetId || undefined}
+          onMerged={() => {
+            setMergeSource('');
+            load();
+            onCoded?.();
+          }}
+        />
+      ) : null}
+      {frameOpen && frameColumn ? (
+        <CodeframeRefinePanel
+          open
+          onOpenChange={setFrameOpen}
+          datasetId={frameDataset}
+          codeColumn={frameColumn}
+          title="Shared code frame"
+        />
       ) : null}
     </div>
   );

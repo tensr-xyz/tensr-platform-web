@@ -124,7 +124,6 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Mark low-confidence and corrected spans for the L2 transcript review view. */
 export function renderQualityHtml(
   text: string,
   opts: { lowWords?: string[]; fixedPhrases?: string[] }

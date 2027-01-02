@@ -85,7 +85,6 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
   });
 
   it('lists every participant when the map has more than eight rows', () => {
-    // Fails if: Pseudonyms panel only shows the first 8 and hides the rest.
     const participants = Array.from({ length: 12 }, (_, i) => ({
       real_name: `Person ${String.fromCharCode(65 + i)} Sample`,
       pseudonym: `P${String(i + 1).padStart(2, '0')}`,
@@ -107,8 +106,6 @@ describe('TEN-302 C6 interviews privacy panel (I5)', () => {
   });
 
   it('shows empty copy only when the payload has no participants', () => {
-    // Fails if: Pseudonyms panel says empty copy while speakers are labelled —
-    // that bug is empty API payload; UI must still list rows when API returns them.
     const { rerender } = render(
       <InterviewsPrivacyPanel privacy={defaultPrivacyPayload()} onToggle={() => undefined} />
     );

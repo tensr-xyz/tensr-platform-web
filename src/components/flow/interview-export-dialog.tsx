@@ -1,8 +1,5 @@
 'use client';
 
-/**
- * I13 · Export interviews (TEN-307 C94). Pseudonyms on; coded passages + quote deck.
- */
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -83,7 +80,6 @@ export function InterviewExportDialog({
     setBusy(true);
     setError(null);
     try {
-      // The export route starts a file job and returns the job, never the spreadsheet.
       const started = await flowJson<DatasetJob>(`/api/projects/${projectId}/interviews/export`, {
         method: 'POST',
         body: JSON.stringify({ kinds }),

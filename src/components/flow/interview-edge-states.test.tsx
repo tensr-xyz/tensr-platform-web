@@ -183,8 +183,6 @@ describe('EmptyInterviewsState (K1)', () => {
       />
     );
     const upload = screen.getByRole('button', { name: /Upload/i });
-    // Shared Button base uses whitespace-nowrap + h-9; empty cards must override both
-    // so the format line wraps (Paper K1: whiteSpace pre-wrap, card height 85).
     expect(upload.className).toMatch(/whitespace-normal/);
     expect(upload.className.split(/\s+/)).toEqual(
       expect.arrayContaining([expect.stringMatching(/^!?whitespace-normal$/)])
@@ -210,7 +208,6 @@ describe('EmptyInterviewsState (K1)', () => {
             style?.wordBreak === 'break-word' ||
             css.includes('overflow-wrap: anywhere') ||
             css.includes('word-break: break-word'));
-        // Wrapped format lines stay inside the 120px Paper text slot.
         return wraps ? 118 : formatBody.length * 7;
       },
     });

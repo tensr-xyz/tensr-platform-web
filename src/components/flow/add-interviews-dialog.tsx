@@ -140,7 +140,6 @@ export function interviewFooterSummary(rows: InterviewUploadRow[]): string {
   return parts.join(' · ');
 }
 
-/** Paper Q1 · Sources · Add interviews — upload table with speakers found + status. */
 export function AddInterviewsDialog({
   projectId,
   open,
@@ -190,7 +189,6 @@ export function AddInterviewsDialog({
   };
 
   const close = (next: boolean) => {
-    // Nested Check speakers must not dismiss Add interviews (drafts + links stay).
     if (!next && speakerCheck) return;
     if (!next) reset();
     onOpenChange(next);
@@ -303,7 +301,6 @@ export function AddInterviewsDialog({
         message?: string;
       };
       setSheetMessage(payload.message || `Linked ${payload.linked_count ?? 0} participants.`);
-      // Refresh rows from the server list so matched cells update.
       const listed = await flowFetch(`/api/projects/${projectId}/interviews`);
       if (listed.ok) {
         const bodyList = (await listed.json()) as { interviews?: InterviewUploadRow[] };
@@ -553,7 +550,6 @@ export function AddInterviewsDialog({
               accept={ACCEPT}
               aria-label="Choose interview files"
               onChange={event => {
-                // Copy before clearing: input.value = '' empties the live FileList.
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
                 if (files.length) void uploadFiles(files);

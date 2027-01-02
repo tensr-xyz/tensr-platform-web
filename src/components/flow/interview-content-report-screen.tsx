@@ -99,7 +99,6 @@ export type ReportListItem = {
   interview_count?: number;
 };
 
-/** Visible who-chips: show up to 5 names then +N (J9). */
 export function visiblePeople(
   people: ReportPerson[] | undefined,
   limit = 5

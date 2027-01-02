@@ -1,10 +1,6 @@
-/** Poll a TEN-303 C8 code-with-frame job until complete (API Gateway 29s escape). */
-
 import { flowJson } from '@/lib/flow-api';
 
-/** QA 12 Dec: ~1 poll/s never finished usefully; poll every 3–5 s. */
 const POLL_MS = 4000;
-/** ~10 minutes at 4 s — coding 12 interviews on the 180s worker. */
 const POLL_LIMIT = 150;
 
 export type InterviewCodeWithFrameJob = {
@@ -82,10 +78,6 @@ export async function waitForInterviewCodeWithFrameJob(
   return null;
 }
 
-/**
- * POST code-with-frame. When the gateway returns a pending job, poll until
- * coding finishes (or failed / timed out with a clear reason).
- */
 export async function runCodeWithFrameAndWait(
   projectId: string,
   opts?: {
@@ -141,8 +133,6 @@ export async function runCodeWithFrameAndWait(
     let result =
       (job.result as Record<string, unknown> | undefined) ||
       ({ ok: true, job_id: jobId } as Record<string, unknown>);
-    // Complete lands before materialize finishes; one follow-up fetch picks up
-    // Use-newer vars without leaving the panel stuck on Coding….
     const vars = result.respondent_variables;
     const hasVars =
       vars &&

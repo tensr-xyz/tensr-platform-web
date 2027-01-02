@@ -37,7 +37,6 @@ export type MergeCodePreview = {
   back_code_survey?: boolean;
 };
 
-/** K2 · Merge code dialog (TEN-303 C98). Themes / code-frame → Merge. */
 export function MergeCodeDialog({
   open,
   onOpenChange,

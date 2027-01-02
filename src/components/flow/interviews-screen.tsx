@@ -116,13 +116,10 @@ export type InterviewRow = {
   status?: string;
   transcription_job_id?: string;
   speakers_found?: number;
-  /** Participant-quality reason keys or labels from the API list payload. */
   quality_reasons?: string[];
-  /** Optional pre-mapped labels when the API stamps them. */
   quality_labels?: string[];
 };
 
-/** Known C95 / participant_quality reason keys → rail labels. */
 const QUALITY_REASON_LABELS: Record<string, string> = {
   low_effort: 'One-word or low-effort answers',
   off_topic: 'Off-topic answers',
@@ -134,7 +131,6 @@ const QUALITY_REASON_LABELS: Record<string, string> = {
   survey_speeder: 'Speeder in the survey',
 };
 
-/** Map quality reason keys (or pass through labels) for the Interviews rail. */
 export function qualityLabelsForInterview(reasons: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -171,7 +167,6 @@ export function interviewListLabel(row: InterviewRow): string {
   return row.display_label || row.pseudonym || row.filename || row.id;
 }
 
-/** Heading shown on the open interview. Prefer the P-code so a file stem cannot show a name. */
 export function interviewHeading(row: InterviewRow): string {
   if (row.display_label || row.pseudonym) return interviewListLabel(row);
   return (row.filename || 'Transcript').replace(/\.[^.]+$/, '');
@@ -186,7 +181,6 @@ export function InterviewsScreen({
 }: {
   projectId: string;
   datasetId?: string | null;
-  /** False for Can ask / viewers — they read with pseudonyms, never edit codes. */
   canEdit?: boolean;
   guideText?: string;
   onAskInChat?: (prompt: string) => void;
@@ -261,8 +255,6 @@ export function InterviewsScreen({
     if (searchParams?.get('section') === 'markets') setSection('markets');
   }, [searchParams]);
 
-  // TEN-305 C16: deep-link from a checked quote → transcript at that passage.
-  // TEN-305 C47: ?view=quote-finder opens the Quote Finder tab.
   useEffect(() => {
     const interviewParam = searchParams?.get('interview') || '';
     const passageParam = searchParams?.get('passage') || '';
@@ -409,7 +401,6 @@ export function InterviewsScreen({
     void flowJson<{ market_count?: number }>(`/api/projects/${projectId}/markets`)
       .then(page => setMarketCount(page.market_count || 0))
       .catch(() => setMarketCount(0));
-    // Reload when theme or Age band filter changes. load closes over projectId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
 
@@ -426,7 +417,6 @@ export function InterviewsScreen({
     return () => {
       stop();
     };
-    // Reload the list when another editor changes a speaker or a code.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, theme, ageBand]);
 
@@ -456,7 +446,6 @@ export function InterviewsScreen({
     if (guideTextProp.trim()) return;
     let cancelled = false;
     void (async () => {
-      // Prefer the project discussion guide (Details upload) over grid paste text.
       const discussion = await flowJson<{
         guide?: {
           sections?: {
@@ -518,8 +507,6 @@ export function InterviewsScreen({
       setSummaryLoading(false);
       return;
     }
-    // Always hit the summary route: empty guide_text still resolves the
-    // project's uploaded discussion guide on the API (QA 12 Dec C19).
     let cancelled = false;
     setSummaryLoading(true);
     void flowJson<{ summary?: InterviewSummary | null; guide_missing?: boolean }>(
@@ -571,8 +558,6 @@ export function InterviewsScreen({
     }
     let cancelled = false;
     setPassages(null);
-    // Bulk load keeps every turn's text even when a later Lambda lost /tmp parquet
-    // (TEN-302 C29). Fall back to per-passage GETs only if the list route is old.
     void flowJson<{ passages?: Passage[] }>(
       `/api/projects/${projectId}/interviews/${selected.id}/passages`
     )
@@ -617,8 +602,6 @@ export function InterviewsScreen({
       selected.status === 'transcribing' ||
       selected.status === 'needs_transcription' ||
       Boolean(selected.transcription_job_id);
-    // The interview row can be Ready while the job record is still on Translate 92%.
-    // Prefer the interview status so the live view matches a reload (TEN-302 C5).
     if (selected.status === 'ready') {
       setTxProgress(current =>
         current && current.status !== 'complete'
@@ -649,8 +632,6 @@ export function InterviewsScreen({
         .catch(() => {
           /* keep last progress */
         });
-      // Refresh the interview list so a finished job updates the live view
-      // even when /transcription is still reporting an earlier phase.
       load();
     };
     poll();
@@ -730,7 +711,15 @@ export function InterviewsScreen({
     if (typeof payload.y === 'number') setGridY(payload.y);
     else if (typeof payload.interview_count === 'number') setGridY(payload.interview_count);
     if (payload.transcription) setTxProgress(payload.transcription);
-    if (payload.interview?.id) setSelectedId(payload.interview.id);
+    if (payload.interview?.id) {
+      setSelectedId(payload.interview.id);
+      setRows(current => {
+        const next = payload.interview as InterviewRow;
+        if (!current) return [next];
+        if (current.some(row => row.id === next.id)) return current;
+        return [...current, next];
+      });
+    }
   };
 
   const upload = (file: File) => {
@@ -760,8 +749,6 @@ export function InterviewsScreen({
       .finally(() => setUploading(false));
   };
 
-  // K1 · When things go wrong lives in the side panel only. Centre inline cards
-  // keep upload/local failures — never paint no_survey_match twice (TEN-301 C96).
   const visibleFailures = [...edgeFailures, ...localFailures].filter(
     failure => !dismissedKinds.has(failure.kind) && failure.kind !== 'no_survey_match'
   );
@@ -1325,8 +1312,6 @@ export function InterviewsScreen({
             projectId={projectId}
             onYChange={y => {
               setGridY(y);
-              // Same path as delete: refresh the interview list so removed people
-              // drop out of the aside immediately (QA 13 Dec: list/y only changed on reload).
               load();
             }}
           />
@@ -1334,7 +1319,13 @@ export function InterviewsScreen({
           <InterviewCheckSample
             projectId={projectId}
             open
+            refreshKey={frameTick}
             onClose={() => setMainView('transcript')}
+            onSaved={() => {
+              setAuditTick(value => value + 1);
+              setFrameTick(value => value + 1);
+              load();
+            }}
             onOpenPassage={(sourceId, pid) => {
               setSelectedId(sourceId);
               setPassageId(pid);
@@ -1558,6 +1549,7 @@ export function InterviewsScreen({
         <SidePanel id="interviews" defaultWidth={320} className="interviews-side">
           <InterviewCodeCountsPanel
             projectId={projectId}
+            datasetId={datasetId}
             refreshKey={frameTick}
             canEdit={canEdit}
             onCoded={() => {

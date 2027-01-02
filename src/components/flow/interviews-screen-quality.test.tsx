@@ -185,8 +185,6 @@ describe('InterviewsScreen participant quality y refresh (C95)', () => {
       expect(interviewGetsAfter).toBeGreaterThan(interviewGetsBefore);
     });
 
-    // Aside drops the removed person while still on the quality view
-    // (quality table still shows the Bot Pattern label).
     await waitFor(() => {
       const asideNames = Array.from(document.querySelectorAll('.interviews-item-name')).map(
         node => node.textContent || ''
@@ -200,7 +198,6 @@ describe('InterviewsScreen participant quality y refresh (C95)', () => {
       expect(screen.getByTestId('interview-grid-y').textContent).toMatch(/y = 3/);
     });
 
-    // Restore: quality → Restore → list and y return to 4.
     fireEvent.click(screen.getByTestId('interviews-participant-quality-tab'));
     await waitFor(() => expect(screen.getByText('Restore')).toBeInTheDocument());
     fireEvent.click(screen.getByText('Restore'));

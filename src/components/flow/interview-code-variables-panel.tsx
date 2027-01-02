@@ -24,7 +24,6 @@ type InterviewCodeVariablesPayload = {
   message?: string;
 };
 
-/** I6 · Tables: interview codes as banner 0/1 variables on the linked survey. */
 export function InterviewCodeVariablesPanel({
   projectId,
   activeDatasetId,

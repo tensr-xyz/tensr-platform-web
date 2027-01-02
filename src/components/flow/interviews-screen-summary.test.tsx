@@ -79,7 +79,6 @@ function mockApis(opts: {
     }
     if (url.includes('/summary') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body || '{}')) as { guide_text?: string };
-      // Route must work even when the client sends an empty paste.
       expect(typeof body.guide_text).toBe('string');
       if (!opts.guideSections && !(body.guide_text || '').trim()) {
         return { summary: null, guide_missing: true };

@@ -41,7 +41,6 @@ export const DEFAULT_EMPTY_INTERVIEWS_EDGE: EmptyInterviewsEdge = {
   hint: 'No guide yet? Add one in Details so answers follow your questions',
 };
 
-/** K1 bad-file card — same wording as the API unsupported_file_edge helper. */
 export function unsupportedFileEdge(filename: string): InterviewEdgeFailure {
   const name = (filename || 'This file').split(/[/\\]/).pop() || 'This file';
   return {
@@ -54,7 +53,6 @@ export function unsupportedFileEdge(filename: string): InterviewEdgeFailure {
   };
 }
 
-/** K1 bad-file card — same wording as the API unreadable_file_edge helper. */
 export function unreadableFileEdge(filename: string): InterviewEdgeFailure {
   const name = (filename || 'This file').split(/[/\\]/).pop() || 'This file';
   return {
@@ -67,7 +65,6 @@ export function unreadableFileEdge(filename: string): InterviewEdgeFailure {
   };
 }
 
-/** K1 no-survey-match card — same wording as the API no_survey_match_edge helper. */
 export function noSurveyMatchEdge(unmatchedCount: number): InterviewEdgeFailure | null {
   const count = Math.max(0, Math.floor(unmatchedCount || 0));
   if (count <= 0) return null;
@@ -124,7 +121,6 @@ export function parseInterviewUploadError(
   return null;
 }
 
-/** Visible placeholder while GET /interviews is in flight (QA: no blank tab). */
 export function InterviewsLoadingState() {
   return (
     <div
@@ -147,7 +143,6 @@ export function InterviewsLoadingState() {
   );
 }
 
-/** Paper K1 · empty Interviews tab. */
 export function EmptyInterviewsState({
   edge,
   onUpload,
@@ -156,7 +151,6 @@ export function EmptyInterviewsState({
   onUpload: () => void;
 }) {
   const copy = edge?.kind === 'empty_interviews' ? edge : DEFAULT_EMPTY_INTERVIEWS_EDGE;
-  // Fieldwork record/Zoom cards are out of TEN-298 scope even if an older API sends them.
   const rawCards = copy.cards?.length ? copy.cards : DEFAULT_EMPTY_INTERVIEWS_EDGE.cards;
   const cards = (rawCards || []).filter(card => card.id !== 'record');
 
@@ -196,7 +190,6 @@ export function EmptyInterviewsState({
   );
 }
 
-/** Paper K1 · When things go wrong failure cards. */
 export function InterviewEdgeFailures({
   failures,
   onAction,

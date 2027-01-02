@@ -56,7 +56,6 @@ export type GuideSectionInput = {
   objectives?: string[];
 };
 
-/** Turn a stored discussion-guide payload into pasteable markdown for summaries. */
 export function guideMarkdownFromSections(
   sections: GuideSectionInput[] | undefined | null
 ): string {
@@ -88,7 +87,6 @@ type Props = {
   summary: InterviewSummary | null;
   loading?: boolean;
   error?: string | null;
-  /** True when the project already has an uploaded discussion guide (Details). */
   hasGuide?: boolean;
   guideText?: string;
   onGuideTextChange?: (value: string) => void;
@@ -97,14 +95,12 @@ type Props = {
   onRetrySummary?: () => void;
 };
 
-/** Pick the active side tab label the way I2 names them. */
 export function sideTabLabel(tab: SideTab): string {
   if (tab === 'qa') return 'Q&A by guide';
   if (tab === 'codes') return 'Codes';
   return 'Summary';
 }
 
-/** Format a section heading as "1 · Warm-up". */
 export function sectionHeading(section: SummarySection): string {
   const number = section.number != null ? `${section.number} · ` : '';
   return `${number}${section.title}`.trim();
@@ -268,7 +264,6 @@ export function InterviewSummaryPanel({
   );
 }
 
-/** Lead card under the transcript (I2 "Agent summary of this interview"). */
 export function InterviewSummaryLead({
   lead,
   hasGuide = false,
@@ -276,7 +271,6 @@ export function InterviewSummaryLead({
   onRetry,
 }: {
   lead?: string | null;
-  /** When true, never ask the user to add a guide (Details already has one). */
   hasGuide?: boolean;
   loading?: boolean;
   onRetry?: () => void;

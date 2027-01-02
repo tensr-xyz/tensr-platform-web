@@ -91,7 +91,9 @@ export function InterviewUncodedPanel({
 
       <div className="interview-uncoded-section">
         <span className="interview-uncoded-muted">Suggested new codes</span>
-        {suggestions.length ? (
+        {page == null && !error ? (
+          <p className="flow-muted">Loading suggestions…</p>
+        ) : suggestions.length ? (
           <ul className="interview-uncoded-suggestions">
             {suggestions.map(row => (
               <li key={row.label}>

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { flowJson } from '@/lib/flow-api';
 import './also-in-interviews.css';
 
-/** 4g Themes evidence: “Also in interviews x of N” for the selected code label. */
 export function AlsoInInterviews({
   projectId,
   codeLabel,

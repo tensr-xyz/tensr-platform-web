@@ -4,7 +4,6 @@ import { cn } from '@/utils';
 
 import './interviews-transcribe.css';
 
-/** Beat atom Button `inline-flex` / `whitespace-nowrap` so dual columns stay on one row (C29). */
 const SIDE_BY_SIDE_ROW =
   'interviews-side-by-side-row grid h-auto min-h-0 items-start justify-items-stretch whitespace-normal text-left';
 
@@ -44,11 +43,6 @@ export function isEnglishLanguageCode(code?: string | null): boolean {
   return raw === 'en' || raw === 'eng' || raw === 'english';
 }
 
-/**
- * Offer Side by side / "English · machine translated" only when the source
- * language differs from English (target). Mirrored English text_en is not a
- * translation (QA 13 Dec C29/C5).
- */
 export function offersMachineTranslation(
   language?: string | null,
   passages?: Array<{ text?: string; text_en?: string | null }>

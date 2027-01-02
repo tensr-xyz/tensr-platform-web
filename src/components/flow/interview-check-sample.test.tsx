@@ -111,7 +111,6 @@ describe('InterviewCheckSample (I8 / TEN-303 C11)', () => {
   });
 
   it('shows κ not defined when agreement band says only one code', async () => {
-    // Fails if (C11): single-code sample still shows κ 1.00 · good enough to report.
     flowJson
       .mockResolvedValueOnce({
         sample_id: 's-one',

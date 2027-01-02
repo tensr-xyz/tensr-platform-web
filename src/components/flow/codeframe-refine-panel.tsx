@@ -52,10 +52,6 @@ type FrameTreeResponse = {
   finalised_index?: number | null;
 };
 
-/**
- * M1 · Codeframe criteria + refine (C79) + iteration bar (C80).
- * Themes → Edit code frame.
- */
 export function CodeframeRefinePanel({
   open,
   onOpenChange,
@@ -222,7 +218,7 @@ export function CodeframeRefinePanel({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="codeframe-refine-dialog max-w-5xl">
+      <DialogContent className="codeframe-refine-dialog max-h-[92vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Code frame</DialogTitle>
           <DialogDescription>

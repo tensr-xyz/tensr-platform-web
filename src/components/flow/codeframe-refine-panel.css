@@ -1,3 +1,10 @@
+.codeframe-refine-dialog {
+  top: 4vh;
+  transform: translate(-50%, 0);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
 .codeframe-refine {
   display: flex;
   flex-direction: column;

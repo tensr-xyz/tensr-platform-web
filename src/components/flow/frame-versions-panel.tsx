@@ -51,10 +51,6 @@ function statusLabel(row: FrameVersion): string {
   return version;
 }
 
-/**
- * I9 · Frame versions (locked frame). Lives beside Coding history on Interviews.
- * When none is locked yet, offers import / draft / reuse so "Code with project frame" can start.
- */
 export function FrameVersionsPanel({
   projectId,
   frameKey,
@@ -65,7 +61,6 @@ export function FrameVersionsPanel({
   projectId: string;
   frameKey?: string;
   refreshKey?: number;
-  /** Optional codes to lock when the panel offers Lock (tests / parent supply). */
   onLock?: () => Promise<void> | void;
   onLocked?: () => void;
 }) {

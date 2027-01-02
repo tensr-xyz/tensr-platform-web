@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import './sources-interviews.css';
 
-/** Paper Q0 · Connected card for interviews (does not count as a dataset). */
 export function SourcesInterviewsConnectedCard({
   projectId,
   count,
@@ -40,7 +39,6 @@ export function SourcesInterviewsConnectedCard({
   );
 }
 
-/** Paper Q0 · Connect a source tile. */
 export function SourcesInterviewsConnectTile({ onOpen }: { onOpen: () => void }) {
   return (
     <Button

@@ -51,20 +51,20 @@ function confidenceLabel(confidence: number | null | undefined): string {
   return ` · confidence ${confidence.toFixed(2)}${low}`;
 }
 
-/**
- * I8 · Interviews · Check 10% — seeded sample with agreement % and Cohen's κ.
- * Fits into the Interviews main pane (toolbar toggle), not a new page.
- */
 export function InterviewCheckSample({
   projectId,
   open,
   onClose,
   onOpenPassage,
+  onSaved,
+  refreshKey = 0,
 }: {
   projectId: string;
   open: boolean;
   onClose?: () => void;
   onOpenPassage?: (sourceId: string, passageId: string) => void;
+  onSaved?: () => void;
+  refreshKey?: number;
 }) {
   const [sample, setSample] = useState<CheckSamplePayload | null>(null);
   const [agreement, setAgreement] = useState<AgreementPayload | null>(null);
@@ -106,7 +106,7 @@ export function InterviewCheckSample({
 
   useEffect(() => {
     if (open) load();
-  }, [open, load]);
+  }, [open, load, refreshKey]);
 
   const passages = sample?.passages || [];
   const current = passages[index] || null;
@@ -150,6 +150,7 @@ export function InterviewCheckSample({
           return { ...prev, passages: next };
         });
         setEditing(false);
+        onSaved?.();
         if (index < passages.length - 1) setIndex(index + 1);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not save hand codes');
@@ -157,7 +158,7 @@ export function InterviewCheckSample({
         setBusy(false);
       }
     },
-    [sample, current, picked, projectId, index, passages.length]
+    [sample, current, picked, projectId, index, passages.length, onSaved]
   );
 
   if (!open) return null;
@@ -187,7 +188,7 @@ export function InterviewCheckSample({
           </div>
 
           {error ? <p className="flow-error">{error}</p> : null}
-          {busy && !current ? <p className="interview-check-muted">Drawing sample…</p> : null}
+          {busy && !current ? <p className="interview-check-muted">Loading check sample…</p> : null}
 
           {current ? (
             <div className="interview-check-card" data-testid="interview-check-card">

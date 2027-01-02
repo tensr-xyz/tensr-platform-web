@@ -119,7 +119,6 @@ export type RowPanel = {
   }[];
 };
 
-/** M3 cell-state label shown in the grid (matches API display strings). */
 export function cellStateLabel(state: string | undefined): string {
   switch ((state || '').toLowerCase()) {
     case 'failed':
@@ -269,7 +268,6 @@ export function columnTypeLabel(column: GridColumn): string {
   if (type === 'quotes_only') {
     return sectionBit ? `Quotes only · ${sectionBit}` : 'Quotes only';
   }
-  // C14 / I10: Summary is the user-facing name for synthesis columns.
   return sectionBit ? `Summary · ${sectionBit}` : 'Summary';
 }
 
@@ -284,7 +282,6 @@ export function cellShowsSurveyBeside(cell: GridCellView | undefined): string {
   return (cell?.survey_display || '').trim();
 }
 
-/** True when every passage citation stays inside the declared section scope. */
 export function citationsStayInSection(
   citations: GridChatMessage['citations'] | undefined,
   sectionId: string | undefined
