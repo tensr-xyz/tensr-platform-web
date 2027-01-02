@@ -50,14 +50,8 @@ export function marketPaletteActions(selectedCount: number): Array<{
 }> {
   const n = Math.max(0, selectedCount);
   return [
-    {
-      name: BULK_TRANSLATE_LABEL,
-      hint: n ? `${n} files` : 'Selected interviews',
-    },
-    {
-      name: BULK_TRANSCRIBE_LABEL,
-      hint: n ? `${n} media files` : 'Selected media',
-    },
+    { name: BULK_TRANSLATE_LABEL, hint: n ? `${n} files` : 'Selected interviews' },
+    { name: BULK_TRANSCRIBE_LABEL, hint: n ? `${n} media files` : 'Selected media' },
   ];
 }
 
@@ -187,21 +181,15 @@ export function InterviewsMarketsPanel({
     setBusy(true);
     setError(null);
     try {
-      if (name === BULK_TRANSLATE_LABEL) {
-        if (onBulkTranslate) await onBulkTranslate(selectedIds);
+      const translate = name === BULK_TRANSLATE_LABEL;
+      if (translate || name === BULK_TRANSCRIBE_LABEL) {
+        const handler = translate ? onBulkTranslate : onBulkTranscribe;
+        if (handler) await handler(selectedIds);
         else {
-          await flowJson(`/api/projects/${projectId}/markets/bulk-translate`, {
-            method: 'POST',
-            body: JSON.stringify({ source_ids: selectedIds }),
-          });
-        }
-      } else if (name === BULK_TRANSCRIBE_LABEL) {
-        if (onBulkTranscribe) await onBulkTranscribe(selectedIds);
-        else {
-          await flowJson(`/api/projects/${projectId}/markets/bulk-transcribe`, {
-            method: 'POST',
-            body: JSON.stringify({ source_ids: selectedIds }),
-          });
+          await flowJson(
+            `/api/projects/${projectId}/markets/bulk-${translate ? 'translate' : 'transcribe'}`,
+            { method: 'POST', body: JSON.stringify({ source_ids: selectedIds }) }
+          );
         }
       }
       load();

@@ -27,28 +27,22 @@ const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
 const mockedSave = saveBlobFile as jest.MockedFunction<typeof saveBlobFile>;
 
 const passages = [
-  {
-    passage_id: 'p1',
-    speaker: 'Sarah · Researcher',
-    start: '00:21:52',
-    end: '00:22:16',
-    text: 'And what happened the last time you switched?',
-  },
-  {
-    passage_id: 'p2',
-    speaker: 'Tom · Participant',
-    start: '00:22:17',
-    end: '00:22:48',
-    text: 'I’d switch if it was simple. And the octopus app said something different.',
-  },
-  {
-    passage_id: 'p3',
-    speaker: 'Sarah · Researcher',
-    start: '00:22:49',
-    end: '00:23:01',
-    text: 'Would a fixed price change that?',
-  },
-];
+  [
+    'p1',
+    'Sarah · Researcher',
+    '00:21:52',
+    '00:22:16',
+    'And what happened the last time you switched?',
+  ],
+  [
+    'p2',
+    'Tom · Participant',
+    '00:22:17',
+    '00:22:48',
+    'I’d switch if it was simple. And the octopus app said something different.',
+  ],
+  ['p3', 'Sarah · Researcher', '00:22:49', '00:23:01', 'Would a fixed price change that?'],
+].map(([passage_id, speaker, start, end, text]) => ({ passage_id, speaker, start, end, text }));
 
 describe('TEN-302 C29 transcript editor (J11)', () => {
   beforeEach(() => {
@@ -74,28 +68,16 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
           scrub: {
             duration_seconds: 2284,
             segments: [
-              {
-                title: '1 Warm up',
-                start_frac: 0,
-                end_frac: 0.2,
-                start_seconds: 0,
-                passage_ids: ['p1'],
-              },
-              {
-                title: '2 Bills',
-                start_frac: 0.2,
-                end_frac: 0.5,
-                start_seconds: 1300,
-                passage_ids: ['p2'],
-              },
-              {
-                title: '3 Concepts',
-                start_frac: 0.5,
-                end_frac: 1,
-                start_seconds: 1600,
-                passage_ids: ['p3'],
-              },
-            ],
+              ['1 Warm up', 0, 0.2, 0, 'p1'],
+              ['2 Bills', 0.2, 0.5, 1300, 'p2'],
+              ['3 Concepts', 0.5, 1, 1600, 'p3'],
+            ].map(([title, start_frac, end_frac, start_seconds, passage_id]) => ({
+              title,
+              start_frac,
+              end_frac,
+              start_seconds,
+              passage_ids: [passage_id],
+            })),
           },
           speakers: ['Sarah · Researcher', 'Tom · Participant'],
         };
@@ -231,25 +213,17 @@ describe('TEN-302 C63 transcript quality (L2)', () => {
           ],
           low_confidence_count: 2,
           corrections: [
-            {
-              id: 'c1',
-              kind: 'keyterm',
-              before: 'north gate',
-              after: 'Northgate',
-              passage_id: 'p2',
-              clock: '08:19',
-              undone: false,
-            },
-            {
-              id: 'c2',
-              kind: 'acronym',
-              before: 'kilo watt hours',
-              after: 'kWh',
-              passage_id: 'p2',
-              clock: '08:19',
-              undone: false,
-            },
-          ],
+            ['c1', 'keyterm', 'north gate', 'Northgate'],
+            ['c2', 'acronym', 'kilo watt hours', 'kWh'],
+          ].map(([id, kind, before, after]) => ({
+            id,
+            kind,
+            before,
+            after,
+            passage_id: 'p2',
+            clock: '08:19',
+            undone: false,
+          })),
           correction_count: 2,
           keyterms: ['Northgate', 'kWh'],
         };

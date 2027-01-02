@@ -51,6 +51,62 @@ jest.mock('@/components/ui/select', () => ({
   ),
 }));
 
+function interviewRow(
+  id: string,
+  filename: string,
+  extra: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    id,
+    filename,
+    passage_count: 1,
+    passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
+    speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
+    ...extra,
+  };
+}
+
+function listPage(interviews: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
+  return {
+    interviews,
+    themes: [],
+    count_label: `${interviews.length} of ${interviews.length} interviews`,
+    segment_values: { 'Age band': [] },
+    edge_failures: [],
+    ...extra,
+  };
+}
+
+function emptyEdge(hint: string, uploadBody = '.docx .txt') {
+  return {
+    kind: 'empty_interviews',
+    eyebrow: 'Interviews tab · no interviews yet',
+    title: 'Add interviews to sit next to your survey',
+    body: 'Upload transcripts or recordings.',
+    cards: [
+      { id: 'upload', title: 'Upload', body: uploadBody, enabled: true },
+      { id: 'import', title: 'Import', body: 'Later', enabled: false },
+    ],
+    hint,
+  };
+}
+
+function matchCard(count: number) {
+  return {
+    kind: 'no_survey_match',
+    tone: 'warn',
+    severity: 'warn',
+    title: `No survey respondents matched these ${count} people`,
+    body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
+    unmatched_count: count,
+    actions: [
+      { id: 'link_by_hand', label: 'Link by hand' },
+      { id: 'upload_sheet', label: 'Upload sheet' },
+      { id: 'leave_unlinked', label: 'Leave unlinked' },
+    ],
+  };
+}
+
 describe('interviews helpers', () => {
   it('lists the codes stored on a passage', () => {
     expect(
@@ -82,31 +138,25 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
 
   it('requests segment=Age band when the filter changes', async () => {
     flowJson.mockImplementation(async (path: string) => {
+      const young = {
+        id: 'iv-young',
+        filename: 'young.txt',
+        passage_count: 2,
+        passages_index: [],
+        segments_summary: '18-34',
+      };
+      const ages = { 'Age band': ['18-34', '35-54'] };
       if (String(path).includes('segment=')) {
         return {
-          interviews: [
-            {
-              id: 'iv-young',
-              filename: 'young.txt',
-              passage_count: 2,
-              passages_index: [],
-              segments_summary: '18-34',
-            },
-          ],
+          interviews: [young],
           themes: [],
           count_label: '1 of 2 interviews',
-          segment_values: { 'Age band': ['18-34', '35-54'] },
+          segment_values: ages,
         };
       }
       return {
         interviews: [
-          {
-            id: 'iv-young',
-            filename: 'young.txt',
-            passage_count: 2,
-            passages_index: [],
-            segments_summary: '18-34',
-          },
+          young,
           {
             id: 'iv-mid',
             filename: 'mid.txt',
@@ -117,7 +167,7 @@ describe('InterviewsScreen Age band filter (TEN-301 C4)', () => {
         ],
         themes: [],
         count_label: '2 of 2 interviews',
-        segment_values: { 'Age band': ['18-34', '35-54'] },
+        segment_values: ages,
       };
     });
 
@@ -263,22 +313,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
       themes: [],
       count_label: '0 of 0 interviews',
       segment_values: { 'Age band': [] },
-      empty_edge: {
-        kind: 'empty_interviews',
-        eyebrow: 'Interviews tab · no interviews yet',
-        title: 'Add interviews to sit next to your survey',
-        body: 'Upload transcripts or recordings.',
-        cards: [
-          {
-            id: 'upload',
-            title: 'Upload',
-            body: '.docx .txt .vtt .srt, audio, video',
-            enabled: true,
-          },
-          { id: 'import', title: 'Import', body: 'Later', enabled: false },
-        ],
-        hint: 'No guide yet?',
-      },
+      empty_edge: emptyEdge('No guide yet?', '.docx .txt .vtt .srt, audio, video'),
       edge_failures: [],
     });
 
@@ -292,17 +327,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
       themes: [],
       count_label: '0 of 0 interviews',
       segment_values: { 'Age band': [] },
-      empty_edge: {
-        kind: 'empty_interviews',
-        eyebrow: 'Interviews tab · no interviews yet',
-        title: 'Add interviews to sit next to your survey',
-        body: 'Upload transcripts or recordings.',
-        cards: [
-          { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
-          { id: 'import', title: 'Import', body: 'Later', enabled: false },
-        ],
-        hint: 'No guide yet? Add one in Details so answers follow your questions',
-      },
+      empty_edge: emptyEdge('No guide yet? Add one in Details so answers follow your questions'),
       edge_failures: [],
     });
 
@@ -374,17 +399,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
       themes: [],
       count_label: '0 of 0 interviews',
       segment_values: { 'Age band': [] },
-      empty_edge: {
-        kind: 'empty_interviews',
-        eyebrow: 'Interviews tab · no interviews yet',
-        title: 'Add interviews to sit next to your survey',
-        body: 'Upload transcripts or recordings.',
-        cards: [
-          { id: 'upload', title: 'Upload', body: '.docx .txt', enabled: true },
-          { id: 'import', title: 'Import', body: 'Later', enabled: false },
-        ],
-        hint: '',
-      },
+      empty_edge: emptyEdge(''),
       edge_failures: [],
     });
 
@@ -419,35 +434,10 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
           ],
         };
       }
-      return {
-        interviews: [
-          {
-            id: 'iv-1',
-            filename: 'solo.txt',
-            passage_count: 1,
-            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
-            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
-          },
-        ],
-        themes: [],
-        count_label: '1 of 1 interviews',
-        segment_values: { 'Age band': [] },
+      return listPage([interviewRow('iv-1', 'solo.txt')], {
         // Centre must not paint this even when GET /interviews still returns it.
-        edge_failures: [
-          {
-            kind: 'no_survey_match',
-            tone: 'warn',
-            title: 'No survey respondents matched these 4 people',
-            body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
-            unmatched_count: 4,
-            actions: [
-              { id: 'link_by_hand', label: 'Link by hand' },
-              { id: 'upload_sheet', label: 'Upload sheet' },
-              { id: 'leave_unlinked', label: 'Leave unlinked' },
-            ],
-          },
-        ],
-      };
+        edge_failures: [matchCard(4)],
+      });
     });
 
     render(<InterviewsScreen projectId="proj-unmatched" />);
@@ -484,34 +474,9 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
           passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
         };
       }
-      return {
-        interviews: [
-          {
-            id: 'iv-1',
-            filename: 'solo.txt',
-            passage_count: 1,
-            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
-            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
-          },
-        ],
-        themes: [],
-        count_label: '1 of 1 interviews',
-        segment_values: { 'Age band': [] },
-        edge_failures: [
-          {
-            kind: 'no_survey_match',
-            tone: 'warn',
-            title: 'No survey respondents matched these 3 people',
-            body: 'No IDs or emails in the files.',
-            unmatched_count: 3,
-            actions: [
-              { id: 'link_by_hand', label: 'Link by hand' },
-              { id: 'upload_sheet', label: 'Upload sheet' },
-              { id: 'leave_unlinked', label: 'Leave unlinked' },
-            ],
-          },
-        ],
-      };
+      return listPage([interviewRow('iv-1', 'solo.txt')], {
+        edge_failures: [{ ...matchCard(3), body: 'No IDs or emails in the files.' }],
+      });
     });
 
     render(<InterviewsScreen projectId="proj-leave-unlinked" />);
@@ -527,19 +492,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
 
   it('shows no_survey_match once (side When things go wrong), not centre + side (C96 QA)', async () => {
     // Fails if: GET /interviews edge_failures and GET …/edge-states both paint the card.
-    const matchCard = {
-      kind: 'no_survey_match',
-      tone: 'warn',
-      severity: 'warn',
-      title: 'No survey respondents matched these 6 people',
-      body: 'No IDs or emails in the files. Link them by hand, or upload a sheet of name → respondent ID.',
-      unmatched_count: 6,
-      actions: [
-        { id: 'link_by_hand', label: 'Link by hand' },
-        { id: 'upload_sheet', label: 'Upload sheet' },
-        { id: 'leave_unlinked', label: 'Leave unlinked' },
-      ],
-    };
+    const card = matchCard(6);
     flowJson.mockImplementation(async (path: string) => {
       const url = String(path);
       if (url.includes('/edge-states')) {
@@ -547,7 +500,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
           heading: 'When things go wrong',
           edge_states: [
             {
-              ...matchCard,
+              ...card,
               actions: ['Link by hand', 'Upload sheet', 'Leave unlinked'],
             },
           ],
@@ -558,21 +511,7 @@ describe('InterviewsScreen edge states (TEN-301 C96)', () => {
           passages: [{ passage_id: 'p1', speaker: 'Ava', text: 'Hi', start: '0:01' }],
         };
       }
-      return {
-        interviews: [
-          {
-            id: 'iv-1',
-            filename: 'solo.txt',
-            passage_count: 1,
-            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
-            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
-          },
-        ],
-        themes: [],
-        count_label: '1 of 1 interviews',
-        segment_values: { 'Age band': [] },
-        edge_failures: [matchCard],
-      };
+      return listPage([interviewRow('iv-1', 'solo.txt')], { edge_failures: [card] });
     });
 
     render(<InterviewsScreen projectId="proj-c96-once" />);
@@ -591,67 +530,30 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
 
   it('loads every turn from the bulk passages route with text visible', async () => {
     const bulkPassages = [
-      {
-        passage_id: 't1',
-        speaker: 'Host',
-        start: '0:01',
-        text: 'Opening question here',
-        text_en: 'Opening in English here',
-        section_index: 1,
-        section_title: 'Warm up',
-      },
-      {
-        passage_id: 't2',
-        speaker: 'Guest',
-        start: '0:02',
-        text: 'Answer about concept check',
-        text_en: 'Answer about the concept in English',
-        section_index: 3,
-        section_title: 'Concept check',
-      },
-      {
-        passage_id: 't3',
-        speaker: 'Host',
-        start: '0:03',
-        text: 'Follow-up stays visible',
-        text_en: 'Follow-up stays visible in English',
-      },
-      {
-        passage_id: 't4',
-        speaker: 'Guest',
-        start: '0:04',
-        text: 'Encore une reponse',
-        text_en: 'One more reply stays on screen',
-      },
-      {
-        passage_id: 't5',
-        speaker: 'Host',
-        start: '0:05',
-        text: 'Derniere question',
-        text_en: 'Last question stays on screen',
-      },
-      {
-        passage_id: 't6',
-        speaker: 'Guest',
-        start: '0:06',
-        text: 'Cloture',
-        text_en: 'Closing line stays on screen',
-      },
-      {
-        passage_id: 't7',
-        speaker: 'Host',
-        start: '0:07',
-        text: 'Merci',
-        text_en: 'Thanks stays on screen',
-      },
-      {
-        passage_id: 't8',
-        speaker: 'Guest',
-        start: '0:08',
-        text: 'Au revoir',
-        text_en: 'Goodbye stays on screen',
-      },
-    ];
+      ['t1', 'Host', '0:01', 'Opening question here', 'Opening in English here', 1, 'Warm up'],
+      [
+        't2',
+        'Guest',
+        '0:02',
+        'Answer about concept check',
+        'Answer about the concept in English',
+        3,
+        'Concept check',
+      ],
+      ['t3', 'Host', '0:03', 'Follow-up stays visible', 'Follow-up stays visible in English'],
+      ['t4', 'Guest', '0:04', 'Encore une reponse', 'One more reply stays on screen'],
+      ['t5', 'Host', '0:05', 'Derniere question', 'Last question stays on screen'],
+      ['t6', 'Guest', '0:06', 'Cloture', 'Closing line stays on screen'],
+      ['t7', 'Host', '0:07', 'Merci', 'Thanks stays on screen'],
+      ['t8', 'Guest', '0:08', 'Au revoir', 'Goodbye stays on screen'],
+    ].map(([passage_id, speaker, start, text, text_en, section_index, section_title]) => ({
+      passage_id,
+      speaker,
+      start,
+      text,
+      text_en,
+      ...(section_index ? { section_index, section_title } : {}),
+    }));
     flowJson.mockImplementation(async (path: string) => {
       const url = String(path);
       if (/\/interviews\/[^/]+\/passages\/[^/]+/.test(url)) {
@@ -709,25 +611,17 @@ describe('InterviewsScreen transcript passages (TEN-302 C29)', () => {
 
   it('English interview does not offer Side by side / machine translated (QA 13 Dec)', async () => {
     const bulkPassages = [
-      {
-        passage_id: 'e1',
-        speaker: 'Host',
-        start: '0:01',
-        text: 'Opening in English only',
-        text_en: 'Opening in English only',
-        section_index: 1,
-        section_title: 'Warm up',
-      },
-      {
-        passage_id: 'e2',
-        speaker: 'Guest',
-        start: '0:02',
-        text: 'Answer stays single column',
-        text_en: 'Answer stays single column',
-        section_index: 2,
-        section_title: 'Bills',
-      },
-    ];
+      ['e1', 'Host', '0:01', 'Opening in English only', 1, 'Warm up'],
+      ['e2', 'Guest', '0:02', 'Answer stays single column', 2, 'Bills'],
+    ].map(([passage_id, speaker, start, text, section_index, section_title]) => ({
+      passage_id,
+      speaker,
+      start,
+      text,
+      text_en: text,
+      section_index,
+      section_title,
+    }));
     flowJson.mockImplementation(async (path: string) => {
       const url = String(path);
       if (/\/interviews\/[^/]+\/passages\/[^/]+/.test(url)) {
@@ -800,20 +694,7 @@ describe('InterviewsScreen Transcript tools (TEN-301 C85)', () => {
         }
         return { passage: { passage_id: 'p1', speaker: 'Ava', text: 'Hello', start: '0:01' } };
       }
-      return {
-        interviews: [
-          {
-            id: 'iv-1',
-            filename: 'young.txt',
-            passage_count: 1,
-            passages_index: [{ passage_id: 'p1', speaker: 'Ava', start: '0:01' }],
-            speakers: [{ id: 'v1', name: 'Ava', role: 'participant' }],
-          },
-        ],
-        themes: [],
-        count_label: '1 of 1 interviews',
-        segment_values: { 'Age band': [] },
-      };
+      return listPage([interviewRow('iv-1', 'young.txt')]);
     });
 
     render(<InterviewsScreen projectId="proj-c85" />);
