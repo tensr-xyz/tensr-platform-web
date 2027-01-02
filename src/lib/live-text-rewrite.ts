@@ -14,7 +14,8 @@ import {
 export async function rewriteCommentaryFromTables(
   datasetId: string,
   document: ReportDocument,
-  items: Array<{ page_id: string; object_id: string }>
+  items: Array<{ page_id: string; object_id: string }>,
+  reportFilter = ''
 ): Promise<{ document: ReportDocument; rewritten: number }> {
   const body = await flowJson<{
     document?: Record<string, unknown>;
@@ -25,6 +26,7 @@ export async function rewriteCommentaryFromTables(
       document: reportDocumentForApi(document),
       rewrite: items,
       save: false,
+      ...(reportFilter ? { report_filter: reportFilter } : {}),
     }),
   });
   if (!body.document || !Array.isArray(body.document.pages)) {

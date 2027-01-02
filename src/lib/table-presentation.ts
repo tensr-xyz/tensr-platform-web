@@ -1588,6 +1588,20 @@ export function comparableBannerIds(book: BannerBookLike | null | undefined): st
     .map(col => String(col.id || ''));
 }
 
+/** Banner ids a rolling average may walk. A region banner is not a wave. */
+export function rollingBannerIds(book: BannerBookLike | null | undefined): string[] {
+  if (!book || typeof book !== 'object') return [];
+  const mode = String((book.significance_pairs as { mode?: string } | undefined)?.mode || '');
+  const spec =
+    book.spec && typeof book.spec === 'object' ? (book.spec as Record<string, unknown>) : {};
+  const trend = String(spec.trend || book.trend || '');
+  const marked = (book.banner_columns || []).some(
+    col => col && typeof col === 'object' && (col as Record<string, unknown>).treat_as_wave === true
+  );
+  if (mode !== 'previous_wave' && trend !== 'previous_wave' && !marked) return [];
+  return comparableBannerIds(book);
+}
+
 /**
  * Why a presentation rule cannot change the rendered table, or null when it can.
  * Labels only — never codes or variable names.
@@ -1689,7 +1703,7 @@ export function tableRuleSkipReason(
   }
   if (rule.type === 'rolling_average') {
     const window = Math.max(2, rule.k ?? 2);
-    return comparableBannerIds(book).length < window
+    return rollingBannerIds(book).length < window
       ? 'Need at least two wave columns for a rolling average.'
       : null;
   }
@@ -2667,7 +2681,7 @@ export function applyTablePresentation(
     } else if (rule.type === 'rolling_average') {
       const window = Math.max(2, rule.k ?? 2);
       const statistic = rule.statistic || 'percent';
-      const order = comparableBannerIds(out);
+      const order = rollingBannerIds(out);
       if (order.length >= window) {
         for (const row of rows) {
           if (isProtectedRow(row)) continue;

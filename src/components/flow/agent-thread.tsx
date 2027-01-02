@@ -320,7 +320,12 @@ export function statusAfterReply(
   const raw = String(status || '').trim();
   if (!raw) return null;
   if (!runBusy && isHeartbeatStatus(raw)) return null;
+  if (runBusy && raw === 'Thinking…') return 'Still working…';
   return raw;
+}
+
+function turnIsOpen(status: string | null | undefined): boolean {
+  return status === 'Thinking…' || status === 'Still working…';
 }
 
 function nextStepsForResult(
@@ -774,8 +779,7 @@ export function useAgentThread({
       // made next-step chips and typing "1" silently no-op. Clear a stale idle run
       // so Board / numbered follow-ups can start.
       if (projectId && chatRunInFlight(projectId)) {
-        const idle =
-          !sendingRef.current && !approvingRef.current && statusRef.current !== 'Thinking…';
+        const idle = !sendingRef.current && !approvingRef.current && !turnIsOpen(statusRef.current);
         if (idle) {
           const stuck = liveChatRun();
           if (stuck?.projectId === projectId) {
@@ -785,7 +789,7 @@ export function useAgentThread({
           return false;
         }
       }
-      if (statusRef.current === 'Thinking…') return false;
+      if (turnIsOpen(statusRef.current)) return false;
       // Lock before bumping the turn token so a second Enter cannot slip through.
       sendingRef.current = true;
       // This turn is the thread now. A slow load of a saved session must not land on it.
@@ -808,12 +812,12 @@ export function useAgentThread({
           question: text,
           answer: ours ? prior.answer : '',
           steps: ours ? prior.steps : [],
-          status: 'Thinking…',
+          status: 'Still working…',
           running: true,
           ...patch,
         });
       };
-      publish({ answer: '', steps: [], status: 'Thinking…', running: true });
+      publish({ answer: '', steps: [], status: 'Still working…', running: true });
       const turnFiles = attachmentsRef.current;
       // Files the composer refused never reach the agent. Say so, so it never answers
       // "nothing is attached" without naming what was turned away.
@@ -867,7 +871,7 @@ export function useAgentThread({
       setNextSteps([]);
       setAwayNote(false);
       setDownloads([]);
-      setStatus('Thinking…');
+      setStatus('Still working…');
       setApproving(false);
       setAnswer('');
       streamedRef.current = '';
@@ -909,13 +913,13 @@ export function useAgentThread({
             const line = visibleAgentStep(progress.step, progress.message);
             if (!line) return;
             shown(() => {
-              setStatus('Thinking…');
+              setStatus('Still working…');
               setSteps(current => (current.includes(line) ? current : [...current, line]));
             });
             const prior = liveChatRun();
             publish({
               steps: prior?.steps.includes(line) ? prior.steps : [...(prior?.steps || []), line],
-              status: 'Thinking…',
+              status: 'Still working…',
               answer: draft,
             });
           },
@@ -1141,7 +1145,7 @@ export function useAgentThread({
     setRunBusy(true);
     const turnToken = ++turnTokenRef.current;
     const startedAt = Date.now();
-    setStatus('Thinking…');
+    setStatus('Still working…');
     setAnswer('');
     setNextSteps([]);
     setAwayNote(false);
@@ -1153,7 +1157,7 @@ export function useAgentThread({
         question: sent,
         answer: '',
         steps: stepsRef.current,
-        status: 'Thinking…',
+        status: 'Still working…',
         running: true,
       });
     }
@@ -1197,7 +1201,7 @@ export function useAgentThread({
         const line = visibleAgentStep(progress.step, progress.message);
         if (!line) return;
         shown(() => {
-          setStatus('Thinking…');
+          setStatus('Still working…');
           setSteps(current => (current.includes(line) ? current : [...current, line]));
         });
       },
@@ -2233,7 +2237,7 @@ export function AgentThreadColumn({
                   projectId={thread.projectId}
                   changes={pastChanges}
                   responsesHref={`${projectHref}/responses`}
-                  disabled={thread.runBusy || thread.status === 'Thinking…'}
+                  disabled={thread.runBusy || turnIsOpen(thread.status)}
                   onRestored={() => thread.setStatus(DATASET_VERSION_RESTORED_NOTE)}
                 />
               ) : null}
@@ -2485,7 +2489,7 @@ export function AgentThreadColumn({
         ) : null}
         <SharedChatEvidence projectId={thread.projectId} />
         {thread.clarificationOptions.length &&
-        thread.status !== 'Thinking…' &&
+        !turnIsOpen(thread.status) &&
         // TEN-205 C3: Can ask never sees Plan/Agent mode-switch chips (incl. Plan/Agent).
         !(asker && clarificationOffersAskerModeSwitch(thread.clarificationOptions)) ? (
           <div className="chat-clarify-options" role="group" aria-label="Answer options">
@@ -2508,7 +2512,7 @@ export function AgentThreadColumn({
             projectId={thread.projectId}
             changes={liveChanges}
             responsesHref={`${projectHref}/responses`}
-            disabled={thread.runBusy || thread.status === 'Thinking…'}
+            disabled={thread.runBusy || turnIsOpen(thread.status)}
             onRestored={() => thread.setStatus(DATASET_VERSION_RESTORED_NOTE)}
           />
         ) : null}
@@ -2611,7 +2615,7 @@ export function AgentThreadColumn({
                     <Button
                       className="flow-btn"
                       type="button"
-                      disabled={thread.status === 'Thinking…'}
+                      disabled={turnIsOpen(thread.status)}
                       onClick={() => {
                         if (!thread.datasetId) return;
                         thread.setStatus('Exporting PowerPoint…');
@@ -2739,7 +2743,7 @@ export function AgentThreadColumn({
             </Button>
           </div>
         ) : null}
-        {recipesUsedLines(thread.turn?.recipes_used).length && thread.status !== 'Thinking…' ? (
+        {recipesUsedLines(thread.turn?.recipes_used).length && !turnIsOpen(thread.status) ? (
           <p className="chat-recipe-used" aria-label="Recipes used">
             {recipesUsedLines(thread.turn?.recipes_used).join(' · ')}
           </p>
@@ -2749,6 +2753,7 @@ export function AgentThreadColumn({
           const shownStatus = statusAfterReply(thread.status, { runBusy: thread.runBusy });
           if (!shownStatus) return null;
           if (
+            shownStatus === 'Still working…' ||
             shownStatus === 'Thinking…' ||
             shownStatus === AGENT_LOOP_RETRYING_MESSAGE ||
             isHeartbeatStatus(shownStatus)
@@ -2757,7 +2762,7 @@ export function AgentThreadColumn({
           }
           return <p className="flow-error">{shownStatus}</p>;
         })()}
-        {thread.nextSteps.length && thread.status !== 'Thinking…' ? (
+        {thread.nextSteps.length && !turnIsOpen(thread.status) ? (
           <div className="chat-next-steps" aria-label="Suggested next steps">
             <div className="chat-next-steps-label">Next steps</div>
             <div className="chat-next-steps-chips">
@@ -2766,7 +2771,7 @@ export function AgentThreadColumn({
                   key={step.n}
                   className="chat-next-step"
                   type="button"
-                  disabled={thread.runBusy || thread.status === 'Thinking…'}
+                  disabled={thread.runBusy || turnIsOpen(thread.status)}
                   onClick={() => thread.send(step.prompt)}
                 >
                   {step.n} · {step.label}
@@ -2813,7 +2818,7 @@ export function AgentThreadColumn({
         mode={asker ? 'ask' : thread.mode}
         onMode={thread.setMode}
         showModes={!asker}
-        busy={thread.runBusy || thread.status === 'Thinking…' || thread.approving}
+        busy={thread.runBusy || turnIsOpen(thread.status) || thread.approving}
         columns={thread.columnNames}
         attachments={thread.attachments}
         onAttach={thread.attachFiles}

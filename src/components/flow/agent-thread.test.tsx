@@ -193,6 +193,7 @@ describe('shared agent thread', () => {
     ['Still working...', false, null],
     ['That analysis did not run.', false, 'That analysis did not run.'],
     ['Thinking…', false, 'Thinking…'],
+    ['Thinking…', true, 'Still working…'],
     [null, false, null],
   ])('TEN-295 C1: statusAfterReply(%j, runBusy=%j) → %j', (status, runBusy, expected) => {
     expect(statusAfterReply(status, { runBusy })).toBe(expected);

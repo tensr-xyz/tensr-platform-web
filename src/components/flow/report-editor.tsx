@@ -2800,10 +2800,12 @@ export function ReportEditor({
   }, [document, phase, reportFilterParam]);
 
   // Commentary set to follow its table rewrites itself once its numbers change. Under a
-  // report filter the numbers shown are for looking at only, so nothing is rewritten.
+  // report filter the rewrite is for looking at only, and clearing the filter restores the saved lead.
   const [rewriting, setRewriting] = useState(false);
   const [rewriteNote, setRewriteNote] = useState('');
   const autoTried = useRef(new Set<string>());
+  const filterLeadKey = useRef('');
+  const savedBeforeFilter = useRef<ReportDocument | null>(null);
   const rewriteCommentary = useCallback(
     async (items: Array<{ page_id: string; object_id: string }>) => {
       if (!datasetId || !items.length) return;
@@ -2841,6 +2843,36 @@ export function ReportEditor({
     if (todo.length) void rewriteCommentary(todo);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the document and the table versions
   }, [document, phase, reportFilterParam, liveBooksKey]);
+  useEffect(() => {
+    if (phase !== 'ready' || !datasetId) return;
+    if (!reportFilterParam) {
+      if (savedBeforeFilter.current) {
+        const saved = savedBeforeFilter.current;
+        savedBeforeFilter.current = null;
+        filterLeadKey.current = '';
+        documentRef.current = saved;
+        setDocument(saved);
+      }
+      return;
+    }
+    const key = `${reportFilterParam}|${liveBooksKey}`;
+    if (filterLeadKey.current === key) return;
+    filterLeadKey.current = key;
+    if (!savedBeforeFilter.current) savedBeforeFilter.current = documentRef.current;
+    let cancelled = false;
+    void rewriteCommentaryFromTables(datasetId, savedBeforeFilter.current, [], reportFilterParam)
+      .then(result => {
+        if (cancelled || !result.rewritten) return;
+        const next = ensurePages(repairDocumentForOpen(normalizeReportDocument(result.document)));
+        documentRef.current = next;
+        setDocument(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the filter and the table versions
+  }, [datasetId, phase, reportFilterParam, liveBooksKey]);
 
   // Leaving Slides inside the save delay must not lose the last edit.
   // Download PPTX also flushes through registerReportDocumentFlush so a click
