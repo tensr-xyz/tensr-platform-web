@@ -16,46 +16,38 @@ jest.mock('@/lib/flow-api', () => ({
   flowFetch: jest.fn(),
 }));
 
-jest.mock('@/components/flow/survey-screens', () => ({
-  downloadExport: jest.fn(async () => undefined),
+jest.mock('@/lib/save-blob', () => ({
+  saveBlobFile: jest.fn(),
 }));
 
-import { flowFetch, flowJson } from '@/lib/flow-api';
-import { downloadExport } from '@/components/flow/survey-screens';
+import { flowJson } from '@/lib/flow-api';
+import { saveBlobFile } from '@/lib/save-blob';
 
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
-const mockedFlowFetch = flowFetch as jest.MockedFunction<typeof flowFetch>;
-const mockedDownload = downloadExport as jest.MockedFunction<typeof downloadExport>;
+const mockedSave = saveBlobFile as jest.MockedFunction<typeof saveBlobFile>;
 
 const passages = [
-  {
-    passage_id: 'p1',
-    speaker: 'Sarah · Researcher',
-    start: '00:21:52',
-    end: '00:22:16',
-    text: 'And what happened the last time you switched?',
-  },
-  {
-    passage_id: 'p2',
-    speaker: 'Tom · Participant',
-    start: '00:22:17',
-    end: '00:22:48',
-    text: 'I’d switch if it was simple. And the octopus app said something different.',
-  },
-  {
-    passage_id: 'p3',
-    speaker: 'Sarah · Researcher',
-    start: '00:22:49',
-    end: '00:23:01',
-    text: 'Would a fixed price change that?',
-  },
-];
+  [
+    'p1',
+    'Sarah · Researcher',
+    '00:21:52',
+    '00:22:16',
+    'And what happened the last time you switched?',
+  ],
+  [
+    'p2',
+    'Tom · Participant',
+    '00:22:17',
+    '00:22:48',
+    'I’d switch if it was simple. And the octopus app said something different.',
+  ],
+  ['p3', 'Sarah · Researcher', '00:22:49', '00:23:01', 'Would a fixed price change that?'],
+].map(([passage_id, speaker, start, end, text]) => ({ passage_id, speaker, start, end, text }));
 
 describe('TEN-302 C29 transcript editor (J11)', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
-    mockedFlowFetch.mockReset();
-    mockedDownload.mockReset();
+    mockedSave.mockReset();
     mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
       if (String(path).endsWith('/editor') && (!init || !init.method || init.method === 'GET')) {
         return {
@@ -76,28 +68,16 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
           scrub: {
             duration_seconds: 2284,
             segments: [
-              {
-                title: '1 Warm up',
-                start_frac: 0,
-                end_frac: 0.2,
-                start_seconds: 0,
-                passage_ids: ['p1'],
-              },
-              {
-                title: '2 Bills',
-                start_frac: 0.2,
-                end_frac: 0.5,
-                start_seconds: 1300,
-                passage_ids: ['p2'],
-              },
-              {
-                title: '3 Concepts',
-                start_frac: 0.5,
-                end_frac: 1,
-                start_seconds: 1600,
-                passage_ids: ['p3'],
-              },
-            ],
+              ['1 Warm up', 0, 0.2, 0, 'p1'],
+              ['2 Bills', 0.2, 0.5, 1300, 'p2'],
+              ['3 Concepts', 0.5, 1, 1600, 'p3'],
+            ].map(([title, start_frac, end_frac, start_seconds, passage_id]) => ({
+              title,
+              start_frac,
+              end_frac,
+              start_seconds,
+              passage_ids: [passage_id],
+            })),
           },
           speakers: ['Sarah · Researcher', 'Tom · Participant'],
         };
@@ -220,8 +200,7 @@ describe('TEN-302 C29 transcript editor (J11)', () => {
 describe('TEN-302 C63 transcript quality (L2)', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
-    mockedFlowFetch.mockReset();
-    mockedDownload.mockReset();
+    mockedSave.mockReset();
     mockedFlowJson.mockImplementation(async (path: string, init?: RequestInit) => {
       if (String(path).endsWith('/editor')) {
         return { highlights: [], scrub: { segments: [] } };
@@ -234,25 +213,17 @@ describe('TEN-302 C63 transcript quality (L2)', () => {
           ],
           low_confidence_count: 2,
           corrections: [
-            {
-              id: 'c1',
-              kind: 'keyterm',
-              before: 'north gate',
-              after: 'Northgate',
-              passage_id: 'p2',
-              clock: '08:19',
-              undone: false,
-            },
-            {
-              id: 'c2',
-              kind: 'acronym',
-              before: 'kilo watt hours',
-              after: 'kWh',
-              passage_id: 'p2',
-              clock: '08:19',
-              undone: false,
-            },
-          ],
+            ['c1', 'keyterm', 'north gate', 'Northgate'],
+            ['c2', 'acronym', 'kilo watt hours', 'kWh'],
+          ].map(([id, kind, before, after]) => ({
+            id,
+            kind,
+            before,
+            after,
+            passage_id: 'p2',
+            clock: '08:19',
+            undone: false,
+          })),
           correction_count: 2,
           keyterms: ['Northgate', 'kWh'],
         };
@@ -352,8 +323,7 @@ describe('TEN-302 C63 transcript quality (L2)', () => {
 describe('TEN-302 C30 transcript exports (J11)', () => {
   beforeEach(() => {
     mockedFlowJson.mockReset();
-    mockedFlowFetch.mockReset();
-    mockedDownload.mockReset();
+    mockedSave.mockReset();
     mockedFlowJson.mockImplementation(async (path: string) => {
       if (String(path).endsWith('/editor')) {
         return { highlights: [], scrub: { segments: [] } };
@@ -361,10 +331,25 @@ describe('TEN-302 C30 transcript exports (J11)', () => {
       if (String(path).endsWith('/quality')) {
         return { low_confidence_words: [], corrections: [], correction_count: 0 };
       }
+      if (String(path).includes('/export/') || String(path).includes('/jobs/')) {
+        return {
+          job_id: 'job-export',
+          status: 'complete',
+          download_url: 'https://files.test/export',
+          filename: 'export.bin',
+        };
+      }
       return {};
     });
     Object.assign(navigator, {
       clipboard: { writeText: jest.fn(async () => undefined) },
+    });
+    Object.assign(global, {
+      fetch: jest.fn(async () => ({
+        ok: true,
+        blob: async () => new Blob(['file-bytes']),
+        text: async () => '00:22:17  Tom: Hello\n',
+      })),
     });
   });
 
@@ -398,18 +383,14 @@ describe('TEN-302 C30 transcript exports (J11)', () => {
     await waitFor(() => expect(screen.getByText('Word with timestamps')).toBeInTheDocument());
     fireEvent.click(screen.getByText('Word with timestamps'));
     await waitFor(() => {
-      expect(mockedDownload).toHaveBeenCalledWith(
-        '/api/projects/proj-1/interviews/iv-9/export/docx',
-        'Session.docx'
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-9/export/docx'
       );
     });
+    await waitFor(() => expect(mockedSave).toHaveBeenCalled());
   });
 
   it('copies plain transcript text via export/copy', async () => {
-    mockedFlowFetch.mockResolvedValue({
-      ok: true,
-      text: async () => '00:22:17  Tom: Hello\n',
-    } as Response);
     render(
       <InterviewsTranscriptEditor
         projectId="proj-1"
@@ -421,12 +402,37 @@ describe('TEN-302 C30 transcript exports (J11)', () => {
     await waitFor(() => expect(screen.getByText('Copy')).toBeInTheDocument());
     fireEvent.click(screen.getByText('Copy'));
     await waitFor(() => {
-      expect(mockedFlowFetch).toHaveBeenCalledWith(
+      expect(mockedFlowJson).toHaveBeenCalledWith(
         '/api/projects/proj-1/interviews/iv-2/export/copy'
       );
     });
     await waitFor(() => {
       expect(screen.getByTestId('tx-editor-message')).toHaveTextContent(/clipboard/i);
+    });
+  });
+
+  it('shows an export error when the Word job fails', async () => {
+    mockedFlowJson.mockImplementation(async (path: string) => {
+      if (String(path).includes('/export/docx')) {
+        return { job_id: 'job-bad', status: 'failed', error: 'Word export failed.' };
+      }
+      if (String(path).endsWith('/editor'))
+        return { codes: [], highlights: [], scrub: { segments: [] } };
+      if (String(path).endsWith('/quality')) return { low_confidence_words: [], corrections: [] };
+      return {};
+    });
+    render(
+      <InterviewsTranscriptEditor
+        projectId="proj-1"
+        interviewId="iv-err"
+        title="Session"
+        passages={passages}
+      />
+    );
+    await waitFor(() => expect(screen.getByText('Word with timestamps')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Word with timestamps'));
+    await waitFor(() => {
+      expect(screen.getByText(/Word export failed/)).toBeInTheDocument();
     });
   });
 
@@ -442,10 +448,10 @@ describe('TEN-302 C30 transcript exports (J11)', () => {
     await waitFor(() => expect(screen.getByTestId('tx-editor-export-zip')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('tx-editor-export-zip'));
     await waitFor(() => {
-      expect(mockedDownload).toHaveBeenCalledWith(
-        '/api/projects/proj-1/interviews/iv-3/export/zip',
-        'transcript.zip'
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/interviews/iv-3/export/zip'
       );
     });
+    await waitFor(() => expect(mockedSave).toHaveBeenCalled());
   });
 });

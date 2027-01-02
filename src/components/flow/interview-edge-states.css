@@ -213,13 +213,6 @@
   border-radius: 12px;
 }
 
-.interview-edge-loading-label {
-  margin: 0;
-  color: var(--flow-muted, #6a6b66);
-  font-size: 13px;
-  line-height: 19px;
-}
-
 .interview-edge-loading-stack {
   display: flex;
   flex-direction: column;

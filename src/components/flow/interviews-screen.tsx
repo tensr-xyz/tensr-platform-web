@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -175,6 +175,43 @@ export function interviewListLabel(row: InterviewRow): string {
 export function interviewHeading(row: InterviewRow): string {
   if (row.display_label || row.pseudonym) return interviewListLabel(row);
   return (row.filename || 'Transcript').replace(/\.[^.]+$/, '');
+}
+
+const WIDE_VIEWS = new Set([
+  'grids',
+  'content-report',
+  'scorecard',
+  'concepts',
+  'check-sample',
+  'participant-quality',
+]);
+
+function SurveySheetInput({
+  inputRef,
+  busy,
+  onFile,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  busy: boolean;
+  onFile: (file: File) => void;
+}) {
+  return (
+    <Input
+      ref={inputRef}
+      className="add-interviews-file"
+      style={{ display: 'none' }}
+      type="file"
+      accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
+      aria-label="Upload name to respondent ID sheet"
+      data-testid="survey-link-sheet-input"
+      disabled={busy}
+      onChange={event => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file) onFile(file);
+      }}
+    />
+  );
 }
 
 export function InterviewsScreen({
@@ -881,21 +918,10 @@ export function InterviewsScreen({
               }}
             />
           ) : null}
-          <Input
-            ref={surveySheetInput}
-            className="add-interviews-file"
-            style={{ display: 'none' }}
-            type="file"
-            accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
-            aria-label="Upload name to respondent ID sheet"
-            data-testid="survey-link-sheet-input"
-            disabled={sheetBusy}
-            onChange={event => {
-              const files = Array.from(event.target.files ?? []);
-              event.target.value = '';
-              const file = files[0];
-              if (file) void uploadSurveyLinkSheet(file);
-            }}
+          <SurveySheetInput
+            inputRef={surveySheetInput}
+            busy={sheetBusy}
+            onFile={file => void uploadSurveyLinkSheet(file)}
           />
           {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
         </div>
@@ -967,7 +993,7 @@ export function InterviewsScreen({
   }
 
   return (
-    <section className="interviews-page">
+    <section className="interviews-page" data-editing={editingTranscript ? 'true' : 'false'}>
       {subnav}
       <aside className="interviews-rail">
         <Input
@@ -1164,93 +1190,36 @@ export function InterviewsScreen({
             ← Sources
           </Link>
           <div className="interviews-view-toggle" role="group" aria-label="Interviews view">
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'transcript'}
-              onClick={() => setMainView('transcript')}
-            >
-              Transcript
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'history'}
-              onClick={() => setMainView('history')}
-            >
-              Coding history
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'check-sample'}
-              onClick={() => setMainView('check-sample')}
-              data-testid="interviews-check-sample-tab"
-            >
-              Check 10%
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'grids'}
-              onClick={() => setMainView('grids')}
-              data-testid="interviews-grids-tab"
-            >
-              Grids
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'content-report'}
-              onClick={() => setMainView('content-report')}
-              data-testid="interviews-content-report-tab"
-            >
-              Content report
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'scorecard'}
-              onClick={() => setMainView('scorecard')}
-              data-testid="interviews-scorecard-tab"
-            >
-              Scorecard
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'concepts'}
-              onClick={() => setMainView('concepts')}
-              data-testid="interviews-concepts-tab"
-            >
-              Concepts
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'participant-quality'}
-              onClick={() => setMainView('participant-quality')}
-              data-testid="interviews-participant-quality-tab"
-            >
-              Participant quality
-            </Button>
-            <Button
-              className="interviews-chip"
-              type="button"
-              data-active={mainView === 'quote-finder'}
-              onClick={() => setMainView('quote-finder')}
-              data-testid="interviews-quote-finder-tab"
-            >
-              Quote Finder
-            </Button>
+            {(
+              [
+                ['transcript', 'Transcript'],
+                ['history', 'Coding history'],
+                ['check-sample', 'Check 10%', 'interviews-check-sample-tab'],
+                ['grids', 'Grids', 'interviews-grids-tab'],
+                ['content-report', 'Content report', 'interviews-content-report-tab'],
+                ['scorecard', 'Scorecard', 'interviews-scorecard-tab'],
+                ['concepts', 'Concepts', 'interviews-concepts-tab'],
+                [
+                  'participant-quality',
+                  'Participant quality',
+                  'interviews-participant-quality-tab',
+                ],
+                ['quote-finder', 'Quote Finder', 'interviews-quote-finder-tab'],
+              ] as const
+            ).map(([id, label, testId]) => (
+              <Button
+                key={id}
+                className="interviews-chip"
+                type="button"
+                data-active={mainView === id}
+                onClick={() => setMainView(id)}
+                data-testid={testId}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
-          {mainView !== 'grids' &&
-          mainView !== 'content-report' &&
-          mainView !== 'scorecard' &&
-          mainView !== 'concepts' &&
-          mainView !== 'check-sample' &&
-          mainView !== 'participant-quality' &&
-          mainView !== 'quote-finder' ? (
+          {!WIDE_VIEWS.has(mainView) && mainView !== 'quote-finder' ? (
             <>
               <Button
                 className="interviews-chip"
@@ -1504,28 +1473,13 @@ export function InterviewsScreen({
             />
           </div>
         ) : null}
-        <Input
-          ref={surveySheetInput}
-          className="add-interviews-file"
-          style={{ display: 'none' }}
-          type="file"
-          accept=".csv,.tsv,.xlsx,.xlsm,.xls,text/csv"
-          aria-label="Upload name to respondent ID sheet"
-          data-testid="survey-link-sheet-input"
-          disabled={sheetBusy}
-          onChange={event => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = '';
-            const file = files[0];
-            if (file) void uploadSurveyLinkSheet(file);
-          }}
+        <SurveySheetInput
+          inputRef={surveySheetInput}
+          busy={sheetBusy}
+          onFile={file => void uploadSurveyLinkSheet(file)}
         />
         {sheetMessage ? <p className="flow-muted">{sheetMessage}</p> : null}
-        {mainView !== 'grids' &&
-        mainView !== 'content-report' &&
-        mainView !== 'scorecard' &&
-        mainView !== 'concepts' &&
-        mainView !== 'participant-quality' ? (
+        {!WIDE_VIEWS.has(mainView) || mainView === 'check-sample' ? (
           <div className="interviews-foot">
             <span data-testid="interview-grid-y">
               {countLabel || `${gridY ?? rows.length} interviews`}
@@ -1541,12 +1495,7 @@ export function InterviewsScreen({
           </div>
         ) : null}
       </div>
-      {mainView === 'grids' ||
-      mainView === 'content-report' ||
-      mainView === 'scorecard' ||
-      mainView === 'concepts' ||
-      mainView === 'check-sample' ||
-      mainView === 'participant-quality' ? null : mainView === 'history' ? (
+      {WIDE_VIEWS.has(mainView) ? null : mainView === 'history' ? (
         <SidePanel id="interviews-frame" defaultWidth={320} className="interviews-side">
           <FrameVersionsPanel
             projectId={projectId}
@@ -1609,20 +1558,16 @@ export function InterviewsScreen({
             }}
           />
           <div className="interviews-side-tabs">
-            <Button
-              type="button"
-              data-active={sideMode === 'privacy'}
-              onClick={() => setSideMode('privacy')}
-            >
-              Privacy
-            </Button>
-            <Button
-              type="button"
-              data-active={sideMode === 'evidence'}
-              onClick={() => setSideMode('evidence')}
-            >
-              Evidence
-            </Button>
+            {(['privacy', 'evidence'] as const).map(mode => (
+              <Button
+                key={mode}
+                type="button"
+                data-active={sideMode === mode}
+                onClick={() => setSideMode(mode)}
+              >
+                {mode === 'privacy' ? 'Privacy' : 'Evidence'}
+              </Button>
+            ))}
           </div>
           {sideMode === 'privacy' ? (
             <InterviewsPrivacyPanel privacy={privacy} onToggle={patchPrivacy} readOnly={!canEdit} />

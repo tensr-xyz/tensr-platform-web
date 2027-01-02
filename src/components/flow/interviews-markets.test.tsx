@@ -18,76 +18,36 @@ import { flowJson } from '@/lib/flow-api';
 const mockedFlowJson = flowJson as jest.MockedFunction<typeof flowJson>;
 
 function overview() {
-  return {
-    market_count: 3,
-    interview_count: 6,
-    summary: '3 markets · 6 interviews',
-    markets: [
-      {
-        id: 'm1',
-        label: 'North',
-        code: 'NO',
-        segment: 'Market = NO',
-        interview_count: 2,
-        interview_ids: ['a', 'b'],
-        guide_filename: 'shared.md',
-        transcribed: '2 of 2',
-        english_alongside: 'not needed',
-      },
-      {
-        id: 'm2',
-        label: 'Central',
-        code: 'CE',
-        segment: 'Market = CE',
-        interview_count: 2,
-        interview_ids: ['c', 'd'],
-        guide_filename: 'central.md',
-        transcribed: '2 of 2',
-        english_alongside: '1 of 2 · 1 running',
-      },
-      {
-        id: 'm3',
-        label: 'South',
-        code: 'SO',
-        segment: 'Market = SO',
-        interview_count: 2,
-        interview_ids: ['e', 'f'],
-        guide_filename: 'shared.md',
-        transcribed: '2 of 2',
-        english_alongside: '2 of 2',
-      },
-    ],
-  };
+  const markets = [
+    ['m1', 'North', 'NO', ['a', 'b'], 'shared.md', 'not needed'],
+    ['m2', 'Central', 'CE', ['c', 'd'], 'central.md', '1 of 2 · 1 running'],
+    ['m3', 'South', 'SO', ['e', 'f'], 'shared.md', '2 of 2'],
+  ].map(([id, label, code, interview_ids, guide_filename, english_alongside]) => ({
+    id,
+    label,
+    code,
+    segment: `Market = ${code}`,
+    interview_count: 2,
+    interview_ids,
+    guide_filename,
+    transcribed: '2 of 2',
+    english_alongside,
+  }));
+  return { market_count: 3, interview_count: 6, summary: '3 markets · 6 interviews', markets };
 }
 
 function grid() {
+  const cell = (hit: number, base: number) => ({
+    Trust: { hit, base, label: `${hit} of ${base}` },
+  });
   return {
     themes: ['Trust'],
     footnote: 'x of y = interviews coded with that theme · not sig-tested',
     rows: [
-      {
-        kind: 'all',
-        label: 'All markets',
-        cells: { Trust: { hit: 3, base: 6, label: '3 of 6' } },
-      },
-      {
-        kind: 'market',
-        id: 'm1',
-        label: 'North',
-        cells: { Trust: { hit: 1, base: 2, label: '1 of 2' } },
-      },
-      {
-        kind: 'market',
-        id: 'm2',
-        label: 'Central',
-        cells: { Trust: { hit: 1, base: 2, label: '1 of 2' } },
-      },
-      {
-        kind: 'market',
-        id: 'm3',
-        label: 'South',
-        cells: { Trust: { hit: 1, base: 2, label: '1 of 2' } },
-      },
+      { kind: 'all', label: 'All markets', cells: cell(3, 6) },
+      { kind: 'market', id: 'm1', label: 'North', cells: cell(1, 2) },
+      { kind: 'market', id: 'm2', label: 'Central', cells: cell(1, 2) },
+      { kind: 'market', id: 'm3', label: 'South', cells: cell(1, 2) },
     ],
   };
 }
@@ -96,6 +56,20 @@ beforeEach(() => {
   mockedFlowJson.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/markets') && (!init || !init.method || init.method === 'GET')) {
       return overview() as never;
+    }
+    if (url.endsWith('/markets') && init?.method === 'POST') {
+      return overview() as never;
+    }
+    if (url.endsWith('/interviews')) {
+      return {
+        interviews: [
+          { id: 'a', display_label: 'P01' },
+          { id: 'b', display_label: 'P02' },
+        ],
+      } as never;
+    }
+    if (url.includes('/markets/') && url.endsWith('/interviews') && init?.method === 'POST') {
+      return { assigned: 2 } as never;
     }
     if (url.includes('/markets/grid')) return grid() as never;
     if (url.includes('/markets/compare')) {
@@ -137,6 +111,28 @@ describe('InterviewsMarketsPanel (L1)', () => {
     expect(screen.getByText(BULK_TRANSCRIBE_LABEL)).toBeInTheDocument();
     fireEvent.click(screen.getByText(BULK_TRANSLATE_LABEL));
     await waitFor(() => expect(onBulkTranslate).toHaveBeenCalledWith(['a', 'b']));
+  });
+
+  it('adds a market from the Markets page', async () => {
+    render(<InterviewsMarketsPanel projectId="proj-1" />);
+    expect(await screen.findByRole('button', { name: 'Add market' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('New market name'), { target: { value: 'West' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add market' }));
+    await waitFor(() => {
+      expect(mockedFlowJson).toHaveBeenCalledWith(
+        '/api/projects/proj-1/markets',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    const post = mockedFlowJson.mock.calls.find(
+      call =>
+        call[0] === '/api/projects/proj-1/markets' &&
+        (call[1] as RequestInit | undefined)?.method === 'POST'
+    );
+    const body = JSON.parse(String((post?.[1] as RequestInit | undefined)?.body || '{}')) as {
+      markets?: Array<{ label?: string }>;
+    };
+    expect(body.markets?.some(row => row.label === 'West')).toBe(true);
   });
 
   it('compare panel names each market with counts', async () => {
