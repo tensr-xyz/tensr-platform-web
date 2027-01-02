@@ -183,7 +183,6 @@ describe('the deck and refresh screens', () => {
       if (prior) flowJson.mockImplementation(prior);
     }
   });
-
   it('defaults one copy per market off for a single-market named audience', async () => {
     render(
       <OverviewDeck
@@ -201,7 +200,6 @@ describe('the deck and refresh screens', () => {
     expect(screen.queryByTestId('overview-per-market')).toBeNull();
     expect(screen.getByLabelText('One copy per market')).toBeTruthy();
   });
-
   it('greys the audience profile slide when no audience is selected', () => {
     const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample');
     const profile = slides.find(slide => slide.id === 'profile');
@@ -215,7 +213,6 @@ describe('the deck and refresh screens', () => {
     const ready = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Weekday readers');
     expect(ready.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
   });
-
   it('keeps profile when one copy per market (market is the audience)', () => {
     const slides = withOverviewSlideSupport(OVERVIEW_SLIDES, 'Total sample', {
       perMarket: true,
@@ -223,7 +220,6 @@ describe('the deck and refresh screens', () => {
     expect(slides.find(slide => slide.id === 'profile')?.unsupported).toBeFalsy();
     expect(supportedOverviewSlideCount(slides)).toBe(OVERVIEW_SLIDES.length);
   });
-
   it('Deliverables preview overflow is within the current set only', () => {
     const decks = Array.from({ length: 12 }, (_, index) => ({
       id: `d${index}`,
@@ -240,7 +236,6 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText('Market 11')).toBeInTheDocument();
     expect(screen.queryByText('+ 9 more')).not.toBeInTheDocument();
   });
-
   it('lists competitive reach and audience profile in the default slide set', () => {
     expect(
       OVERVIEW_SLIDES.some(slide => slide.id === 'reach' && /competitive reach/i.test(slide.title))
@@ -249,7 +244,6 @@ describe('the deck and refresh screens', () => {
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'size')).toBe(false);
     expect(OVERVIEW_SLIDES.some(slide => slide.id === 'market')).toBe(false);
   });
-
   it('normaliseProfileThemes keeps three unique labels across shapes', () => {
     expect(normaliseProfileThemes(['Travel', 'Work', 'Health', 'Extra'])).toEqual([
       'Travel',
@@ -259,7 +253,6 @@ describe('the deck and refresh screens', () => {
     expect(normaliseProfileThemes('Travel, Media, Work')).toEqual(['Travel', 'Work']);
     expect(normaliseProfileThemes(['', 'Other', 'travel', 'Travel'])).toEqual(['travel']);
   });
-
   it('shows profile theme pills and Swap for three catalog sets', async () => {
     const catalogs = [
       {
@@ -364,7 +357,6 @@ describe('the deck and refresh screens', () => {
       else flowJson.mockReset();
     }
   });
-
   it('shows highlight and competitive-set pickers for three reach title sets', async () => {
     const cases = [
       ['Alpha Daily', 'Beta Weekly', 'Gamma Review'],
@@ -396,7 +388,6 @@ describe('the deck and refresh screens', () => {
       unmount();
     }
   });
-
   it('keeps the reach titles and leaves another past-30-days set off the picker', () => {
     expect(
       reachTitlesFromColumns([
@@ -422,7 +413,6 @@ describe('the deck and refresh screens', () => {
       ])
     ).toEqual(['Alpha Daily · Past 30 days', 'Beta Weekly · Past 30 days']);
   });
-
   it('builds Total sample when that audience is picked, not the audience the dialog opened on', async () => {
     Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || (() => undefined);
     const onBuild = jest.fn(async () => undefined);
@@ -442,7 +432,6 @@ describe('the deck and refresh screens', () => {
     await waitFor(() => expect(onBuild).toHaveBeenCalled());
     expect(onBuild.mock.calls[0][0].audience).toBe('Total sample');
   });
-
   it('sends the profile themes the dialog is showing, even before Swap themes', async () => {
     const { flowJson } = jest.requireMock('@/lib/flow-api') as { flowJson: jest.Mock };
     const previous = flowJson.getMockImplementation();
@@ -494,7 +483,6 @@ describe('the deck and refresh screens', () => {
       else flowJson.mockReset();
     }
   });
-
   it('lists the template slides, the low-base flag, and the saved recipe', async () => {
     const onBuild = jest.fn(async () => undefined);
     render(
@@ -532,7 +520,6 @@ describe('the deck and refresh screens', () => {
       )
     ).toBeTruthy();
   });
-
   it('shows the market table and builds one deck per selected ready market', async () => {
     const onBuild = jest.fn(async () => undefined);
     const { flowJson } = jest.requireMock('@/lib/flow-api') as {
@@ -570,7 +557,6 @@ describe('the deck and refresh screens', () => {
       await screen.findByText(/Downloaded 2 decks for Total sample\. Saved one recipe per market/)
     ).toBeTruthy();
   });
-
   it('shows a real error with Retry and per-market Building status', async () => {
     let rejectBuild: (err: Error) => void = () => undefined;
     const onBuild = jest.fn(
@@ -606,7 +592,6 @@ describe('the deck and refresh screens', () => {
     fireEvent.click(screen.getByTestId('overview-deck-retry'));
     await waitFor(() => expect(onBuild).toHaveBeenCalledTimes(2));
   });
-
   describe('a build where some markets did not finish (TEN-206)', () => {
     const outcomeFor = (built: string[], failed: string[]) => ({
       jobId: 'job-1',
@@ -627,7 +612,6 @@ describe('the deck and refresh screens', () => {
         reason: 'This market could not be built.',
       })),
     });
-
     it.each([
       { built: ['North'], failed: ['South'], summary: /1 deck built\. South did not finish\./ },
       { built: ['South'], failed: ['North'], summary: /1 deck built\. North did not finish\./ },
@@ -653,7 +637,6 @@ describe('the deck and refresh screens', () => {
         const strip = await screen.findByTestId('overview-deck-partial');
         expect(strip.textContent).toMatch(summary);
         expect(screen.getByText('Market decks · 1 of 2 built, 1 failed')).toBeTruthy();
-
         // Built market: its own download. The whole set: one download.
         fireEvent.click(screen.getByTestId(`overview-deck-download-${built[0]}`));
         await waitFor(() =>
@@ -672,7 +655,6 @@ describe('the deck and refresh screens', () => {
             'decks.zip'
           )
         );
-
         // The dialog is not told the whole build succeeded while markets are missing.
         expect(screen.queryByTestId('overview-deck-saved')).toBeNull();
         // Retry asks for the same build again, only for what failed.
@@ -686,7 +668,6 @@ describe('the deck and refresh screens', () => {
         expect(screen.queryByTestId('overview-deck-partial')).toBeNull();
       }
     );
-
     it('shows built markets as Done while the retry runs, then clears the partial strip', async () => {
       let finishRetry: () => void = () => undefined;
       const onBuild = jest
@@ -731,7 +712,6 @@ describe('the deck and refresh screens', () => {
       expect(await screen.findByTestId('overview-deck-saved')).toBeTruthy();
       expect(screen.queryByTestId('overview-deck-partial')).toBeNull();
     });
-
     it.each([
       { retryJobId: 'job-9', expectKeys: true },
       { retryJobId: '', expectKeys: false },
@@ -810,6 +790,7 @@ describe('the deck and refresh screens', () => {
             new_data: true,
             n_versions: 1,
             wave_label: 'Q3',
+            created_at: '2027-01-02T06:52:00Z',
           },
           {
             id: 'b',
@@ -828,6 +809,7 @@ describe('the deck and refresh screens', () => {
     expect(screen.getByText(/Audience overview · one per Region/i)).toBeTruthy();
     expect(screen.getByText(/New data: Q4 uploaded/)).toBeTruthy();
     expect(screen.getByText('North')).toBeTruthy();
+    expect(screen.getByText(/2027-01-02/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh 2 decks with Q4' }));
     expect(onRefresh).toHaveBeenCalled();
   });

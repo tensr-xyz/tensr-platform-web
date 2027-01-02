@@ -307,6 +307,8 @@ export type MarketDeckRow = {
   n_versions?: number;
   n_slides?: number | null;
   wave_label?: string | null;
+  created_at?: string | null;
+  built_at?: string | null;
 };
 
 const MARKET_DECK_PREVIEW = 3;
@@ -392,6 +394,9 @@ export function MarketDecksPanel({
               <span>{deck.group_label || deck.name}</span>
               <span className="flow-muted">
                 {wave ? `${wave} · ` : ''}
+                {deck.created_at || deck.built_at
+                  ? `${String(deck.created_at || deck.built_at).slice(0, 10)} · `
+                  : ''}
                 {slides} slide{slides === 1 ? '' : 's'}
                 {onDownload && deck.download_url ? (
                   <>
